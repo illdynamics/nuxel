@@ -3727,6 +3727,13 @@ class NuxelBridgeService(dbus.service.Object):
         if not self._check_capability(app_id, 'camera:preview'):
             return json.dumps({'success': False, 'error': 'Capability not granted: camera:preview',
                                'error_code': 'PERMISSION_DENIED'})
+        rec = self.media.lookup(capture_id)
+        if rec is None:
+            return json.dumps({'success': False, 'error': 'capture not found',
+                               'error_code': 'NOT_FOUND'})
+        if rec.get('size', 0) > media_store.MAX_PHOTO_BYTES * 2:
+            return json.dumps({'success': False, 'error': 'capture too large to inline',
+                               'error_code': 'PAYLOAD_TOO_LARGE'})
         got = self.media.get(capture_id)
         if got is None:
             return json.dumps({'success': False, 'error': 'capture not found',

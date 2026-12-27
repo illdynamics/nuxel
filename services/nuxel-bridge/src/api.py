@@ -1325,13 +1325,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self._send_json({'success': False, 'error': 'invalid capture id'}, 400)
             return
         try:
-            got = self._gallery_camera_store().get(capture_id)
+            rec = self._gallery_camera_store().lookup(capture_id)
         except Exception:
-            got = None
-        if got is None:
+            rec = None
+        if rec is None:
             self._send_json({'success': False, 'error': 'capture not found'}, 404)
             return
-        rec, _data = got
         kind = rec.get('kind')
         if kind not in ('video', 'photo'):
             self._send_json({'success': False, 'error': 'video or photo required'}, 400)
@@ -1344,10 +1343,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             # path contract.  Photos skip the "-ss 1" seek (a still has no
             # timeline); both produce a bounded 320px JPEG so a Gallery grid
             # never decodes a full-resolution capture per cell.
-            import hashlib
             store = self._app_store()
-            st = os.stat(rec['path'])
-            key = hashlib.sha256(("%s|%s|%s" % (rec['path'], st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:32]
+            key = pwa_store.thumbnail_cache_key(rec['path'], tag='camera-' + kind)
             cache_dir = store.thumbnail_root / ('camera-video' if kind == 'video' else 'camera-photo')
             os.makedirs(cache_dir, mode=0o700, exist_ok=True)
             try: os.chmod(cache_dir, 0o700)
@@ -1391,14 +1388,13 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self._send_json({'success': False, 'error': 'invalid capture id'}, 400)
             return
         try:
-            got = self._gallery_camera_store().get(capture_id)
+            rec = self._gallery_camera_store().lookup(capture_id)
         except Exception as exc:
             logger.warning('gallery camera read failed: %s', exc)
-            got = None
-        if got is None:
+            rec = None
+        if rec is None:
             self._send_json({'success': False, 'error': 'capture not found'}, 404)
             return
-        rec, _data = got
         mime = rec.get('mime') or mimetypes.guess_type(rec['name'])[0] or 'application/octet-stream'
         # Stream the finalized file straight from disk with HTTP Range support
         # (never buffers a whole video in memory).  WebKitGTK's GStreamer video

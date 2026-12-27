@@ -133,6 +133,25 @@ def thumbnail_generation_lock(key: str):
     return _THUMBNAIL_LOCKS[hash(key) % len(_THUMBNAIL_LOCKS)]
 
 
+def thumbnail_cache_key(path: Path | str, *, tag: str = "") -> str:
+    """Stable cache identity for a media file's 320px thumbnail.
+
+    Device, inode and ctime are included alongside path/size/mtime so an
+    atomic replacement or in-place rewrite that preserves size and mtime
+    cannot serve a stale thumbnail.  The key is opaque and never exposes the
+    source filename in the cache directory.
+    """
+    p = Path(path)
+    st = p.stat()
+    raw = "%s\0%d\0%d\0%d\0%d\0%d\0%d" % (
+        str(p), st.st_dev, st.st_ino, st.st_size,
+        int(st.st_mtime_ns), int(st.st_ctime_ns), 320,
+    )
+    if tag:
+        raw += "\0" + tag
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
 def valid_jpeg(path: Path) -> bool:
     """A complete JPEG cache file with SOI and EOI markers."""
     try:
@@ -703,7 +722,7 @@ class PwaStore:
             return {"success": False, "error": "waveform read failed: %s" % exc,
                     "error_code": "READ_ERROR"}
         key = (str(target), st.st_dev, st.st_ino, st.st_size,
-               st.st_mtime_ns, buckets)
+               st.st_mtime_ns, st.st_ctime_ns, buckets)
         with _WAVEFORM_CACHE_LOCK:
             hit = _WAVEFORM_CACHE.get(key)
             if hit is not None:
@@ -723,8 +742,10 @@ class PwaStore:
                 except OSError:
                     after = None
                 unchanged = after is not None and (
-                    after.st_dev, after.st_ino, after.st_size, after.st_mtime_ns
-                ) == (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+                    after.st_dev, after.st_ino, after.st_size,
+                    after.st_mtime_ns, after.st_ctime_ns
+                ) == (st.st_dev, st.st_ino, st.st_size,
+                      st.st_mtime_ns, st.st_ctime_ns)
                 if unchanged:
                     with _WAVEFORM_CACHE_LOCK:
                         _WAVEFORM_CACHE[key] = _waveform_response(result, cached=False)
@@ -985,11 +1006,7 @@ class PwaStore:
         return Path(configured).expanduser().resolve() if configured else Path("/var/cache/nuxel/thumbnails")
 
     def _thumbnail_key(self, target: Path, *, tag: str = "") -> str:
-        st = target.stat()
-        raw = "%s\0%d\0%d\0%d" % (str(target), st.st_size, int(st.st_mtime_ns), 320)
-        if tag:
-            raw += "\0" + tag
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+        return thumbnail_cache_key(target, tag=tag)
 
     def _thumbnail_input(self, path: str) -> Path:
         """Resolve a media path and prove it stays inside the media root."""

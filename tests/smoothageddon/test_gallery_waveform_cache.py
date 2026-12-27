@@ -102,6 +102,19 @@ with tempfile.TemporaryDirectory(prefix="nuxel-waveform-") as td:
           changed.get("success") is True and changed.get("cached") is False
           and changed.get("duration", 0) > first.get("duration", 0))
 
+    # In-place replacement preserving size and mtime changes ctime: it must
+    # still invalidate rather than return the old decoded waveform model.
+    warm = store.storage_waveform("/VoiceRecordings/memo.wav", 48)
+    check("post-change waveform request is cached", warm.get("cached") is True)
+    before = wav.stat()
+    write_wav(wav, seconds=0.50, tone=660.0)
+    os.utime(wav, ns=(before.st_atime_ns, before.st_mtime_ns))
+    after = wav.stat()
+    rewritten = store.storage_waveform("/VoiceRecordings/memo.wav", 48)
+    check("same-size/mtime in-place rewrite invalidates waveform cache via inode metadata",
+          after.st_size == before.st_size and after.st_mtime_ns == before.st_mtime_ns
+          and rewritten.get("success") is True and rewritten.get("cached") is False)
+
     # Entry bound evicts the oldest key; the cache remains bounded.
     pwa_store.clear_waveform_cache()
     paths = []

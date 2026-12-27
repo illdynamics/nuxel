@@ -50,6 +50,15 @@ def main() -> int:
         check(len(listed) == 1, "list returns exactly the one saved photo")
         check(listed[0]["width"] == 4032 and listed[0]["height"] == 3024, "metadata survives reconcile")
         check(listed[0]["camera"] == "rear-main", "camera identity survives reconcile")
+        index_mtime = os.stat(store.index_path).st_mtime_ns
+        looked = store.lookup(rec["id"])
+        check(looked is not None and looked["path"] == rec["path"] and looked["width"] == 4032,
+              "lookup resolves exact metadata without reading media bytes")
+        check(os.stat(store.index_path).st_mtime_ns == index_mtime,
+              "lookup is read-only (does not rewrite/fsync the index)")
+        check(store.lookup("../escape.jpg") is None and store.lookup("sub/file.jpg") is None,
+              "lookup rejects traversal/separator ids")
+        check(store.lookup("missing.jpg") is None, "lookup of unknown id returns None")
 
         # 3. collision-safe: same bytes -> second distinct file, never overwrite
         rec2 = store.save("photo", b"\xff\xd8\xff\xe0FAKEJPEGBYTES", mime="image/jpeg")

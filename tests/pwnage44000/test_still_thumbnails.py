@@ -121,6 +121,42 @@ else:
         out3, _ = store.still_thumbnail_file('/Gallery/shot.png')
         check('changed source invalidates the still cache key', out3 != out)
 
+        # Atomic replacement with identical size and restored mtime must still
+        # invalidate: inode/ctime are part of the cache identity.
+        keep_stat = big.stat()
+        replacement = media / '.replacement.png'
+        shutil.copyfile(big, replacement)
+        os.utime(replacement, ns=(keep_stat.st_atime_ns, keep_stat.st_mtime_ns))
+        check('replacement fixture preserves size and mtime',
+              replacement.stat().st_size == keep_stat.st_size
+              and replacement.stat().st_mtime_ns == keep_stat.st_mtime_ns)
+        old_key = store._thumbnail_key(big, tag='still')
+        os.replace(replacement, big)
+        os.utime(big, ns=(keep_stat.st_atime_ns, keep_stat.st_mtime_ns))
+        new_key = store._thumbnail_key(big, tag='still')
+        out4, _ = store.still_thumbnail_file('/Gallery/shot.png')
+        check('atomic file replacement preserving size/mtime invalidates thumbnail cache',
+              new_key != old_key and out4 != out3 and out4.is_file())
+
+        # Deleting a cached source must never serve its stale cached tile.
+        deleted = media / 'deleted.png'
+        shutil.copyfile(big, deleted)
+        cached_del, _ = store.still_thumbnail_file('/Gallery/deleted.png')
+        deleted.unlink()
+        try:
+            store.still_thumbnail_file('/Gallery/deleted.png')
+            check('deleted source never serves its stale thumbnail', False)
+        except Exception:
+            check('deleted source never serves its stale thumbnail', cached_del.is_file())
+
+        # Unsupported media is refused before any decoder/cache operation.
+        (media / 'notes.txt').write_text('not media')
+        try:
+            store.still_thumbnail_file('/Gallery/notes.txt')
+            check('unsupported media type is refused', False)
+        except Exception:
+            check('unsupported media type is refused', True)
+
         # Still path refuses video; traversal and symlink escapes stay refused.
         clip = media / 'clip.mp4'
         clip.write_bytes(b'\x00\x00\x00\x18ftypmp42' + b'v' * 100)
@@ -240,6 +276,34 @@ else:
         check('malformed still leaves no cache/temp artifact',
               not [p for p in (td / 'thumbs-broken').rglob('*') if p.is_file()])
 
+        # Interrupted generation (decoder writes a partial temp file then
+        # returns failure) must publish nothing atomically; a retry succeeds.
+        interrupted = media / 'interrupted.png'
+        shutil.copyfile(big, interrupted)
+        os.environ['NUXEL_THUMBNAIL_DIR'] = str(td / 'thumbs-interrupted')
+        class InterruptOnceStore(PwaStore):
+            fail_once = True
+
+            def _generate_still_thumbnail(self, target, out):
+                if self.fail_once:
+                    self.fail_once = False
+                    out.write_bytes(b'\xff\xd8partial')  # torn temp, no EOI
+                    return False
+                return super()._generate_still_thumbnail(target, out)
+
+        isrc = InterruptOnceStore(root=str(td / 'appdata-interrupted-2'))
+        isrc.files_root = td / 'files'
+        try:
+            isrc.still_thumbnail_file('/Gallery/interrupted.png')
+            check('interrupted still generation fails closed', False)
+        except Exception:
+            files_after_failure = [p for p in (td / 'thumbs-interrupted').rglob('*') if p.is_file()]
+            check('interrupted still generation publishes no partial cache entry',
+                  not files_after_failure, files_after_failure)
+        recovered, _ = isrc.still_thumbnail_file('/Gallery/interrupted.png')
+        check('still generation recovers cleanly on the next request',
+              recovered.is_file() and recovered.read_bytes()[-2:] == b'\xff\xd9')
+
         # EXIF Orientation=6 (rotate 90): ffmpeg autorotates before scaling, so
         # the bounded thumbnail is portrait 320x426, not the raw 320x240.
         oriented = media / 'oriented.jpg'
@@ -304,6 +368,14 @@ cam_handler = cam_handler[:cam_handler.index('\n    def ', 10)]
 check('camera thumbnail cache is written and served 0600',
       'os.chmod(tmp, 0o600)' in cam_handler
       and 'os.chmod(out, 0o600)' in cam_handler)
+check('camera thumbnail resolves metadata without buffering the full capture',
+      '.lookup(capture_id)' in cam_handler and '.get(capture_id)' not in cam_handler
+      and 'thumbnail_cache_key(' in cam_handler)
+cam_media = api[api.index('def _send_gallery_camera_media'):]
+cam_media = cam_media[:cam_media.index('\n    # One Camera Web', 10)]
+check('camera media playback streams from disk without buffering the full file',
+      '.lookup(capture_id)' in cam_media and '.get(capture_id)' not in cam_media
+      and '_stream_media_file(' in cam_media)
 check('frontend full-file fallback preserves EXIF orientation',
       "photo.style.imageOrientation = 'from-image'" in tile)
 
