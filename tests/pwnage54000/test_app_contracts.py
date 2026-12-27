@@ -30,7 +30,11 @@ check("calendar time fields request numeric keyboard",
 clock_html = (ROOT / "pwa/nuxel-apps/clock/index.html").read_text()
 clock_js = (ROOT / "pwa/nuxel-apps/clock/js/clock.js").read_text()
 check("clock alarm uses inputmode numeric", 'id="alarm-time" type="text" inputmode="numeric"' in clock_html)
-check("clock plays the owner alarm asset", "assets/nuxel-alarm.mp3" in clock_js and "playAlarmSound" in clock_js)
+soundd = (ROOT / "services/nuxel-sound/nuxel-soundd.py").read_text()
+check("clock plays the owner alarm asset through the sound daemon",
+      "bridgeCall('clock', 'preview-sound'" in clock_js and "playAlarmSound" in clock_js and
+      '"alarm": "nuxel-alarm.mp3"' in soundd and
+      (ROOT / "assets/nuxel-sounds/nuxel-alarm.mp3").is_file())
 
 files_html = (ROOT / "pwa/nuxel-apps/files/index.html").read_text()
 files_js = (ROOT / "pwa/nuxel-apps/files/js/files.js").read_text()

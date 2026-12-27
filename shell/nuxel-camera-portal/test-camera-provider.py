@@ -166,7 +166,20 @@ class TestMission12Calibration(unittest.TestCase):
             self.skipTest("native nuxel GStreamer plugins not installed on host")
         if has_nv12:
             self.assertTrue(p.demosaic_element(p.DEFAULT_CALIBRATION, "NV12").startswith("nuxelnv12"))
-        self.assertNotIn("black-level=64", p.demosaic_element(p.DEFAULT_CALIBRATION, "RGB"))
+        rgb_default = p.demosaic_element(p.DEFAULT_CALIBRATION, "RGB")
+        if has_bayer:
+            self.assertTrue(rgb_default.startswith("nuxelbayer2rgb"))
+        # The documented 10-bit black pedestal is a real IPC calibration
+        # property, and non-default calibration values must be forwarded.
+        self.assertIn("black-level=64", rgb_default)
+        custom = dict(p.DEFAULT_CALIBRATION, black_level=12, white_level=1000,
+                      red_gain=1.5, green_gain=1.25, blue_gain=0.75)
+        rgb_custom = p.demosaic_element(custom, "RGB")
+        if has_bayer:
+            self.assertTrue(rgb_custom.startswith("nuxelbayer2rgb"))
+            for token in ("black-level=12", "white-level=1000",
+                          "red-gain=1.500", "green-gain=1.250", "blue-gain=0.750"):
+                self.assertIn(token, rgb_custom)
 
     def test_pipeline_never_uses_test_pattern(self):
         try:
