@@ -69,7 +69,7 @@ static tg_result bauth_invoke_result_ex(bauth_session *bs, uint32_t cmd, uint32_
     bauth_result *res, uint32_t *origin, int validate_reply)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    if (!bs || !bs->tci.buffer || !out_len)
+    if (!bs || !bs->tci.buffer || bs->tci.size < BAUTH_TCI_SIZE || !out_len)
         return TG_ERROR_BAD_PARAMETERS;
     if (in_len && !in)
         return TG_ERROR_BAD_PARAMETERS;
@@ -198,7 +198,7 @@ tg_result bauth_enroll_init(bauth_session *bs, const hw_auth_token_t *token,
     uint32_t user_id, const char *store_path, bauth_result *res, uint32_t *origin)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    if (!bs || !bs->tci.buffer || !token)
+    if (!bs || !bs->tci.buffer || bs->tci.size < BAUTH_TCI_SIZE || !token)
         return TG_ERROR_BAD_PARAMETERS;
     /* Never forward an invalid/forged token to a live invoke; the TA would
      * reject it, but fail closed here before touching Secure World. */
@@ -265,7 +265,7 @@ static tg_result bauth_step(bauth_session *bs, uint32_t cmd,
     bauth_result *res, uint32_t *origin)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    if (!bs || !bs->tci.buffer || !out_len)
+    if (!bs || !bs->tci.buffer || bs->tci.size < BAUTH_TCI_SIZE || !out_len)
         return TG_ERROR_BAD_PARAMETERS;
     if (in_len && !in)
         return TG_ERROR_BAD_PARAMETERS;
@@ -344,9 +344,9 @@ tg_result bauth_identify_init(bauth_session *bs, const void *challenge,
     bauth_result *res, uint32_t *origin)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    if (!bs || !bs->tci.buffer || !challenge || !args)
+    if (!bs || !bs->tci.buffer || bs->tci.size < BAUTH_TCI_SIZE || !challenge || !args)
         return TG_ERROR_BAD_PARAMETERS;
-    if (!challenge_len || challenge_len > BAUTH_TCI_IDENTIFY_CHALLENGE_MAX)
+    if (challenge_len != sizeof(hw_auth_token_t))
         return TG_ERROR_BAD_PARAMETERS;
     if (args->user_len > BAUTH_IDENTIFY_OUT_META_MAX)
         return TG_ERROR_BAD_PARAMETERS;
@@ -357,8 +357,7 @@ tg_result bauth_identify_init(bauth_session *bs, const void *challenge,
     /* A Gatekeeper token is the supported challenge input for this target.
      * Keep refusing malformed token bytes locally: no live Identify_Init
      * request is emitted unless the caller supplied an HMAC-bearing token. */
-    if (challenge_len == sizeof(hw_auth_token_t) &&
-        !bauth_token_is_valid((const hw_auth_token_t *)challenge))
+    if (!bauth_token_is_valid((const hw_auth_token_t *)challenge))
         return TG_ERROR_ACCESS_DENIED;
 
     uint8_t *m = bs->tci.buffer;
@@ -437,7 +436,7 @@ tg_result bauth_control_op(bauth_session *bs, uint32_t op,
     void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    if (!bs || !bs->tci.buffer || !out_len)
+    if (!bs || !bs->tci.buffer || bs->tci.size < BAUTH_TCI_SIZE || !out_len)
         return TG_ERROR_BAD_PARAMETERS;
 
     uint8_t *m = bs->tci.buffer;

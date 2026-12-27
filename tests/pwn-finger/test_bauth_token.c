@@ -10,6 +10,19 @@
 #include <assert.h>
 #include <string.h>
 
+static unsigned invokes;
+
+tg_result __wrap_tg_invoke_command(tg_session *session, uint32_t cmd,
+                                  tg_operation *op, uint32_t *origin)
+{
+    (void)session;
+    (void)cmd;
+    (void)op;
+    (void)origin;
+    ++invokes;
+    return TG_ERROR_GENERIC;
+}
+
 int main(void)
 {
     assert(sizeof(hw_auth_token_t) == 69);
@@ -54,7 +67,7 @@ int main(void)
 
     /* Give the session a nominal TCI buffer pointer so the authorization gate
      * (not the buffer check) is what rejects the structurally-invalid token. */
-    uint8_t fake_tci[16] = {0};
+    static _Alignas(uint32_t) uint8_t fake_tci[BAUTH_TCI_SIZE];
     bs.tci.buffer = fake_tci;
     bs.tci.size = sizeof(fake_tci);
     assert(bauth_token_is_valid(&t) == 0);
@@ -84,11 +97,20 @@ int main(void)
     bauth_identify_args ia = {0};
     assert(bauth_identify_init(NULL, &t, 69, &ia, NULL, &origin) ==
            TG_ERROR_BAD_PARAMETERS);
-    uint8_t fake_id_tci[16] = {0};
+    uint8_t *fake_id_tci = fake_tci;
     bauth_session ids;
     memset(&ids, 0, sizeof ids);
     ids.tci.buffer = fake_id_tci;
-    ids.tci.size = sizeof(fake_id_tci);
+    ids.tci.size = sizeof(fake_tci);
+    fake_tci[0] = 0xa5;
+    assert(bauth_identify_init(&ids, &t, sizeof(t) - 1, &ia, NULL, &origin) ==
+           TG_ERROR_BAD_PARAMETERS);
+    assert(origin == TG_ORIGIN_API && fake_tci[0] == 0xa5);
+    ids.tci.size--;
+    assert(bauth_identify_init(&ids, &t, sizeof(t), &ia, NULL, &origin) ==
+           TG_ERROR_BAD_PARAMETERS);
+    assert(origin == TG_ORIGIN_API && fake_tci[0] == 0xa5);
+    ids.tci.size++;
     assert(bauth_identify_init(&ids, NULL, 69, &ia, NULL, &origin) ==
            TG_ERROR_BAD_PARAMETERS);
     assert(bauth_identify_init(&ids, &t, 0, &ia, NULL, &origin) ==
@@ -107,5 +129,6 @@ int main(void)
     t.version = 1; memset(t.hmac, 0x5A, sizeof t.hmac);
     assert(BAUTH_IDENTIFY_DEFAULT_USER_ID == 0x80000000u);
 
+    assert(invokes == 0);
     return 0;
 }

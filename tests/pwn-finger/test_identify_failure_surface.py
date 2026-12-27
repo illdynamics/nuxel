@@ -39,29 +39,22 @@ def test_identify_reply_words_rejects_malformed_and_nonsecret():
 
 
 # ---------------------------------------------------------------------------
-# _identify_transport_failure: session opened but identify never dispatched
-# ---------------------------------------------------------------------------
-
-def test_transport_failure_detected_when_open_without_identify():
-    out = "bauth_open result=0x00000000 origin=4\n"
-    assert native._identify_transport_failure(out) is True
+def test_open_alone_does_not_establish_dispatch():
+    out = "bauth_open result=0x00000000 origin=4"
+    assert native._identify_failure(out, 4, native.identify_reply_words(out)) == "identify_incomplete"
 
 
-def test_transport_failure_not_flagged_when_identify_dispatched():
-    out = "bauth_open result=0x00000000 origin=4\nbauth_identify_init result=0x00000000 origin=4 status2=0x2a\nIDENTIFY_REFUSED reason=status2_0x0000002a\n"
-    assert native._identify_transport_failure(out) is False
+def test_failed_open_is_distinct_from_missing_init():
+    out = "bauth_open result=0xffff0000 origin=0"
+    assert native._identify_failure(out, 3, native.identify_reply_words(out)) == "identify_open_failed"
 
-
-# ---------------------------------------------------------------------------
-# fingerprint_identify surfaces precise errors instead of one ambiguous word
-# ---------------------------------------------------------------------------
 
 def test_identify_transport_failure_is_surfaced_not_collapsed(monkeypatch, tmp_path):
     token = tmp_path / "tok.bin"
     token.write_bytes(b"\x01" + b"\x00" * 68)
-    monkeypatch.setenv("NUXEL_GK_TOKEN", str(token))
+    monkeypatch.setattr(native, "GK_TOKEN", str(token))
     monkeypatch.setattr(native, "FP_TOOL", "/nonexistent/fp-tool")
-    stdout = "bauth_open result=0xffff0000 origin=0\n"
+    stdout = "bauth_open result=0xffff0000 origin=2\n"
     with patch.object(native, "_exists_x", return_value=True), \
          patch.object(native.os, "stat", return_value=type("s", (), {"st_mode": 0o100600, "st_size": 69})()), \
          patch.object(native, "_run", return_value={"code": 4, "stdout": stdout}):
@@ -75,7 +68,7 @@ def test_identify_transport_failure_is_surfaced_not_collapsed(monkeypatch, tmp_p
 def test_identify_refused_keeps_precise_status2(monkeypatch, tmp_path):
     token = tmp_path / "tok.bin"
     token.write_bytes(b"\x01" + b"\x00" * 68)
-    monkeypatch.setenv("NUXEL_GK_TOKEN", str(token))
+    monkeypatch.setattr(native, "GK_TOKEN", str(token))
     monkeypatch.setattr(native, "FP_TOOL", "/nonexistent/fp-tool")
     stdout = ("bauth_open result=0x00000000 origin=4\n"
               "bauth_identify_init result=0xffff0001 origin=4 status2=0x0000002a\n"
@@ -92,7 +85,7 @@ def test_identify_refused_keeps_precise_status2(monkeypatch, tmp_path):
 def test_structured_detail_preserved_with_reply_words(monkeypatch, tmp_path):
     token = tmp_path / "tok.bin"
     token.write_bytes(b"\x01" + b"\x00" * 68)
-    monkeypatch.setenv("NUXEL_GK_TOKEN", str(token))
+    monkeypatch.setattr(native, "GK_TOKEN", str(token))
     monkeypatch.setattr(native, "FP_TOOL", "/nonexistent/fp-tool")
     stdout = ("bauth_open result=0x00000000 origin=4\n"
               "bauth_identify_init result=0xffff0001 origin=4 status2=0x0000002a out1=0x0 out2=0x0\n")

@@ -1029,12 +1029,12 @@ class FingerprintProvider:
                 except Exception:
                     result = {"success": False, "matched": False,
                               "authenticated": False, "error": "unexpected_exception"}
-            if not result.get("matched"):
-                self._recognition_stopped = True
-            if self._cancel_event.is_set():
-                result = {"success": False, "matched": False, "authenticated": False,
-                          "error": "cancelled"}
             with self._lock:
+                if self._cancel_event.is_set():
+                    result = {"success": False, "matched": False, "authenticated": False,
+                              "error": "cancelled"}
+                if result.get("matched") is not True:
+                    self._recognition_stopped = True
                 self._recognition_progress = {
                     "stage": "matched" if result.get("matched") else result.get("error", "failed"),
                     "visual": "matched" if result.get("matched") else (
@@ -1070,10 +1070,8 @@ class FingerprintProvider:
             if not self._recognition_active or self._cancel_event.is_set():
                 return
             if line.startswith("bauth_identify_init "):
-                fields = dict(kv.split("=", 1) for kv in line.split() if "=" in kv)
-                if (_hex_u32(fields.get("result")) == 0
-                        and _hex_u32(fields.get("origin")) == 4
-                        and _hex_u32(fields.get("status2")) == 0):
+                from native_tee_backend import trusted_identify_reply
+                if trusted_identify_reply(line, "bauth_identify_init"):
                     self._recognition_event("initialization_succeeded")
                     self._recognition_progress = {"stage": "waiting", "visual": "waiting"}
                 else:
@@ -1112,9 +1110,9 @@ class FingerprintProvider:
         nonce = secrets.token_hex(16)
         try:
             auth = native.fingerprint_authorize_identify(credential)
-            self._recognition_event("authorization_succeeded" if isinstance(auth, dict) and auth.get("success")
+            self._recognition_event("authorization_succeeded" if isinstance(auth, dict) and auth.get("success") is True
                                     else "authorization_failed")
-            if not isinstance(auth, dict) or not auth.get("success"):
+            if not isinstance(auth, dict) or auth.get("success") is not True:
                 self._recognition_stopped = True
                 return {"success": False, "matched": False, "authenticated": False,
                         "error": "authorization_failed",
@@ -1135,20 +1133,14 @@ class FingerprintProvider:
             self._recognition_stopped = True
             return {"success": False, "matched": False, "authenticated": False,
                     "error": "untrusted_result"}
-        matched = (bool(r.get("success")) and bool(r.get("matched"))
-                   and r.get("code") == 0
-                   and r.get("nonce") == nonce)
-        # A synthetic/forged dict lacking the native driver's own TA success
-        # marker cannot establish a match.  Require both Secure-World replies
-        # (init + final) to be origin 4 and status 0, not just a bare marker.
-        detail = str(r.get("detail") or "")
-        lines = detail.splitlines()
-        from native_tee_backend import trusted_identify_reply
-        if matched and (
-                "MATCH_SUCCESS" not in lines
-                or not any(trusted_identify_reply(line, "bauth_identify_init") for line in lines)
-                or not any(trusted_identify_reply(line, "bauth_identify_final") for line in lines)):
-            matched = False
+        from native_tee_backend import identify_sequence_ok
+        if self._cancel_event.is_set():
+            return {"success": False, "matched": False, "authenticated": False,
+                    "error": "cancelled"}
+        matched = (r.get("success") is True and r.get("matched") is True
+                   and type(r.get("code")) is int and r["code"] == 0
+                   and r.get("nonce") == nonce and isinstance(r.get("detail"), str)
+                   and identify_sequence_ok(r["detail"]))
         if not matched and r.get("error") != "no_match":
             self._recognition_stopped = True
         # When the native identify path already returned a precise sanitized
