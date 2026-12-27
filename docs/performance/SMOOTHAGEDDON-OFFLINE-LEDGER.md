@@ -4,7 +4,9 @@
 shared-memory and buffer-transport optimisation for a smooth Nuxel daily driver.
 **Target:** Samsung Galaxy S10+ SM-G975F / beyond2lte / Exynos 9820 / Mali-G76 /
 native Linux userspace (no Android userspace).
-**Branch:** `cs/daily-driver-gpu-zerocopy-dmabuf-memfd`.
+**Branch:** `cs/daily-driver-gpu-zerocopy-dmabuf-memfd` (remote verified at
+`5becf0de1792ec9ca3d820e3d327b11acb5ca3f6`; draft PR #146 →
+https://github.com/illdynamics/nuxel/pull/146 targeting `main`).
 **Baseline:** `origin/main` = `679daeb3ff9a0e03689d1db96f1559c0c3961659`
 (2026-12-27, Merge PR #145 `cs/pwn-cam-m16`).
 **Handset accessed:** NO. No deploy, SSH, reboot, TWRP, flashing, release or
