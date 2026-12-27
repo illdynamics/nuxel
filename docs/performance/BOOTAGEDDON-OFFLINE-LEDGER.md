@@ -661,8 +661,11 @@ this host, not exercised by this branch's changes (baseline).
 
 ## 19. R2 — remote parity
 
-* Branch pushed: `origin/cs/daily-driver-boot-optimize` head =
-  `4c73d4bba10acdbc72b108e93571e6ef04007d53` (= local HEAD at R2 end).
+* Branch pushed: `origin/cs/daily-driver-boot-optimize` head at R2 end
+  (this ledger is committed on top, so the remote head is one commit later;
+  verify with `git ls-remote origin refs/heads/cs/daily-driver-boot-optimize` —
+  at R2 close: `dc8f822bc6624566b021b6db6b2b4fd2a4e54d92`, PR #147 headRefOid
+  tracks it).
 * PR #147 (`https://github.com/illdynamics/nuxel/pull/147`) still OPEN and
   authoritative, `headRefOid` = the pushed head; targets `main`.
 * `mergeable: CONFLICTING` on GitHub: main advanced 332 commits since the
