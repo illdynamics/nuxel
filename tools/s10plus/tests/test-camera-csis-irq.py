@@ -31,7 +31,7 @@ registers = source[source.index('#define CSIS_CMN_CTRL'):source.index('/* ---- C
 callbacks = '\n'.join(function(n) for n in (
     'rmw', 'csis_runtime_resume', 'csis_runtime_suspend', 'csis_csi_enable',
     'csis_quiesce_irqs', 'csis_sync_irqs', 'csis_fail_stream',
-    'csis_dma_irq', 'csis_csi_irq'))
+    'csis_dma_frame_end', 'csis_dma_irq', 'csis_csi_irq'))
 shim = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -221,8 +221,12 @@ int main(void) {
     dma_event(DMA_INT_FRM_START | DMA_INT_FRM_END, 1);
     assert(!c.fatal_error && done_count==1 && c.sequence==2);
     reset(); dma_event(DMA_INT_FRM_START,31); assert(c.fatal_error && !done_count);
+    /* A FRM_END lost from status coalescing: the next FRM_START completes
+       the in-flight frame (dropped, no replacement queued) and starts the
+       new one instead of aborting the stream. */
     reset(); dma_event(DMA_INT_FRM_START,0); dma_event(DMA_INT_FRM_START,1);
-    assert(c.fatal_error && !done_count);
+    assert(!c.fatal_error && !done_count && c.n_dropped==1 && c.sequence==1);
+    assert(c.frame_active && c.cur_slot==1);
 
     reset();
     /* Three hardware slots: after slot 0 completes, the fifth queued buffer

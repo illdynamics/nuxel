@@ -1005,15 +1005,55 @@ static void csis_fail_stream(struct csis *c)
 	vb2_queue_error(&c->queue);
 }
 
+/* Complete the in-flight frame: hand its buffer back (or drop it when no
+ * replacement is queued) and advance the sequence. Returns false when the
+ * bookkeeping is inconsistent (caller fails the stream). */
+static bool csis_dma_frame_end(struct csis *c)
+{
+	unsigned int slot = c->cur_slot;
+	struct csis_buffer *done, *next;
+	bool err;
+
+	if (!c->frame_active || !c->frame_ts || slot >= c->num_slots)
+		return false;
+	done = c->slot[slot];
+	next = list_first_entry_or_null(&c->queued, struct csis_buffer, list);
+	if (next) {
+		list_del(&next->list);
+		c->slot[slot] = next;
+		writel(lower_32_bits(next->dma), c->dma + DMA_ADDR(slot));
+		readl(c->dma + DMA_ADDR(slot));
+	} else {
+		/* Retain the completed buffer as DMA-owned and drop this frame.
+		 * Never arm address zero or return a still-armed buffer to VB2. */
+		done = NULL;
+	}
+
+	err = c->frame_error;
+	c->frame_error = false;
+	c->frame_active = false;
+	if (done) {
+		done->vb.vb2_buf.timestamp = c->frame_ts;
+		done->vb.sequence = c->sequence;
+		done->vb.field = V4L2_FIELD_NONE;
+		vb2_buffer_done(&done->vb.vb2_buf,
+				err ? VB2_BUF_STATE_ERROR : VB2_BUF_STATE_DONE);
+		c->n_done++;
+	} else {
+		c->n_dropped++;
+	}
+	c->sequence++;
+	return true;
+}
+
 /* ----------------------------------------------------------- interrupts */
 
 static irqreturn_t csis_dma_irq(int irq, void *data)
 {
 	struct csis *c = data;
-	struct csis_buffer *done = NULL;
 	u32 src;
 	unsigned long flags;
-	bool err, first;
+	bool first;
 
 	spin_lock_irqsave(&c->qlock, flags);
 	if (!c->running || c->fatal_error)
@@ -1074,48 +1114,24 @@ static irqreturn_t csis_dma_irq(int irq, void *data)
 	}
 
 	if (src & DMA_INT_FRM_END) {
-		unsigned int slot = c->cur_slot;
-		struct csis_buffer *next;
-
-		if (!c->frame_active || !c->frame_ts || slot >= c->num_slots) {
+		if (!csis_dma_frame_end(c)) {
 			c->fail_reason = 3;
 			csis_fail_stream(c);
 			goto out;
 		}
-		done = c->slot[slot];
-		next = list_first_entry_or_null(&c->queued, struct csis_buffer, list);
-		if (next) {
-			list_del(&next->list);
-			c->slot[slot] = next;
-			writel(lower_32_bits(next->dma), c->dma + DMA_ADDR(slot));
-			readl(c->dma + DMA_ADDR(slot));
-		} else {
-			/* Retain the completed buffer as DMA-owned and drop this frame.
-			 * Never arm address zero or return a still-armed buffer to VB2. */
-			done = NULL;
-		}
-
-		err = c->frame_error;
-		c->frame_error = false;
-		c->frame_active = false;
-		if (done) {
-			done->vb.vb2_buf.timestamp = c->frame_ts;
-			done->vb.sequence = c->sequence;
-			done->vb.field = V4L2_FIELD_NONE;
-			vb2_buffer_done(&done->vb.vb2_buf,
-					err ? VB2_BUF_STATE_ERROR : VB2_BUF_STATE_DONE);
-			c->n_done++;
-		} else {
-			c->n_dropped++;
-		}
-		c->sequence++;
 	}
 
 	if (src & DMA_INT_FRM_START) {
 		if (c->frame_active) {
-			c->fail_reason = 4;
-			csis_fail_stream(c);
-			goto out;
+			/* A FRM_END was lost: the status bits coalesce when the
+			 * IRQ is serviced late. Complete the in-flight frame and
+			 * start the new one instead of aborting the stream
+			 * (same recovery the vendor chain applies on LOST_FE). */
+			if (!csis_dma_frame_end(c)) {
+				c->fail_reason = 4;
+				csis_fail_stream(c);
+				goto out;
+			}
 		}
 		c->cur_slot = FIELD_GET(DMA_ACT_FRAMEPTR, readl(c->dma + DMA_ACT_CTRL));
 		if (c->cur_slot >= c->num_slots) {
