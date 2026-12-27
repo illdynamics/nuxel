@@ -1,0 +1,175 @@
+"""BOOTAGEDDON — boot profiler output regression tests (offline).
+
+Exercises the pure parsing/rendering functions of
+``tools/bootageddon/nuxel-boot-profile.py`` with real captured text samples
+and asserts the machine-readable + human-readable contracts.
+"""
+import importlib.util
+import json
+import os
+
+ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+
+
+def _load():
+    path = os.path.join(ROOT, "tools", "bootageddon", "nuxel-boot-profile.py")
+    spec = importlib.util.spec_from_file_location("nuxel_boot_profile", path)
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    return mod
+
+
+MOD = _load()
+
+
+def test_parse_analyze_time_kernel_userspace():
+    text = ("Startup finished in 4.664s (kernel) + 16.652s (userspace) "
+            "= 21.317s\n")
+    out = MOD.parse_analyze_time(text)
+    assert out["available"] is True
+    assert out["phases_s"]["kernel"] == 4.664
+    assert out["phases_s"]["userspace"] == 16.652
+    assert out["total_s"] == 21.317
+
+
+def test_parse_analyze_time_milliseconds_and_minutes():
+    out = MOD.parse_analyze_time("Startup finished in 800ms (kernel) + 2min "
+                                 "(userspace) = 2min 800ms\n")
+    assert out["phases_s"]["kernel"] == 0.8
+    assert out["phases_s"]["userspace"] == 120.0
+
+
+def test_parse_analyze_time_unavailable_is_null_not_zero():
+    out = MOD.parse_analyze_time("")
+    assert out["available"] is False
+    assert out["total_s"] is None
+
+
+def test_parse_blame_rows():
+    text = "41.592s nuxel-soundd.service\n 8.932s NetworkManager-wait-online.service\n"
+    rows = MOD.parse_blame(text)
+    assert rows[0] == {"unit": "nuxel-soundd.service", "seconds": 41.592}
+    assert rows[1]["unit"] == "NetworkManager-wait-online.service"
+
+
+def test_parse_critical_chain_rows():
+    text = ("multi-user.target @45.985s\n"
+            "└─nuxel-soundd.service @4.388s +41.592s\n")
+    rows = MOD.parse_critical_chain(text)
+    assert {"unit": "multi-user.target", "at_s": 45.985} in rows
+    assert {"unit": "nuxel-soundd.service", "at_s": 4.388} in rows
+
+
+def test_nfc_storm_counters_from_journal():
+    text = "\n".join([
+        "[   62.801] nfc nfc0: NUXEL nci rx: 40 00 03 00 10 01  mode=1 frame=1",
+        "[   62.803] nfc nfc0: NUXEL nci rx: 40 01 14 00 02 0e  mode=1 frame=1",
+        "[   62.958] nfc nfc0: NUXEL nci rx: 40 00 03 00 10 01  mode=1 frame=1",
+        "[   62.960] nfc nfc0: NUXEL nci rx: 40 01 14 00 02 0e  mode=1 frame=1",
+        "[   63.424] nfc nfc0: NUXEL nci rx: 41 03 01 00 mode=1 frame=1",
+        "[   63.425] nfc nfc0: NUXEL nci rx: 6f 3f 01 81 mode=1 frame=1",
+        "[   63.426] nfc nfc0: NUXEL nci rx: 6f 3f 01 82 mode=1 frame=1",
+        "[   63.427] nfc nfc0: NUXEL nci rx: 6f 3f 01 83 mode=1 frame=1",
+        "nfc nfc0: NUXEL: NCI runtime ready (CORE_RESET + CORE_INIT)",
+        "nfc nfc0: NUXEL: boot-time NFC bring-up disabled (autostart=0);",
+        "s3fwrn5_i2c 7-0027: NUXEL irq: read failed -5 (mode=1)",
+        "nfc nfc0: NUXEL: NFC bring-up suppressed after 3 failed attempt(s) (-16)",
+    ])
+    c = MOD.parse_nuxel_nfc_log(text)
+    assert c["available"] is True
+    assert c["core_reset_rsp"] == 2      # duplicate pair from the old build
+    assert c["core_init_rsp"] == 2
+    assert c["rf_discover_rsp"] == 1
+    assert c["proprietary_ntf_63f"] == 3
+    assert c["nci_runtime_ready"] == 1
+    assert c["autostart_disabled"] == 1
+    assert c["irq_read_errors"] == 1
+    assert c["setup_suppressed"] == 1
+
+
+def test_nfc_storm_counters_single_pair_after_fix():
+    text = "\n".join([
+        "nfc nfc0: NUXEL nci rx: 40 00 03 00 10 01  mode=1 frame=1",
+        "nfc nfc0: NUXEL nci rx: 40 01 14 00 02 0e  mode=1 frame=1",
+        "nfc nfc0: NUXEL: NCI runtime ready (CORE_RESET + CORE_INIT)",
+    ])
+    c = MOD.parse_nuxel_nfc_log(text)
+    assert c["core_reset_rsp"] == 1 and c["core_init_rsp"] == 1
+
+
+def _fake_profile(kernel, userspace, home, core_reset, failed, configuration="baseline"):
+    return {
+        "configuration": configuration,
+        "identity": {"collected_at_utc": "2026-12-27T00:00:00Z",
+                     "kernel": "4.14.253", "model": "SM-G975F",
+                     "nuxel_version": "0.9.90", "boot": {"boot_id": "abc"}},
+        "timings": {"kernel_s": kernel, "userspace_s": userspace,
+                    "systemd_total_s": (None if kernel is None
+                                        else round(kernel + userspace, 3)),
+                    "home_ready_s": home, "daily_ready_s": None,
+                    "kernel_boot_epoch": 1700000000},
+        "readiness": {"home": {"ready": True, "path": "/run/nuxel-home.state"},
+                      "lockscreen": {"ready": True, "path": "/run/nuxel/boot-locked"},
+                      "telephony": {"registered": True, "source": "mmcli"},
+                      "network": {"up": True, "source": "nmcli"},
+                      "graphical": {"compositor": "nuxel-wl-fb", "launcher": "nuxel-ui"}},
+        "systemd": {"analyze_time": {"available": True, "raw": "x"},
+                    "blame": [], "critical_chain": [],
+                    "unit_failures": [{"unit": "u%d" % i} for i in range(failed)],
+                    "restarts": [], "timers": [], "unit_states": {}},
+        "nfc": {"available": True, "core_reset_rsp": core_reset,
+                "core_init_rsp": core_reset, "proprietary_ntf_63f": 0,
+                "irq_read_errors": 0, "setup_suppressed": 0,
+                "nci_runtime_ready": 1, "autostart_disabled": 1,
+                "setup_failed": 0, "nci_rx_frames": core_reset, "rf_discover_rsp": 1},
+        "irqs": {"available": True, "total": 0, "rows": []},
+        "cpu_memory": {"cpu": {}, "memory_kb": {}, "load": None},
+        "storage": {"mounts": [], "statvfs": {}},
+        "errors": [],
+    }
+
+
+def test_render_markdown_contains_all_sections():
+    doc = _fake_profile(4.6, 17.2, 17.4, 2, 1)
+    md = MOD.render_markdown(doc)
+    for needle in ("## Timings", "## NFC storm counters", "## Readiness",
+                   "## Systemd", "## IRQ activity", "kernel boot epoch"):
+        assert needle in md
+    assert "| kernel | 4.600 |" in md
+    assert "| userspace | 17.200 |" in md
+    assert "Home ready (interactive) | 17.400" in md
+
+
+def test_compare_across_three_boots_median_and_worst():
+    base = [dict(_fake_profile(4.6, 17.3 + i * 0.1, 17.5, 2, 1), configuration="baseline")
+            for i in range(3)]
+    cand = [dict(_fake_profile(4.6, 15.0 + i * 0.1, 15.2, 1, 0), configuration="candidate")
+            for i in range(3)]
+    stats = MOD.compare_runs(base + cand)
+    assert stats["baseline"]["n"] == 3
+    assert stats["baseline"]["userspace_s"]["median"] == 17.4
+    assert stats["baseline"]["userspace_s"]["worst"] == 17.5
+    assert stats["candidate"]["userspace_s"]["median"] == 15.1
+    delta = stats["delta_baseline_to_candidate"]
+    assert delta["userspace_s"] == round(15.1 - 17.4, 3)
+    assert stats["baseline"]["core_reset_rsp"]["median"] == 2
+    assert stats["candidate"]["core_reset_rsp"]["median"] == 1
+
+
+def test_compare_handles_missing_values_without_inventing_them():
+    doc = _fake_profile(None, 16.0, None, 1, 0)
+    stats = MOD.compare_runs([doc])
+    assert stats["baseline"]["kernel_s"]["median"] is None
+    assert stats["baseline"]["home_ready_s"]["median"] is None
+
+
+def test_cli_writes_json_and_markdown(tmp_path, capsys):
+    out = tmp_path / "p.json"
+    rep = tmp_path / "p.md"
+    rc = MOD.main(["--quick", "--out", str(out), "--report", str(rep),
+                   "--group", "candidate"])
+    assert rc == 0
+    doc = json.loads(out.read_text())
+    assert doc["schema"] == "nuxel.boot-profile/1"
+    assert "timings" in doc and "nfc" in doc
+    assert os.path.isfile(rep)
