@@ -1,3 +1,7 @@
+<!-- AUTHORITATIVE POINTER (2026-12-27, FLASHBANG consolidation): this historical record is
+     superseded for current-status questions by docs/camera/CAMAGEDDON-CURRENT-STATE.md and
+     docs/camera/CAMAGEDDON-CONSOLIDATION-LEDGER.md. Content below is preserved unchanged. -->
+
 ## 2026-12-27 12:35 CET — MISSION 21 R9 FLASHBANG: MISSION_21_COMPLETE=YES (18/18)
 
 **MISSION_21_COMPLETE=YES · MISSION_21_ACCEPTANCE_GATES=18/18 ·

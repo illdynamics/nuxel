@@ -1,3 +1,7 @@
+<!-- AUTHORITATIVE POINTER (2026-12-27, FLASHBANG consolidation): this historical record is
+     superseded for current-status questions by docs/camera/CAMAGEDDON-CURRENT-STATE.md and
+     docs/camera/CAMAGEDDON-CONSOLIDATION-LEDGER.md. Content below is preserved unchanged. -->
+
 ## 2026-12-23 — Mission 13 completion plan (executed)
 
 - [x] Establish installed xdg-desktop-portal 1.20.4 architecture from source:

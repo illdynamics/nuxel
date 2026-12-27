@@ -1,3 +1,7 @@
+<!-- AUTHORITATIVE POINTER (2026-12-27, FLASHBANG consolidation): this historical record is
+     superseded for current-status questions by docs/camera/CAMAGEDDON-CURRENT-STATE.md and
+     docs/camera/CAMAGEDDON-CONSOLIDATION-LEDGER.md. Content below is preserved unchanged. -->
+
 ## 2026-12-25 23:04 CET — Mission 21 GPUBAMAGEDDON handoff (BLOCKED)
 
 - Entry HEAD `6afcf999`; work executed in `~/x/nuxel-cam-final` on
