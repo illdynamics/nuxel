@@ -115,6 +115,7 @@ static void send_request(Request *r, GDBusProxy *proxy, gboolean via_fallback)
             !strcmp(r->method, "HangupCall") || !strcmp(r->method, "HangupCallById") || !strcmp(r->method, "RejectCall") ||
             !strcmp(r->method, "HoldCall") || !strcmp(r->method, "ResumeCall") ||
             !strcmp(r->method, "SetMute") || !strcmp(r->method, "SetAudioRoute") ||
+                      !strcmp(r->method, "SetCallVolume") ||
             !strcmp(r->method, "SendDtmf") ||
             !strcmp(r->method, "StartCallRecording") || !strcmp(r->method, "StopCallRecording");
         g_dbus_proxy_call(r->client->control, r->method, r->args,

@@ -111,7 +111,8 @@ class CallAudioService(dbus.service.Object):
                 return dbus.UInt32(1 if self._speaker else 0)
             if prop == "MicState":
                 return dbus.UInt32(1 if self._mic else 0)
-        return dbus.UInt32(255)
+        raise dbus.exceptions.DBusException(
+            "org.freedesktop.DBus.Error.UnknownProperty: unknown CallAudio property: %s" % prop)
 
     @dbus.service.method(dbus.PROPERTIES_IFACE, in_signature="s", out_signature="a{sv}")
     def GetAll(self, iface):

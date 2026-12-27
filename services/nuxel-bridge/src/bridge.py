@@ -2965,8 +2965,35 @@ class NuxelBridgeService(dbus.service.Object):
         if route not in ('earpiece', 'speaker'):
             return json.dumps({'success': False, 'error': 'invalid route'})
         r = self._radio_call('SetAudioRoute', route)
-        return json.dumps({'success': bool(r), 'route': route})
-    
+        if not bool(r):
+            return json.dumps({'success': False, 'error': 'route rejected', 'route': route})
+        # The boolean is a request acknowledgement, not proof of the live
+        # route. Only publish success after the authoritative readback agrees.
+        status = self._radio_call('GetVoiceStatus')
+        confirmed = (isinstance(status, dict) and
+                     str(status.get('audio_route_verified', '')).lower() == 'true' and
+                     str(status.get('audio_route', '')) == route)
+        return json.dumps({'success': confirmed,
+                           'route': route if confirmed else '',
+                           'verified': confirmed,
+                           'error': '' if confirmed else 'route not confirmed'})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='su', out_signature='s')
+    def CallSetVolume(self, app_id, level):
+        if not self._check_capability(app_id, 'call:status'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: call:status',
+                               'error_code': 'CAPABILITY_DENIED'})
+        try:
+            level = int(level)
+        except (TypeError, ValueError):
+            return json.dumps({'success': False, 'error': 'invalid call volume'})
+        if level < 0 or level > 100:
+            return json.dumps({'success': False, 'error': 'call volume out of range'})
+        r = self._radio_call('SetCallVolume', level)
+        if not bool(r):
+            return json.dumps({'success': False, 'error': 'call volume rejected', 'level': level})
+        return json.dumps({'success': True, 'level': level})
+
     # ---------- D-Bus: SMS ----------
     
     @dbus.service.method(INTERFACE_NAME, in_signature='sss', out_signature='s')

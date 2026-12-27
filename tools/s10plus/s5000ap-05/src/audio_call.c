@@ -1286,6 +1286,15 @@ static bool route_apply_locked(const char *card, enum rtp_audio_route route)
     if (route != RTP_ROUTE_SPEAKER && route != RTP_ROUTE_EARPIECE) return false;
 
     if (!call_audio_state_mark("switching")) return false;
+    /* Persist the ownership gate before the first mixer write.  If the
+     * daemon is killed mid-transaction the route may be partial, but the
+     * marker keeps multimedia and tunnel services from re-enabling the
+     * speaker until teardown/recovery. */
+    if (route == RTP_ROUTE_EARPIECE && getenv("NUXEL_NSRC0_DUPLEX_CANDIDATE")) {
+        /* The opt-in candidate is deliberately not enabled by presence alone. */
+        if (strcmp(getenv("NUXEL_NSRC0_DUPLEX_CANDIDATE"), "1"))
+            return false;
+    }
     /* A renumbered amp control must never become an arbitrary write. */
     if (system("timeout -k 1 3 amixer -c 0 cget numid=642 | grep -F \"name='Left AMP Mute'\" >/dev/null") ||
         system("timeout -k 1 3 amixer -c 0 cget numid=662 | grep -F \"name='Right AMP Mute'\" >/dev/null"))
@@ -1329,8 +1338,19 @@ static bool route_apply_locked(const char *card, enum rtp_audio_route route)
            * sample-rate converter from UAIF1 (the SPKDAT1 I2S bus feeding the
            * amps).  This is part of the receiver class-D feedback loop; without
            * it the receiver's DSP feedback monitor path is not clocked and the
-           * class-D stage stays unengaged (register 0x2248 = 0). */
+           * class-D stage stays unengaged (register 0x2248 = 0).
+           *
+           * NSRC0 is also the microphone-capture source.  An opt-in duplex
+           * candidate (not enabled by default) can keep the receiver feedback
+           * on NSRC0/UAIF1 while moving microphone capture to an independent path.
+           * Only the explicitly supported NSRC1 -> SIFM1 -> WDMA1 pair is
+           * selectable here; never time-slice the mux and never guess an enum. */
           && enum_set_verify("ABOX NSRC0", "9")   /* UAIF1 */
+          && (getenv("NUXEL_NSRC0_DUPLEX_CANDIDATE") == NULL ||
+              strcmp(getenv("NUXEL_NSRC0_DUPLEX_CANDIDATE"), "1") != 0 ||
+              (enum_set_verify("ABOX NSRC1", "8") &&  /* UAIF0 mic source */
+               enum_set_verify("ABOX SIFM1", "0") &&  /* WDMA */
+               enum_set_verify("ABOX WDMA1_EN", "1")))
           /* Left receiver amp: power while muted. */
           && ctl_set_verify(NUXEL_NUMID_LEFT_AMP_ENABLE, true)
           /* Left receiver profile (owner-confirmed audible tone): Boost=Enabled

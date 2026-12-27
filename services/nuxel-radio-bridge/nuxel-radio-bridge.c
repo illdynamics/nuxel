@@ -91,6 +91,8 @@ static const char *const IFACE_XML =
     "      <arg name='ok' type='b' direction='out'/></method>"
     "    <method name='SetAudioRoute'><arg name='route' type='s' direction='in'/>"
     "      <arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='SetCallVolume'><arg name='level' type='u' direction='in'/>"
+    "      <arg name='ok' type='b' direction='out'/></method>"
     "    <method name='HoldCall'><arg name='ok' type='b' direction='out'/></method>"
     "    <method name='ResumeCall'><arg name='ok' type='b' direction='out'/></method>"
     "    <method name='SendDtmf'><arg name='digits' type='s' direction='in'/>"
@@ -139,7 +141,7 @@ static const char *const ALLOWED_METHODS[] = {
  * speaker.  It is a forwarder like the rest of this process: no radio logic,
  * no cached state. */
 static const char *const CONTROL_METHODS[] = {
-    "Dial", "DialWithId", "AnswerCall", "AnswerCallById", "HangupCall", "HangupCallById", "RejectCall", "SetMute", "SetAudioRoute",
+    "Dial", "DialWithId", "AnswerCall", "AnswerCallById", "HangupCall", "HangupCallById", "RejectCall", "SetMute", "SetAudioRoute", "SetCallVolume",
     "HoldCall", "ResumeCall", "SendDtmf",
     "StartCallRecording", "StopCallRecording", "GetCallRecording",
     "AcceptanceBegin", "AcceptanceEnd",

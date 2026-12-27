@@ -644,6 +644,39 @@ class PactlBackend:
         return any(_sink_name(s) == name for s in self.list_sinks())
 
 
+def call_active() -> bool:
+    """Return true while a live telephony process owns the call mixer.
+
+    Accept both the new PrivateTmp-safe path in /run/nuxel-radio and the
+    legacy marker. A marker without an owner PID stays fail-closed; a marker
+    whose owner process has exited is stale so multimedia can recover.
+    """
+    marker_root = os.environ.get("NUXEL_CALL_STATE_ROOT")
+    paths = ((Path(marker_root) / "call-audio.state", Path(marker_root) / "legacy.state")
+             if marker_root else
+             (Path("/run/nuxel-radio/call-audio.state"),
+              Path("/run/nuxel-call-audio.state")))
+    for path in paths:
+        try:
+            fields = dict(line.split("=", 1) for line in path.read_text().splitlines()
+                          if "=" in line)
+        except OSError:
+            continue
+        if fields.get("active") != "1":
+            continue
+        raw_pid = fields.get("pid", "")
+        if not raw_pid.isdigit() or int(raw_pid) <= 0:
+            return True
+        try:
+            os.kill(int(raw_pid), 0)
+        except ProcessLookupError:
+            continue
+        except (PermissionError, OSError):
+            return True
+        return True
+    return False
+
+
 class AudioOutputManager:
     """Single owner of output discovery, routing mode and route application."""
 
@@ -875,6 +908,17 @@ class AudioOutputManager:
 
     # ---- reconciliation --------------------------------------------------
     def _reconcile_locked(self) -> Dict[str, Any]:
+        # A live call owns the RDMA1/ABOX/codec route. Do not re-select,
+        # unmute or move multimedia streams during it (USB hotplug included).
+        if call_active():
+            self._last_decision = {
+                "reason_code": "call-active",
+                "reason": "telephony call active; multimedia routing deferred",
+                "fallback": False,
+                "at": time.time(),
+            }
+            self._publish_locked()
+            return self.status()
         self._backend_available = bool(self.backend.available())
         hdmi = (self.hdmi_reader or self.read_hdmi_status)()
         self._hdmi_status = hdmi

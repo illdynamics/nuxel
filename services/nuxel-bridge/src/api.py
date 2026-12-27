@@ -3767,6 +3767,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "CallGetCalls": lambda app_id, params: [app_id],
         "CallSetMute": lambda app_id, params: [app_id, bool((params or {}).get("muted", False))],
         "CallSetAudioRoute": lambda app_id, params: [app_id, str((params or {}).get("route", "earpiece"))],
+        "CallSetVolume": lambda app_id, params: [app_id, int((params or {}).get("level", 20))],
         "SmsSend": lambda app_id, params: [app_id, params.get("number", ""), params.get("text", "")],
         "SendNotification": lambda app_id, params: [app_id, params.get("title", ""), params.get("body", "")],
         "CameraStatus": lambda app_id, params: [app_id],
