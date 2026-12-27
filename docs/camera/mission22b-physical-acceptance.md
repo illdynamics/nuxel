@@ -190,3 +190,134 @@ candidate `.ko` files carrying vermagic
   `a8185019…`, 3J1 `882507b7…`, 4HA `07cb8b88…` are not yet approved).
 - `MISSION_22_BLOCKED` remains; `HANDSET_RELEASED=NO`; no physical qualification
   gained in R5 (0/56 new modes); no deployment, reboot, flash or TWRP action.
+
+## 9. R3 — post-reboot physical execution (2026-12-27 ~17:51–18:40 CET)
+
+Owner rebooted the handset before this run. Fresh boot, exclusive ownership
+established, the M22A candidate stack deployed via the loadable-module path
+(no flash, no TWRP, no further reboot). This section records real device
+results; it does not claim Mission 22 PASS.
+
+### 9.1 Fresh boot baseline and ownership
+
+| Field | Observed |
+|---|---|
+| Device DT model | Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820 |
+| Kernel | `4.14.253-g73727632c863-dirty #18 SMP PREEMPT Mon Dec 21 09:47:22 CET 2026` |
+| Boot ID | `7e55a02b-a982-493d-a48b-a32976b4ed99` (new; prior R5 boot `62b9d790…`) |
+| SSH | `nuxel-s10` (ZeroTier 10.11.12.99:22) reachable again; USB `root@10.100.10.1:2022` also healthy (same boot ID) |
+| Camera app | none running after reboot; no other agent SSH session |
+| Provider lease | `nuxel-camera-provider.service` held an idle `rear_main` lease (PID 9292/9302); stopped gracefully, `/dev/video0` freed |
+| Storage | root `/dev/sda31` 941 MiB free / 100% used; RAM 7.4 GiB |
+| Live modules | CIS `55c3b031…`, CSIS `854db7db…`, ak7374 `f32f09bc…`, isppre-hold `561e4a41…` (legacy baseline) |
+| Live firmware | 2L4 `b9a47b96…`, 3P9 `23632888…`, 3M3 `d7241d42…`, 3J1 `ef8decfa…`, 4HA `07cb8b88…` (legacy baseline) |
+| Rollback snapshot | `/root/m22b-r3-rollback-20261227T175701/` (all live .ko + fw + provider/runtime/isp binaries, hashes in the run ledger) |
+
+### 9.2 ABI / provenance re-verification (the R5 candidate was NOT deployable)
+
+Re-reading the R5 "forced-vermagic rerun" `.ko` set from
+`~/x/nuxel-cam-m22/kernel/s10plus/.build/out/...` showed the R5 check
+verified **symbol CRCs and vermagic but not config provenance**. Two defects
+were found in that artifact set:
+
+1. **Wrong kernel config.** The rerun's `.build/out/.config` had
+   `CONFIG_VIDEO_EXYNOS_FIMC_IS2=y`, vendor `CONFIG_EXYNOS_FIMC_IS=y` /
+   `CONFIG_FIMC_IS_V7_0_0=y` / `CONFIG_CAMERA_CIS_*`, `CONFIG_OF_OVERLAY` unset
+   and no `CONFIG_OF_DYNAMIC` (config hash `b6c0453b…`), while the running
+   kernel (`/proc/config.gz`, hash `a68bd686…`) has FIMC_IS2 **unset**,
+   OF_DYNAMIC=y, OF_OVERLAY=y. The 14:24 "rerun" therefore built a **different
+   kernel configuration** than the one the handset runs.
+2. **The candidate `exynos9820-csis.ko` was a stub.** With that wrong config
+   the CSIS build collapsed to 9 functions / 0x6e0 `.text` / 32 imports (vs the
+   live 49 functions / 0x48e0 `.text` / 128 imports). Loaded live it probed
+   with `ISPPRE DMA owner/domain` (the `IS_ENABLED(CONFIG_VIDEO_EXYNOS_FIMC_IS2)`
+   early return in `csis_iommu_init`) and never created `/dev/media*`.
+
+**Rebuild from authoritative source with the running-kernel config.** Using
+the f7194 pinned tree and the handset `/proc/config.gz` in a fresh
+`kernel/s10plus/.build-kout` (never mutating the historical `.build`), with
+`CONFIG_LOCALVERSION="-g73727632c863-dirty"` / `LOCALVERSION_AUTO` off (the
+same forced-release trick, exported `LOCALVERSION=""` so no trailing `+`):
+
+| Module | Deployed SHA-256 | Imports | vs live imports | CRC mismatch |
+|---|---|---:|---:|---:|
+| `s5k-cis.ko` | `3cd77640c92b31c07c9373d2ccb22b293d1e04d163142d845641032796564cc9` (CID-fix build) | 84 | 82 shared + 2 custom-ctrl | 0 |
+| `exynos9820-csis.ko` | `47e497603d2466a08931ef972ea236c476c4b3b3e7b3ded599928029b6123316` | 128 | 128 | 0 |
+| `ak7374.ko` | `041050914bf7d2efaaccc2f836052229f95646083ba784dc9d53923be25b71ab` | 37 | 37 | 0 |
+| `s10-isppre-hold.ko` | `561e4a41…` (loaded baseline, source-identical) | 7 | 7 | 0 |
+
+All carry vermagic `4.14.253-g73727632c863-dirty SMP preempt mod_unload
+modversions aarch64`; the fresh-config `Module.symvers` includes `of_node_put`
+(CRC `5e8dc01d`) and the mux/v4l2-fwnode/vb2-dma-contig module exports
+(0x25c2bb99 / 0xb9fb09f9 / 0xd8f0b45f), all matching live. New firmware
+containers (2L4 `4293e0b9…`, 3P9 `496c10f6…`, 3M3 `a8185019…`, 3J1 `882507b7…`,
+4HA `07cb8b88…`) installed to `/lib/firmware/samsung/s10/`.
+
+### 9.3 Physical defect found and fixed — PD-tail control CID collision
+
+With the correctly-built modules loaded (`s5k-cis rear_only=1 rear_extra=1
+front_main=1 rear_main_60=1 maximum_modes=1`, then `exynos9820-csis`), the
+baseline 2L4 2016x1512 stream aborted: `15 frames … 16 receiver errors`,
+`DQBUF EIO`. `17030000.camera-csis` debugfs showed `vc1
+shadow_resolution=2f6b07e0` → PD-tail height **12139** instead of 378.
+
+Root cause: `V4L2_CID_USER_BASE` is an alias of `V4L2_CID_BASE`; the M22A
+controls registered as `USER_BASE+16/17/18` collided with `V4L2_CID_GAMMA`
+(0x00980910) and `V4L2_CID_EXPOSURE` (0x00980911). `v4l2_ctrl_new()` silently
+drops a duplicate id, so the CSIS PD_TAIL_H readback resolved to the live
+exposure value (`s5k_exposure_default` = 12139 lines at 2016x1512) and
+programmed a bogus CH1 tail → CSI receiver errors → stream abort.
+
+Fix (commit `cb7bafc9`): private CIDs `S10_CID_PD_TAIL_W/H` (0x00982380/81)
+and `S10_CID_MODE_SELECT` (0x00982382) in `s10-compat.h`, registered through
+`v4l2_ctrl_new_custom()` (a `v4l2_ctrl_new_std()` for an unknown id returns
+`-ERANGE` because `v4l2_ctrl_get_name()` is NULL), read by CSIS via the new
+ids. Verified on device: `0x00980911` still reads the exposure 12139;
+`0x00982380=2016`, `0x00982381=378`, `0x00982382=0`; baseline capture clean.
+
+### 9.4 Physical results on the deployed candidate stack
+
+All runs: `rawcap3 <frames> 4 <video> 4 0` (4 ramp + 30 measured). Subdev
+indices resolved by `/sys/class/video4linux/v4l-subdev*/name` each time
+(they renumber on reload). `MODE_SELECT` set through a small helper on
+`/dev/v4l-subdev*` (private CID 0x00982382).
+
+| Mode | Device | Geometry | Result |
+|---|---|---:|---|
+| 2L4-A05 baseline | video0 | 2016×1512 | **PASS** 30 frames, 0 gaps, 31.0 fps (nominal 30) |
+| 3P9-A10 baseline | video1 | 2304×1728 | **PASS** 30 frames, 0 gaps, 62.2 fps (nominal 60) |
+| 3J1-A14 baseline | video2 | 1824×1368 | **PASS** 30 frames, 0 gaps, 31.3 fps (nominal 30) |
+| 3M3-A05 baseline | video2 (CSIS2) | 2016×1512 | **PASS** (after shared-clock hand-off: unbind 2-0010, rear_tele=Y, bind 6-002d) — 30 frames, 0 gaps, 31.1 fps |
+| 4HA-A00 baseline | video3 | 3104×2326 | **PASS** 30 frames, 0 gaps, 24.8 fps (nominal 24) |
+| 3M3-A00 gated | CSIS2 | 4032×3024 | **PASS** 30 frames, 0 gaps, 31.06 fps (with `maximum_modes=1` first-armed mode) |
+| 2L4-A04 new | video0 | 3024×3024 | **PASS** 30 frames, 0 gaps, 31.04 fps, receiver_errors=0, 1 dropped |
+| 2L4-A06 new | video0 | 2016×1134 | **PASS** 30 frames, 0 gaps, 31.07 fps |
+| 2L4-A07 new | video0 | 1504×1504 | **PASS** 30 frames, 0 gaps, 31.05 fps |
+| 2L4-A01 gated 60 | video0 | 4032×2268 | **FAIL** DQBUF EIO; rx0=0x10 (CSIS ERR_OVERFLOW_VC), 0 frames, phy_status=0 |
+| 2L4-A02 new | video0 | 4032×2268 @30 | **FAIL** rx0=0x12 (OVERFLOW_VC + ERR_CRC), 1 frame then abort |
+| 2L4-A08 new | video0 | 4032×3024 @24 | **FAIL** rx0=0x12; 1 frame then abort |
+| 2L4-A03 new | video0 | 4032×1908 @30 | **FAIL** rx0=0x12; 1 frame then abort |
+| 3P9-A00 gated | video1 | 4608×3456 @30 | **FAIL** rx0=0x12; 1 frame then abort |
+
+Pattern: 2L4 modes at the 676 MHz link (2016×1512/1134, 1504×1504) and the
+1027 MHz link at 3024×3024 stream cleanly; **full 4032-wide 2L4 modes at
+1027/1088.75 MHz and full 4608-wide 3P9 fail with receiver overflow/CRC**
+(CSIS `ERR_OVERFLOW_VC`), with a valid `shadow_resolution`. This is an
+attributable receiver/DMA-path limitation (not a clock/PD-tail selector
+bug); it is a real remaining functional blocker for the maximum-resolution
+and genuine 60 FPS qualification gates and needs a follow-up (ISPPRE bus
+rate / SRAM split / width contract) — recorded as FAIL, not PASS.
+
+### 9.5 Explicitly NOT yet qualified
+
+The bounded R3 program did not complete the full 56-mode matrix, the
+lifecycle cycles (20 start/stop, 10 restart, 10 close/reopen, 10 recording),
+60 s / 600 s sustained runs, stills/DNG, hardware controls (AF/OIS/EIS/HDR/
+torch), recording profiles, GPU/DMA-BUF benchmarks, or app integration in this
+session. These remain open. MFC hardware encode/decode and FIMG2D remain
+`DEFERRED_OUTSIDE_CAMAGEDDON`. New genuine BAMs: 0. Intentional reboots this
+run: 0. Flashes/TWRP: 0.
+
+`MISSION_22_BLOCKED` remains (remaining functional blockers above);
+`HANDSET_RELEASED=YES` (stack restored to the healthy baseline, provider
+lease released, no persistent streaming).
