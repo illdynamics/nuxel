@@ -75,6 +75,11 @@ on:
         description: 'Space-separated device keys (g7power beyond2lte beyond1ltexx).'
         required: false
         default: 'beyond2lte beyond1ltexx'
+      qualification:
+        description: 'Feature-branch qualification: run full build, verification and artifact upload without tagging or publishing.'
+        type: boolean
+        required: false
+        default: false
       publish:
         description: 'Publish only after physical owner acceptance and all release gates.'
         type: boolean
@@ -98,6 +103,7 @@ jobs:
       devices: ${{ steps.v.outputs.devices }}
       source_sha: ${{ steps.v.outputs.source_sha }}
       skip: ${{ steps.v.outputs.skip }}
+      qualification: ${{ steps.v.outputs.qualification }}
     steps:
       - name: Checkout
         uses: actions/checkout@v5
@@ -116,10 +122,17 @@ jobs:
           REQUESTED_TAG: ${{ github.event.inputs.tag }}
           REQUESTED_DEVICES: ${{ github.event.inputs.devices }}
           REQUESTED_PUBLISH: ${{ inputs.publish }}
+          REQUESTED_QUALIFICATION: ${{ inputs.qualification }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$REQUESTED_PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
             echo "::error::manual publication must be dispatched from main"; exit 1
+          fi
+          if [ "$REQUESTED_QUALIFICATION" = true ]; then
+            [ "$GITHUB_REF" != refs/heads/main ] || { echo "::error::qualification is for feature branches"; exit 1; }
+            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || { echo "::error::qualification requires workflow_dispatch"; exit 1; }
+            [ "$REQUESTED_PUBLISH" = false ] || { echo "::error::qualification cannot publish"; exit 1; }
+            [ -z "$REQUESTED_TAG" ] || { echo "::error::qualification must build the dispatched commit; omit tag"; exit 1; }
           fi
           set -f # device input is a list of literal keys, never shell globs
           # An explicit manual tag must build that tag's commit, not the
@@ -197,6 +210,7 @@ jobs:
           echo "devices=${json}" >> "$GITHUB_OUTPUT"
           echo "source_sha=${source_sha}" >> "$GITHUB_OUTPUT"
           echo "skip=${skip}" >> "$GITHUB_OUTPUT"
+          echo "qualification=${REQUESTED_QUALIFICATION}" >> "$GITHUB_OUTPUT"
           echo "Release tag : ${tag}"
           echo "Skip build  : ${skip}"
           echo "Source SHA  : ${source_sha}"
@@ -262,7 +276,7 @@ jobs:
           ref: ${{ needs.prepare.outputs.source_sha }}
           fetch-depth: 0
       - name: Create immutable candidate tag on main push
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && needs.prepare.outputs.qualification != 'true'
         env:
           TAG: ${{ needs.prepare.outputs.tag }}
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
@@ -554,6 +568,25 @@ jobs:
       - name: Verify artifacts (${{ matrix.device }})
         run: bash tools/verify-artifacts.sh --device "${{ matrix.device }}"
 
+      - name: Prove dual-device isolation for beyond1ltexx
+        if: matrix.device == 'beyond1ltexx'
+        run: |
+          python3 tests/ci/test_exynos9820.py
+          # beyond1ltexx must never inherit the Plus command line, board DTB or
+          # rootfs device identity. The verifier above already says the rootfs
+          # is beyond1ltexx; this check is the second, independent negative.
+          for image in build/out/beyond1ltexx/nuxel-beyond1ltexx-eur-open-*-boot.img; do
+            ! grep -a -q 'nuxel.device=beyond2lte' "$image"
+          done
+          test -s build/out/beyond1ltexx/candidate.json
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          m=json.loads(Path('build/out/beyond1ltexx/candidate.json').read_text())
+          assert m['product']=='beyond1ltexx' and m['model']=='SM-G973F'
+          assert len(m['boot'])==9 and all(x['file'].startswith('nuxel-beyond1ltexx-') for x in m['boot'])
+          PY
+
       - name: Package device artifact
         run: |
           bash tools/package-release.sh \
@@ -569,12 +602,22 @@ jobs:
       - name: Record archive digest
         run: sha256sum dist/*.tar.gz >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify package checksum
+        run: |
+          # packaging emits checksums for the files it emits; after deleting
+          # other devices' archives, verify the bytes that remain.
+          test -s dist/SHA256SUMS.txt
+          (cd dist && export DEVICE="${{ matrix.device }}"; awk -v d="$DEVICE" '$2 ~ ("-" d "[.]tar[.]gz$") {print}' SHA256SUMS.txt | sha256sum --strict -c -)
+
       - name: Upload device artifact
         uses: actions/upload-artifact@v6
         with:
-          # Only qualified archives match the release job's nuxel-* glob.
-          name: ${{ matrix.device == 'beyond1ltexx' && 'candidate-beyond1ltexx' || format('nuxel-{0}', matrix.device) }}
-          path: dist/*.tar.gz
+          # Qualification artifacts are explicitly branch-scoped; production
+          # release uploads keep the existing names and publication behavior.
+          name: ${{ needs.prepare.outputs.qualification == 'true' && format('qualification-{0}-{1}', matrix.device, needs.prepare.outputs.source_sha) || (matrix.device == 'beyond1ltexx' && 'candidate-beyond1ltexx' || format('nuxel-{0}', matrix.device)) }}
+          path: |
+            dist/*.tar.gz
+            dist/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
 
@@ -585,7 +628,8 @@ jobs:
     if: >-
       ${{ needs.build.result == 'success' && needs.prepare.outputs.skip != 'true' &&
       contains(fromJSON(needs.prepare.outputs.devices), 'beyond2lte') &&
-      github.ref == 'refs/heads/main' && (github.event_name == 'push' || inputs.publish == true) }}
+      github.ref == 'refs/heads/main' && needs.prepare.outputs.qualification != 'true' &&
+      (github.event_name == 'push' || inputs.publish == true) }}
     permissions:
       contents: write
     runs-on: ubuntu-24.04
