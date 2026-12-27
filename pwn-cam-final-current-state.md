@@ -2091,3 +2091,24 @@ GTK/PWA/Snapshot/recording gates BLOCKED. Status `MISSION_21_BLOCKED`,
 `MISSION_22_READY=NO`.
 
 M21 R7 2026-12-26 21:03 CET: MemFd reconnect still FAIL on installed R5 hash `18d0e5e8…`; second link stalls in `init` with no format after first EOS. Reproducer and target evidence paths in final lifecycle acceptance. Camera recovered to CSIS suspended; no production deployment. M22B readiness NO.
+
+## 2026-12-27 — M21 R7-ZWEI (latest)
+
+Root cause of the MemFd wedge identified and fixed in production: rear_wide
+GPU-active provider runs CPU demosaic ~31 fps against a 60 fps sensor
+(`src_fps=0 step=1`, `--out-fps 60`), overflowing the capture ring; a silent
+break ends generations rc=0 and the GTK app died fatally on bus EOS (single
+reconnect could fail terminally at authorize during provider restart). Fix
+(commit `2acd3c8f`, installed ISP `1068098a…`, app py `21fe2f27…`): MemFd
+decimation guard to the 30 fps preview cadence + cause logging at every silent
+break + bounded (≤3) preview reconnect. Proven live: GTK consumer survived
+>60 s with `negotiated MemFd-fallback`; real-UI photo decoded mjpeg 1080×1920;
+real-UI recording finalized h264+aac 90 s with real mic audio (max −0.7 dB);
+second concurrent NV12 client memfd=300/300 at delivered_fps 28.45 (max_gap
+116 ms); clean close suspended all four CSIS devices autonomously. Regression
+rerun: 84 passed / 5 skipped, identical to R6 baseline; `os` NameErrors do not
+reproduce. Handset went network-unreachable ~03:52 CET (ZeroTier + LAN both
+dead); boot ID reverification pending on reconnect. Reboots/flashes observed:
+0/0 up to that point. M22B readiness: pending remaining gates (endurance,
+parity matrix rerun, lifecycle ×10, recording cycles, PWA/Snapshot graphical,
+privacy). Codec work remains `DEFERRED_OUTSIDE_CAMAGEDDON`.

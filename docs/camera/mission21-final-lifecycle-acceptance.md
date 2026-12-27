@@ -253,3 +253,83 @@ poisons subsequent DMA-BUF negotiation too; the fault is at source/graph
 lifecycle rather than a later MemFd copy loop alone. Logs are target
 `/tmp/m21-r7-mixed-*.log` and graph `/tmp/m21-r7-mixed-after.json`.
 The exact stuck ISP PID 1842625 was recovered after verifying no client.
+
+### R7-ZWEI 2026-12-27 — root cause of the MemFd wedge and the production fix
+
+The R5/R7 "MemFd consumer never leaves PAUSED" diagnosis was incomplete. On
+the generation-tagged binary lineage (`9f4953c3` → installed ISP SHA-256
+`1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a`) the real
+failure chain for rear_wide was:
+
+1. The GPU-active provider runs `--out-fps 60` with no `--src-fps` for
+   rear_wide (S5K3P9 sensor at 60 fps), so the ISP executes `src_fps=0 step=1`:
+   per-frame CPU demosaic at ~31 fps against a 60 fps sensor.
+2. The capture ring overflows (`gaps=1386` in 47.8 s) and a silent `break`
+   path ends the generation with rc=0 (engine always `_exit(0)` after loop);
+   the supervisor restarts within 2 s ([n/8], max 8). Four generations since
+   00:34 all ended rc=0 with `copy_raw=frames gpu_frames=0` — including one
+   that died mid-session while the GTK app was alive (the silent R6 "restart").
+3. The GTK app treated bus ERROR/EOS as fatal; its single reconnect could fail
+   terminally at the `authorize()` stage during a provider restart, leaving the
+   window silently dead with no PipeWire client (old PID 2358771: linked
+   02:49:23, STREAMOFF 02:49:28, never retried).
+
+Production fix (commit `2acd3c8f`, installed and running):
+
+- `nuxel-isp.c`: cause logging at every silent break (`capture poll failed
+  errno=…`, `in-generation V4L2 recycle failed after N frames` ×4 sites,
+  `starvation recycle budget exhausted` ×3, `V4L2 QBUF failed errno=…` ×2);
+  MemFd decimation guard — when `out_fps > 30 && step == 1 && no GPU DMA-BUF
+  negotiation`, requeue every other selected source frame as an intentional
+  conversion (`converted++`) with a one-shot log. The first deploy keyed on
+  `src_fps>30` (0 in GPU mode, guard never fired); corrected to `out_fps>30`
+  and verified firing live at 02:49:23. DMA-BUF full-rate path untouched;
+  front_aux (24 fps) never engages.
+- `nuxel_camera_native.py`: bounded preview reconnect (≤3) on bus ERROR/EOS
+  with honest detail label; `_reconnects` resets once a verified frame flows;
+  recording keeps failure semantics.
+
+Live qualification on installed `1068098a` (boot `b7027f27-…`, kernel #18,
+0 reboots/flashes at that point):
+
+- Fresh GTK consumer linked 03:20:18 (`camera-gpu: negotiated MemFd-fallback`,
+  RAW dmabuf fresh exports=12, generation renewed), survived >60 s — the old
+  failure modes died at 48 s or mid-session.
+- Photo via real UI tap (360,1080): `nuxel-20261227T022649Z-dd2455d040.jpg`
+  (18→19), mjpeg 1080×1920 yuvj420p decoded, mean 16.7 range 16–25 (dark
+  static scene; capture requires verified state + frame <1 s old).
+- Recording via real UI: staged `nuxel-cam-d427f1d8e71c4d2fbd05.part` grew
+  ~316 KB/s with a real mic link (`alsa_input.hw_0_13 → nuxel_camera_native.py`);
+  beep played through the speaker mid-record; auto-stop (90 s staged cap)
+  finalized `nuxel-20261227T023418Z-23d6a56d2f.mp4` 26.1 MB, h264 1080×1920
+  (89.83 s) + aac 48 kHz stereo (90.01 s), volumedetect mean −27.3 dB /
+  max −0.7 dB = real authorized mic audio. Manual Stop tap missed because the
+  layout shifts while recording ("Recording with microphone Ns" label);
+  auto-stop guarantees finalization ≤90 s. Mid-record Stop coordinates to be
+  re-derived by screenshot in the gate-10 cycles.
+- Second concurrent NV12 client (parity-consumer, node resolved fresh = 54):
+  `rc=0 received=300 eos=1 memfd=300 dma=0 empty=0 other=0`, buffers NV12
+  1080×1920 planes=1 memory=fd size=3110400, `delivered_fps=28.448`
+  (decimated preview cadence vs the 60 fps sensor — honest), max_gap 116 ms,
+  p95 gap 37.7 ms. Multi-client MemFd proven live alongside the GTK app.
+- Clean close (SIGTERM exact PID 2451756): camera links 0, published node
+  retained, ALL FOUR CSIS devices suspended autonomously after the idle
+  interval (`isp: no consumers for 5s; sensor STREAMOFF` 03:38:33).
+- Regression rerun after the patches: `test-camera-native.py` +
+  `test-camera-provider.py` + `test-camera-offline-gates.py` +
+  `test-camera-runtime.py` = **84 passed, 5 skipped** — identical counts to
+  the R6 baseline (11 native/provider + 73 offline/runtime); the two reported
+  `os` NameErrors do not reproduce (fixed by the `b56b895d` fixture repair),
+  assertions unchanged.
+
+Rollback: `/root/nuxel-camera-rollback/mission21-r7-zwei-20261226/` holds
+`nuxel-isp-predecimate-36519b16` (R7 parity artifact) and
+`nuxel_camera_native.py.pre-decimate-92f88f52`.
+
+Pending at this checkpoint: 600 s MemFd endurance result (consumer launched
+03:41, detached; handset went unreachable ~03:52 — boot ID to be reverified),
+DMA-BUF 36 000/600 s control rerun on `1068098a`, parity matrix + mixed orders
++ ten-open + forced-death ×3 + idle-reacq ×10 on the new binary, gate-09
+×10 genuine close/reopen + ×10 forced disconnects, gate-10 recording cycles,
+PWA (gate 06) and Snapshot (gate 07) graphical cycles, privacy revoke/restore
+(gate 14), docs/push finalization.

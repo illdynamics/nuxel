@@ -3462,3 +3462,46 @@ Boot `b7027f27-55d0-4acd-9b78-6b4d45e81b0e`, R5 ISP `18d0e5e8…` unchanged. The
 R7 differential control: two back-to-back one-buffer clients negotiated real DMA-BUF caps and reached EOS (`rc=0` each). Producer Format cleared and source/CSIS suspended afterward. MemFd A reached EOS but left producer running and Format latched; B link stayed `init`. Logs `/tmp/m21-r7-dma-{1,2}.log` on target. No production source or binary changed.
 
 R7 mixed order: DMA-BUF→MemFd→DMA-BUF one-buffer clients, exit codes 0→0→124 on the same node. MemFd disconnect also blocks later DMA-BUF negotiation. Exact stuck ISP PID 1842625 recovered without touching audio. Evidence target `/tmp/m21-r7-mixed-*.log`.
+
+## M21 R7-ZWEI — 2026-12-27 03:20–04:05 CET
+
+Boot `b7027f27-55d0-4acd-9b78-6b4d45e81b0e`, kernel #18, reboots/flashes 0/0
+(up to the ~03:52 network loss). Installed ISP `1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a`
+(built from source `1e0023de…`: decimation guard + cause logging); app py
+installed==source `21fe2f273df89aa86ffa68cb9b64bb373c558c02ae490821965d3fd184c970d6`;
+provider py unchanged `3ab106cb…`. Rollback `/root/nuxel-camera-rollback/mission21-r7-zwei-20261226/`
+(`nuxel-isp-predecimate-36519b16`, `nuxel_camera_native.py.pre-decimate-92f88f52`).
+
+Differential that cracked the wedge: on the generation-tagged lineage, fresh
+NV12 consumers DID reach EOS (node 54) — the old "stuck in init/PAUSED" was
+the starvation+silent-generation-end chain plus app-fatal-on-EOS, not a buffer
+ownership fault. Four generations since 00:34 ended rc=0 with
+`copy_raw=frames gpu_frames=0`; gaps=1386 in 47.8 s proved CPU demosaic
+(~31 fps) vs 60 fps sensor on rear_wide.
+
+Live evidence (target paths): GTK app PID 2451756 linked 03:20:18, survived
+>60 s; photo `nuxel-20261227T022649Z-dd2455d040.jpg` decoded mjpeg 1080×1920;
+recording `nuxel-20261227T023418Z-23d6a56d2f.mp4` h264 1080×1920 89.83 s +
+aac 48k stereo 90.01 s, volumedetect mean −27.3 dB max −0.7 dB (beep through
+speaker picked up by `alsa_input.hw_0_13`); second client `/tmp/m21-r7-client2.log`
+`result … received=300 eos=1 memfd=300 delivered_fps=28.448 max_gap_ms=116.325
+p95_gap_ms=37.693`; clean close → camera_links=0, all 4 CSIS suspended
+(`isp: no consumers for 5s; sensor STREAMOFF` 03:38:33). Screenshots
+`/tmp/m21-r7-g{0..5}.png` (preview bbox mean 16.8, noise-level temporal
+variation — dark static scene), `/tmp/m21-r7-gtk-live.png`.
+
+Regression rerun post-patches: native+provider+offline+runtime = 84 passed /
+5 skipped (R6 baseline identical; `os` NameErrors absent). Commits: `9f4953c3`,
+`79216f0b`, `7a99a7fa` (pre-existing unpushed), `2acd3c8f` (ISP+app fix) —
+push pending after gate completion.
+
+Open at checkpoint: handset unreachable from ~03:52 CET (ZeroTier 10.11.12.99
+and LAN 192.168.178.167 both dead; ARP incomplete). 600 s MemFd endurance
+(17 000 buffers, launched 03:41 detached, `/tmp/m21-r7-endurance-memfd.log`)
+result unverified — boot ID + journal to be checked on reconnect; if the boot
+changed, record reboot count and diagnose. Then: DMA-BUF 36 000/600 s control,
+parity matrix (nv12/dma/mixed 1,1,60,60) + ten-open + forced-death ×3 +
+idle-reacq ×10 on `1068098a`, gate-09 lifecycle ×10+×10, gate-10 recording
+cycles with mid-record Stop coords, PWA gate 06 (WebKitGTK harness
+`/tmp/m21-r7-pwa-session.py`, token minted, CameraPWA grants present:
+camera session + mic always), Snapshot gate 07, privacy gate 14, docs+push.
