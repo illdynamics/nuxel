@@ -995,6 +995,7 @@ python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py \
 python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py --check \
     "$STAGE/etc/bluetooth/main.conf" \
     /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf
+install -d "$STAGE/etc/nuxel/bluetooth/main.conf.d"
 install -m 0644 /nuxel/configs/nuxel/bluetooth/bluetooth.json "$STAGE/etc/nuxel/bluetooth/bluetooth.json"
 install -m 0644 /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf "$STAGE/etc/nuxel/bluetooth/main.conf.d/60-nuxel.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-interface-state.service "$STAGE/etc/systemd/system/nuxel-interface-state.service"
