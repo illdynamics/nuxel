@@ -30,5 +30,7 @@ gcc "${CFLAGS[@]}" "${ALSA_CFLAGS[@]}" "${PULSE_CFLAGS[@]}" -I"$H/src" -o "$H/nu
  "$H/src/ims_sdm.c" "$H/src/ims_msisdn.c" \
  "$H/src/ims_sip.c" "$H/src/ims_sip_tr.c" "$H/src/ims_security.c" "$H/src/ims_sms.c" \
  -lsystemd -lsqlite3 -lm "${ALSA_LIBS[@]}" "${PULSE_LIBS[@]}" "${AMR_LIBS[@]}" 2>&1 | tail -25
-echo "build rc=${PIPESTATUS[0]}"
+rc=$?
+echo "build rc=$rc"
+if (( rc != 0 )); then exit "$rc"; fi
 ls -la "$H/nuxel-radiod" 2>&1

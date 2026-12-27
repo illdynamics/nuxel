@@ -60,6 +60,7 @@ class CallAudioService(dbus.service.Object):
 
     def _refresh_speaker(self):
         """Use the shared read-only provider, not a second routing owner."""
+        self._speaker = False
         try:
             obj = self._sysb.get_object("nl.nuxel.Radio1Bridge", "/nl/nuxel/Radio1")
             status = dbus.Interface(obj, SYSTEM_BUS_IFACE).GetVoiceStatus(timeout=2)
@@ -68,8 +69,9 @@ class CallAudioService(dbus.service.Object):
                 route = str(status.get("audio_route", ""))
                 if route in ("earpiece", "speaker"):
                     self._speaker = route == "speaker"
+                    return route
         except dbus.DBusException:
-            pass  # Keep the last known state; never toggle the hardware here.
+            pass  # Do not advertise a stale speaker selection.
 
     @dbus.service.method(IFACE, in_signature="u", out_signature="b")
     def SelectMode(self, mode):
@@ -88,7 +90,7 @@ class CallAudioService(dbus.service.Object):
         route = "speaker" if enable else "earpiece"
         ok = self._radio("SetAudioRoute", "s", route)
         if ok:
-            self._speaker = bool(enable)
+            ok = self._refresh_speaker() == route
             self.PropertiesChanged(IFACE, {"SpeakerState": dbus.UInt32(int(self._speaker))}, [])
         return ok
 

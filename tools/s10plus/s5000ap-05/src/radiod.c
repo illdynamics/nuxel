@@ -461,7 +461,7 @@ static uint64_t wall_ms(void)
  * stderr is a PIPE under systemd, so it is fully buffered: an unflushed
  * fprintf() keeps the line in libc's buffer and a SIGKILL/exec (Restart=on-
  * failure) throws it away.  The owner's "SMS only arrived after ~10 minutes"
- * report could not be diagnosed because the sms_*/iil_*/sip_* evidence for the
+ * report could not be diagnosed because the sms_*, iil_* and sip_* evidence for the
  * first delivery window was never in the journal.  Flush every line. */
 static void diag(const char *event, const char *detail)
 {
@@ -869,8 +869,7 @@ static void sms_desktop_notify(uint32_t id,bool audible)
     if(r>=0)r=sd_bus_message_open_container(m,'a',"s");
     if(r>=0)r=sd_bus_message_close_container(m);
     if(r>=0)r=sd_bus_message_open_container(m,'a',"{sv}");
-    if(r>=0)r=sd_bus_message_open_dict_entry(m,"suppress-sound");
-    if(r>=0)r=sd_bus_message_append(m,"v","b",audible ? 0 : 1);
+    if(r>=0)r=sd_bus_message_append(m,"{sv}","suppress-sound","b",audible ? 0 : 1);
     if(r>=0)r=sd_bus_message_close_container(m);
     if(r>=0)r=sd_bus_message_append(m,"i",-1);
     if(r>=0)r=sd_bus_call_async(g.bus,NULL,m,sms_desktop_done,NULL,3000000);
@@ -5303,6 +5302,7 @@ static bool volte_boot(void)
     struct audio_call_cfg acfg;
     memset(&acfg, 0, sizeof acfg);
     acfg.codec = AUDIO_CALL_NB;
+    acfg.volume = 20; /* initial digital attenuation, independent of media */
     g.volte_audio = audio_call_open(&acfg);
     if (!g.volte_audio) {
         diag("voice_audio_unavailable", NULL);
@@ -5735,6 +5735,26 @@ static int method_set_mute(sd_bus_message *m,void *u,sd_bus_error *e)
     return sd_bus_reply_method_return(m,"b",1);
 }
 
+/* Software attenuation only. Do not write amplifier registers or the
+ * shared media sink. An active unambiguous leg and verified route are required. */
+static int method_set_call_volume(sd_bus_message *m, void *u, sd_bus_error *e)
+{
+    (void)u;
+    int r = require_control(m, e);
+    if (r < 0) return r;
+    uint32_t level;
+    if (sd_bus_message_read(m, "u", &level) <= 0 || level > 100)
+        return sd_bus_error_set(e, SD_BUS_ERROR_INVALID_ARGS, "Expected 0..100");
+    struct cm_call_info info[CM_MAX_CALLS];
+    unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
+    unsigned active = 0;
+    for (unsigned i = 0; i < n; i++) active += info[i].state == CM_ACTIVE;
+    if (active != 1 || !audio_call_route_verified(g.volte_audio))
+        return sd_bus_error_set(e, SD_BUS_ERROR_FAILED, "No verified active call");
+    audio_call_cm_set_volume(g.volte_audio, (int)level);
+    return sd_bus_reply_method_return(m, "b", 1);
+}
+
 /* SetAudioRoute("earpiece"|"speaker") -> (b applied). True only when the
  * production audio backend confirmed the hardware route; on failure the
  * confirmed route is unchanged and the caller must not show the new route. */
@@ -5751,25 +5771,23 @@ static int method_set_audio_route(sd_bus_message *m,void *u,sd_bus_error *e)
         return sd_bus_error_set(e,SD_BUS_ERROR_NOT_SUPPORTED,"audio route not supported");
     struct cm_call_info info[CM_MAX_CALLS];
     unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
-    bool applied = false, had_call = false;
+    /* The API has no leg ID. Never fan an explicit speaker request out
+     * to a held call or to an unanswered incoming offer. */
+    unsigned target = 0;
     for (unsigned i = 0; i < n; i++) {
-        /* Accept every live call phase, including dialing/proceeding/ringing/
-         * connecting, so the owner can select speaker while the callee's phone
-         * is still ringing.  cm_set_route stores the route on the call and it
-         * is re-applied to the media plane on connect, so an early selection is
-         * never lost; only a genuinely absent call is a failure. */
+        if (info[i].direction == CM_DIR_INCOMING && info[i].state == CM_RINGING) continue;
         switch (info[i].state) {
         case CM_DIALING: case CM_PROCEEDING: case CM_RINGING:
-        case CM_INCOMING: case CM_CONNECTING: case CM_ACTIVE: case CM_HELD:
+        case CM_CONNECTING: case CM_ACTIVE:
+            if (target) return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Ambiguous audio owner");
+            target = info[i].id;
             break;
-        default:
-            continue;
+        default: break;
         }
-        had_call = true;
-        if (cm_set_route(g.volte, info[i].id, route)) applied = true;
     }
-    if (!had_call)
+    if (!target)
         return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"No IMS call to route");
+    bool applied = cm_set_route(g.volte, target, route);
     fprintf(stderr,"{\"svc\":\"nuxel-radiod\",\"event\":\"voice_audio_route\",\"route\":\"%s\",\"applied\":%s}\n",
             cm_route_name(route), applied ? "true" : "false");
     return sd_bus_reply_method_return(m,"b",applied ? 1 : 0);
@@ -5867,7 +5885,8 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
         active};
     for(size_t i=0;i<sizeof keys/sizeof keys[0] && r>=0;i++)r=sd_bus_message_append(reply,"{ss}",keys[i],vals[i]);
     if(r>=0)r=sd_bus_message_append(reply,"{ss}","audio_route_verified",
-        audio_call_route_verified(g.volte_audio) ? "true" : "false");
+        strcmp(active, "idle") && audio_call_route_verified(g.volte_audio) &&
+        audio_call_current_route(g.volte_audio) == route ? "true" : "false");
     char value[32];
     if(g.cs_registration_valid)snprintf(value,sizeof value,"%u",g.cs_registration.reject_cause);else snprintf(value,sizeof value,"unknown");
     if(r>=0)r=sd_bus_message_append(reply,"{ss}","registration_cause",value);
@@ -6027,6 +6046,7 @@ static const sd_bus_vtable radiod_vtable[] = {
     SD_BUS_METHOD("HoldCall", "", "b", method_hold_call, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("ResumeCall", "", "b", method_resume_call, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("SendDtmf", "s", "b", method_send_dtmf, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetCallVolume", "u", "b", method_set_call_volume, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("SetMute", "b", "b", method_set_mute, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("SetAudioRoute", "s", "b", method_set_audio_route, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("AcceptanceBegin", "uuss", "b", method_acceptance_begin, SD_BUS_VTABLE_UNPRIVILEGED),

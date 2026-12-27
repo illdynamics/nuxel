@@ -210,7 +210,10 @@ static void media_stop(struct cm *m, struct cm_call *c)
         c->media_fd = -1;
     }
     c->media_started = false;
-    if (E->ops.audio.close) E->ops.audio.close(E->ops.audio_user);
+    /* Rejecting an unanswered waiting leg must not tear down the active
+     * session. Incoming audio is acquired only after answer. */
+    if ((c->direction != CM_DIR_INCOMING || c->answered_here) && E->ops.audio.close)
+        E->ops.audio.close(E->ops.audio_user);
 }
 
 static void call_end(struct cm *m, struct cm_call *c, enum cm_state st, int code,
@@ -969,6 +972,8 @@ bool cm_answer(struct cm *m, unsigned id)
     /* Stop local ringing when the owner answers. Start full-duplex RTP only
      * on IMS_EV_ANSWERED (the peer ACK), not while the 200 is in flight. */
     if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, false);
+    /* An incoming offer must not take the receiver or mic while ringing. */
+    if (E->ops.audio.open) E->ops.audio.open(E->ops.audio_user);
     c->answered_here = true;
     c->state = CM_CONNECTING;
     E->stats.answered++;
@@ -1208,7 +1213,6 @@ void cm_feed_sip(struct cm *m, const void *msg, size_t len, uint64_t now_ms)
             snprintf(nc->name, sizeof nc->name, "%s",
                      ims_dialog_remote_display(&E->dialog, ev.handle));
             if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, true);
-            if (E->ops.audio.open) E->ops.audio.open(E->ops.audio_user);
             emit_state(m, nc, now_ms);
             break;
         }

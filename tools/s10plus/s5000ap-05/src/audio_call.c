@@ -25,6 +25,7 @@
 #include <stdatomic.h>
 #include <pthread.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 #include <sys/types.h>
 #include <pwd.h>
 
@@ -92,11 +93,12 @@ void audio_call_install_loopback(void) { loopback_mode = true; }
 void audio_call_install_test_tone(void) { test_tone_mode = true; }
 
 struct audio_call {
-    bool available;
+    atomic_bool available;
     enum audio_call_codec codec;
-    unsigned volume;
-    bool mute;
-    enum rtp_audio_route route;
+    unsigned initial_volume;
+    atomic_uint volume;
+    atomic_bool mute;
+    _Atomic(enum rtp_audio_route) route;
     enum rtp_audio_route desired_route;
     atomic_bool route_verified; /* call playback is silent until route readback succeeds */
     pthread_mutex_t route_lock; /* serializes async open and explicit route requests */
@@ -134,8 +136,8 @@ struct audio_call {
     pa_threaded_mainloop *ml;
     pa_context *ctx;
     pa_stream *pcap, *pplay;
-    volatile bool pcap_ready, pplay_ready;
-    volatile bool io_stop;
+    atomic_bool pcap_ready, pplay_ready;
+    atomic_bool io_stop;
     unsigned cap_rate, play_rate;   /* device rate, always 48000 */
     pthread_t cap_thread, play_thread;
     bool cap_thread_started, play_thread_started;
@@ -174,6 +176,7 @@ struct audio_call {
      * thread; open_lock serialises it against call close/teardown and a second
      * concurrent open. */
     pthread_mutex_t open_lock;
+    pthread_cond_t opened;
     bool open_pending;
     pthread_t open_thread;
 };
@@ -186,29 +189,44 @@ struct audio_call {
  * would overwrite a receiver (earpiece) route and expose private call audio on
  * the loudspeaker.  A single authoritative, serialized owner is required:
  *
- *   * route_apply() (below) writes /run/nuxel-call-audio.state on success with
- *     the confirmed route, the owning PID and a monotonic timestamp.
- *   * audio_call_cm_close()/audio_call_close() clear the marker at teardown so
- *     the multimedia path may resume.
- *   * The multimedia route machinery checks the marker and defers (never
- *     clobbers) while it is present and fresh.
- *
- * The marker is advisory state, not a lock primitive: its absence must never
- * prevent a route from being applied, and its stale presence (daemon crash) is
- * recovered by PID liveness + timestamp age. */
-#define NUXEL_CALL_AUDIO_STATE "/run/nuxel-call-audio.state"
+ * Publish before the first write. Keep ownership on failure until hangup
+ * so media repair cannot unmute an unverified call. RuntimeDirectory is
+ * writable with ProtectSystem=strict and is private to the radio service.
+ */
+#ifndef NUXEL_RADIO_DIR
+#define NUXEL_RADIO_DIR "/run/nuxel-radio"
+#endif
+#define NUXEL_CALL_AUDIO_STATE NUXEL_RADIO_DIR "/call-audio.state"
+#ifndef NUXEL_CARD_ID
+#define NUXEL_CARD_ID "/proc/asound/card0/id"
+#endif
 
-static void call_audio_state_mark(enum rtp_audio_route route)
+static bool call_audio_state_mark(const char *route)
 {
-    FILE *f = fopen(NUXEL_CALL_AUDIO_STATE, "w");
-    if (!f) return;
-    fprintf(f, "active=1\nroute=%s\npid=%ld\nmonotonic=%lld\n",
-            route == RTP_ROUTE_SPEAKER ? "speaker" : "earpiece",
-            (long)getpid(),
-            (long long)time(NULL));
-    fclose(f);
+    char tmp[] = NUXEL_CALL_AUDIO_STATE ".XXXXXX";
+    int fd = mkstemp(tmp);
+    if (fd < 0) return false;
+    struct timespec now;
+    bool ok = clock_gettime(CLOCK_MONOTONIC, &now) == 0 &&
+        dprintf(fd, "active=1\nroute=%s\npid=%ld\nmonotonic=%lld\n",
+                route, (long)getpid(), (long long)now.tv_sec) > 0;
+    if (close(fd) == 0 && ok && rename(tmp, NUXEL_CALL_AUDIO_STATE) == 0)
+        return true;
+    unlink(tmp);
+    return false;
 }
 
+static bool internal_card(void)
+{
+    char id[64];
+    FILE *f = fopen(NUXEL_CARD_ID, "r");
+    if (!f) return false;
+    bool ok = fscanf(f, "%63s", id) == 1 && !strcmp(id, "beyondmadera");
+    fclose(f);
+    return ok;
+}
+
+static void route_restore_multimedia(void);
 static void call_audio_state_clear(void)
 {
     /* Only clear our own marker: a concurrent/newer call must not be erased by
@@ -221,14 +239,19 @@ static void call_audio_state_clear(void)
         if (sscanf(line, "pid=%ld", &pid) == 1) break;
     }
     fclose(f);
-    if (pid == (long)getpid()) unlink(NUXEL_CALL_AUDIO_STATE);
+    if (pid == (long)getpid()) {
+        if (internal_card()) route_restore_multimedia();
+        unlink(NUXEL_CALL_AUDIO_STATE);
+    }
 }
 
 
 static bool enum_set_verify(const char *name, const char *value);
 static bool bool_set_verify(const char *name, bool on);
+static bool mic_capture_route_apply(void);
 static void route_restore_multimedia(void)
 {
+    (void)mic_capture_route_apply();
     /* After a call ends, return the ABOX audio mode to NORMAL so the media
      * (multimedia) path is not left in IN_CALL mode.  The per-amp amplifier
      * gates and the RDMA1/SPUS/SIFS1/UAIF1 crossbar are restored by
@@ -391,7 +414,7 @@ static void stream_state_cb(pa_stream *s, void *userdata)
     } else if (s == a->pplay) {
         switch (pa_stream_get_state(s)) {
         case PA_STREAM_READY: a->pplay_ready = true; break;
-        case PA_STREAM_FAILED: case PA_STREAM_TERMINATED: a->pplay_ready = false; break;
+        case PA_STREAM_FAILED: case PA_STREAM_TERMINATED: a->pplay_ready = false; atomic_store(&a->route_verified, false); break;
         default: break;
         }
     }
@@ -414,7 +437,7 @@ static bool pulse_open_streams(struct audio_call *a)
         if (pa_threaded_mainloop_start(a->ml) < 0) { pa_threaded_mainloop_free(a->ml); a->ml = NULL; return false; }
         pa_threaded_mainloop_lock(a->ml);
         a->ctx = pa_context_new(pa_threaded_mainloop_get_api(a->ml), "nuxel-call");
-        if (!a->ctx) { pa_threaded_mainloop_unlock(a->ml); pa_threaded_mainloop_free(a->ml); a->ml = NULL; return false; }
+        if (!a->ctx) { pa_threaded_mainloop_unlock(a->ml); return false; }
         pa_context_set_state_callback(a->ctx, context_state_cb, a);
         /* Explicit server address: the Nuxel session socket.  DO NOT rely on
          * server=NULL auto-detection, which can fall back to the stale
@@ -474,7 +497,7 @@ static bool pulse_open_streams(struct audio_call *a)
         if (!a->pplay) { pa_threaded_mainloop_unlock(a->ml); return false; }
         pa_stream_set_state_callback(a->pplay, stream_state_cb, a);
         if (pa_stream_connect_playback(a->pplay, "alsa_output.hw_0_1", NULL,
-                                       PA_STREAM_ADJUST_LATENCY, NULL, NULL) < 0) {
+                                       PA_STREAM_ADJUST_LATENCY | PA_STREAM_DONT_MOVE, NULL, NULL) < 0) {
             pa_threaded_mainloop_unlock(a->ml); return false;
         }
     }
@@ -638,17 +661,17 @@ static void *capture_thread(void *arg)
 #ifdef NUXEL_HAVE_PULSE
 static int audio_call_media_open(struct audio_call *a)
 {
-    if (!a) return -1;
+    if (!a || !internal_card()) return -1;
     if (a->pplay && a->pplay_ready && (a->mic_ring || a->spk_ring) && a->cap) {
         a->available = true;
         return 0;
     }
+    if (a->ml) audio_io_stop(a);
     /* SPEAKER: PipeWire playback (works; always-processing sink). */
     if (!pulse_open_streams(a)) {
         fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_pulse_open_failed\"}\n");
         /* Playback is required for a usable call; fail closed. */
-        a->available = false;
-        return -1;
+        goto failed;
     }
     /* MIC: direct ALSA capture (PipeWire's api.alsa.pcm.source for hw:0,13
      * under-delivers ~500x).  Open hw:0,13 directly; PipeWire must not own
@@ -683,11 +706,19 @@ static int audio_call_media_open(struct audio_call *a)
         }
     }
 #endif
-    if (!a->mic_ring) { a->mic_ring = calloc(1, sizeof *a->mic_ring); ring_init(a->mic_ring, 48000u/1000u*800u); }
+    if (!a->mic_ring) {
+        a->mic_ring = calloc(1, sizeof *a->mic_ring);
+        if (a->mic_ring) ring_init(a->mic_ring, 38400u);
+    }
     /* 1.5 s playback ring: the RTP playout prime (800 ms) plus carrier burst
      * jitter.  The old 800 ms ring had ZERO margin over the prime, so any
      * burst filled it and frames were dropped (`playback_xruns`). */
-    if (!a->spk_ring) { a->spk_ring = calloc(1, sizeof *a->spk_ring); ring_init(a->spk_ring, 48000u/1000u*1500u); }
+    if (!a->spk_ring) {
+        a->spk_ring = calloc(1, sizeof *a->spk_ring);
+        if (a->spk_ring) ring_init(a->spk_ring, 72000u);
+    }
+    if (!a->mic_ring || !a->mic_ring->buf || !a->spk_ring || !a->spk_ring->buf)
+        goto failed;
     ring_prefill_silence(a->spk_ring, 5);   /* ~100 ms head start */
     /* Fresh per-call uplink staging: the gate must not carry the previous
      * call's tail samples into a new call. */
@@ -706,18 +737,25 @@ static int audio_call_media_open(struct audio_call *a)
     fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_io_threads_started\",\"capture\":\"%s\",\"playback\":\"%s\"}\n",
             a->cap_thread_started ? "true" : "false",
             a->play_thread_started ? "true" : "false");
+    if (!a->play_thread_started || !a->cap_thread_started) goto failed;
     a->available = true;
     a->cap_rate = a->play_rate = 48000u;
     pthread_mutex_lock(&a->route_lock);
     atomic_store(&a->route_verified, false);
-    if (route_apply("hw:0", a->desired_route)) {
+    if (route_apply("hw:0", a->desired_route) && a->pplay_ready) {
         a->route = a->desired_route;
         atomic_store(&a->route_verified, true);
     }
     pthread_mutex_unlock(&a->route_lock);
+    if (!atomic_load(&a->route_verified)) return -1;
     fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_media_open_ok\",\"rate\":48000,\"capture\":\"alsa\",\"playback\":\"pulse\",\"route\":\"%s\"}\n",
             a->route == RTP_ROUTE_SPEAKER ? "speaker" : "earpiece");
     return 0;
+failed:
+    a->available = false;
+    atomic_store(&a->route_verified, false);
+    audio_io_stop(a);
+    return -1;
 }
 #else
 /* Non-Pulse (host test / minimal) configuration: there is no async Pulse
@@ -774,13 +812,16 @@ struct audio_call *audio_call_open(const struct audio_call_cfg *cfg)
     struct audio_call *a = calloc(1, sizeof *a);
     if (!a) return NULL;
     a->codec = cfg ? cfg->codec : AUDIO_CALL_NB;
-    a->volume = cfg && cfg->volume ? cfg->volume : 100;
+    atomic_init(&a->volume, cfg && cfg->volume && cfg->volume < 100 ? cfg->volume : 100);
+    a->initial_volume = a->volume;
+    atomic_init(&a->mute, false);
     a->route = default_route();
     a->desired_route = a->route;
     a->media_fd = -1;
     a->rtcp_fd = -1;
     pthread_mutex_init(&a->rec_lock, NULL);
     pthread_mutex_init(&a->open_lock, NULL);
+    pthread_cond_init(&a->opened, NULL);
     pthread_mutex_init(&a->route_lock, NULL);
     atomic_init(&a->route_verified, false);
     pthread_mutex_init(&a->ul_lock, NULL);
@@ -1053,6 +1094,9 @@ void audio_call_close(struct audio_call *a)
     if (!a) return;
     /* Serialise with any in-flight async media open before tearing down. */
     pthread_mutex_lock(&a->open_lock);
+    while (a->open_pending) pthread_cond_wait(&a->opened, &a->open_lock);
+    pthread_mutex_lock(&a->route_lock);
+    atomic_store(&a->route_verified, false);
 #ifdef NUXEL_HAVE_PULSE
     audio_io_stop(a);
     fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_call_closed\"}\n");
@@ -1064,12 +1108,13 @@ void audio_call_close(struct audio_call *a)
     if (a->play) { snd_pcm_drop(a->play); snd_pcm_close(a->play); }
 #endif
     audio_call_cm_stop_record(a);
-    call_audio_state_clear();
-    route_restore_multimedia();
+    if (!loopback_mode) call_audio_state_clear();
     if (a->rtcp_fd > 2 && a->rtcp_fd != a->media_fd) close(a->rtcp_fd);
     if (a->media_fd > 2) close(a->media_fd);
+    pthread_mutex_unlock(&a->route_lock);
     pthread_mutex_unlock(&a->open_lock);
     pthread_mutex_destroy(&a->rec_lock);
+    pthread_cond_destroy(&a->opened);
     pthread_mutex_destroy(&a->open_lock);
     pthread_mutex_destroy(&a->route_lock);
     pthread_mutex_destroy(&a->ul_lock);
@@ -1162,15 +1207,15 @@ static bool ctl_set_verify(unsigned numid, bool on)
 {
     char cmd[224];
     /* Stereo switches need one value per channel; mono switches need one. */
-    snprintf(cmd, sizeof cmd, "amixer -c 0 -q cset numid=%u %s,%s >/dev/null 2>&1",
+    snprintf(cmd, sizeof cmd, "timeout -k 1 3 amixer -c 0 -q cset numid=%u %s,%s >/dev/null 2>&1",
              numid, on ? "on" : "off", on ? "on" : "off");
     if (system(cmd) != 0) {
-        snprintf(cmd, sizeof cmd, "amixer -c 0 -q cset numid=%u %s >/dev/null 2>&1",
+        snprintf(cmd, sizeof cmd, "timeout -k 1 3 amixer -c 0 -q cset numid=%u %s >/dev/null 2>&1",
                  numid, on ? "on" : "off");
         if (system(cmd) != 0) return false;
     }
     snprintf(cmd, sizeof cmd,
-             "amixer -c 0 cget numid=%u 2>/dev/null | grep -q 'values=%s'",
+             "timeout -k 1 3 amixer -c 0 cget numid=%u 2>/dev/null | grep -Eq '^[[:space:]]*:[[:space:]]*values=(%s)(,\\1)*$'",
              numid, on ? "on" : "off");
     return system(cmd) == 0;
 }
@@ -1179,11 +1224,11 @@ static bool ctl_set_verify(unsigned numid, bool on)
 static bool enum_set_verify_numid(unsigned numid, const char *value)
 {
     char cmd[224];
-    snprintf(cmd, sizeof cmd, "amixer -c 0 -q cset numid=%u %s >/dev/null 2>&1",
+    snprintf(cmd, sizeof cmd, "timeout -k 1 3 amixer -c 0 -q cset numid=%u %s >/dev/null 2>&1",
              numid, value);
     if (system(cmd) != 0) return false;
     snprintf(cmd, sizeof cmd,
-             "amixer -c 0 cget numid=%u 2>/dev/null | grep -q 'values=%s'",
+             "timeout -k 1 3 amixer -c 0 cget numid=%u 2>/dev/null | grep -Eq '^[[:space:]]*:[[:space:]]*values=(%s)(,\\1)*$'",
              numid, value);
     return system(cmd) == 0;
 }
@@ -1192,11 +1237,11 @@ static bool enum_set_verify_numid(unsigned numid, const char *value)
 static bool int_set_verify_numid(unsigned numid, const char *value)
 {
     char cmd[224];
-    snprintf(cmd, sizeof cmd, "amixer -c 0 -q cset numid=%u %s >/dev/null 2>&1",
+    snprintf(cmd, sizeof cmd, "timeout -k 1 3 amixer -c 0 -q cset numid=%u %s >/dev/null 2>&1",
              numid, value);
     if (system(cmd) != 0) return false;
     snprintf(cmd, sizeof cmd,
-             "amixer -c 0 cget numid=%u 2>/dev/null | grep -q 'values=%s'",
+             "timeout -k 1 3 amixer -c 0 cget numid=%u 2>/dev/null | grep -Eq '^[[:space:]]*:[[:space:]]*values=(%s)(,\\1)*$'",
              numid, value);
     return system(cmd) == 0;
 }
@@ -1208,10 +1253,10 @@ static bool enum_set_verify(const char *name, const char *value)
 {
     char cmd[288];
     snprintf(cmd, sizeof cmd,
-             "amixer -c 0 -q cset name='%s' %s >/dev/null 2>&1", name, value);
+             "timeout -k 1 3 amixer -c 0 -q cset name='%s' %s >/dev/null 2>&1", name, value);
     if (system(cmd) != 0) return false;
     snprintf(cmd, sizeof cmd,
-             "amixer -c 0 cget name='%s' 2>/dev/null | grep -q 'values=%s'",
+             "timeout -k 1 3 amixer -c 0 cget name='%s' 2>/dev/null | grep -Eq '^[[:space:]]*:[[:space:]]*values=(%s)(,\\1)*$'",
              name, value);
     return system(cmd) == 0;
 }
@@ -1221,10 +1266,10 @@ static bool int_set_verify(const char *name, const char *value)
 {
     char cmd[288];
     snprintf(cmd, sizeof cmd,
-             "amixer -c 0 -q cset name='%s' %s >/dev/null 2>&1", name, value);
+             "timeout -k 1 3 amixer -c 0 -q cset name='%s' %s >/dev/null 2>&1", name, value);
     if (system(cmd) != 0) return false;
     snprintf(cmd, sizeof cmd,
-             "amixer -c 0 cget name='%s' 2>/dev/null | grep -q 'values=%s'",
+             "timeout -k 1 3 amixer -c 0 cget name='%s' 2>/dev/null | grep -Eq '^[[:space:]]*:[[:space:]]*values=(%s)(,\\1)*$'",
              name, value);
     return system(cmd) == 0;
 }
@@ -1235,40 +1280,21 @@ static bool bool_set_verify(const char *name, bool on)
     return int_set_verify(name, on ? "on" : "off");
 }
 
-/* Belt-and-suspenders: force both CS35L41 amps back to 0 dB (0x8000) through
- * the I2C helper.  Avoids a stale digital volume attenuating either amp. */
-static void amp_digvol_force_0db(void)
+static bool route_apply_locked(const char *card, enum rtp_audio_route route)
 {
-    static const char *help = "/usr/local/bin/nuxel-cs35.py";
-    char cmd[160];
-    if (access(help, X_OK) != 0) return;
-    for (int i = 0; i < 2; i++) {
-        const char *addr = i ? "0x41" : "0x40";
-        snprintf(cmd, sizeof cmd, "%s %s 0x6000 0x8000 >/dev/null 2>&1", help, addr);
-        (void)system(cmd);
-    }
-}
-
-/* Power-cycle a CS35L41 amp (disable then enable) so its DSP1 "spk-prot"
- * firmware re-boots and re-arms the class-D output stage.  The receiver in
- * particular stays muted until the DSP protection firmware re-initializes
- * after a route change; a plain enable without a prior disable is a no-op. */
-static void __attribute__((unused)) amp_power_cycle(unsigned amp_enable_numid, unsigned amp_mute_numid)
-{
-    /* Disable the output stage and mute, then settle. */
-    (void)ctl_set_verify(amp_enable_numid, false);
-    (void)enum_set_verify_numid(amp_mute_numid, "0");   /* Muted */
-    usleep(50000);   /* 50 ms settle for the DSP firmware to notice the gate. */
-    /* Re-enable and unmute. */
-    (void)ctl_set_verify(amp_enable_numid, true);
-    (void)enum_set_verify_numid(amp_mute_numid, "1");   /* Unmuted */
-}
-
-__attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_route route)
-{
-    (void)card;
+    if (strcmp(card, "hw:0") || !internal_card()) return false;
     if (route != RTP_ROUTE_SPEAKER && route != RTP_ROUTE_EARPIECE) return false;
 
+    if (!call_audio_state_mark("switching")) return false;
+    /* A renumbered amp control must never become an arbitrary write. */
+    if (system("timeout -k 1 3 amixer -c 0 cget numid=642 | grep -F \"name='Left AMP Mute'\" >/dev/null") ||
+        system("timeout -k 1 3 amixer -c 0 cget numid=662 | grep -F \"name='Right AMP Mute'\" >/dev/null"))
+        return false;
+    unsigned selected = route == RTP_ROUTE_EARPIECE ?
+        NUXEL_NUMID_LEFT_AMP_MUTE : NUXEL_NUMID_RIGHT_AMP_MUTE;
+    bool quiet = enum_set_verify_numid(NUXEL_NUMID_LEFT_AMP_MUTE, "0");
+    quiet = enum_set_verify_numid(NUXEL_NUMID_RIGHT_AMP_MUTE, "0") && quiet;
+    if (!quiet) return false;
     /* RDMA1 (hw:0,1) is the ONLY playback PCM that advances on this unit.  Its
      * gate is an ENUM (Off/On) at numid 1031 and must stay On. */
     bool rdma = enum_set_verify_numid(NUXEL_NUMID_RDMA1_EN, "1");  /* On */
@@ -1296,26 +1322,8 @@ __attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_r
                 && ctl_set_verify(NUXEL_NUMID_LEFT_AMP_ENABLE, false);
     bool ok = false;
     if (route == RTP_ROUTE_EARPIECE) {
-        /* EARPIECE = LEFT CS35L41 amp (receiver).  DECISIVE root cause of
-         * the silent earpiece (recovered from the owner-confirmed audible
-         * tone's live register state): the receiver is a class-D BOOST amp
-         * and MUST have its boost converter enabled to drive the earpiece
-         * transducer.  During the first-ever owner-confirmed earpiece tone,
-         * the receiver read PWR_CTRL2=0x3121 (SPK_EN bit0 + boost 0x20 +
-         * VMON/IMON/VPMON monitor bits) and GAIN_CTRL=0x193 (PCM gain 12),
-         * while the loudspeaker amp was fully powered down (PWR_CTRL1=0x0).
-         * The previous route set Left Boost=Disabled (class-AB), which left
-         * PWR_CTRL2=0x1 (SPK_EN only, no boost) -> receiver never engaged ->
-         * silent while every control read back "correct".  Fix: enable the
-         * boost converter (class-D) and use the proven gain 12 / 0 dB volume,
-         * exactly matching the owner-confirmed audible tone path (PCM Source
-         * stays ASP as in the working multimedia route). */
-        /* Do NOT power-cycle the receiver: a disable/enable bounce resets its
-         * DSP1 protection firmware's receiver-mode output stage, which was
-         * observed to leave the receiver's class-drive register (0x2248) at 0
-         * (silent) instead of engaging it (0x4, the state present during the
-         * owner-confirmed audible tone).  The general multimedia route drives
-         * the receiver without any power-cycle; the call route must match. */
+        /* Keep the conservative receiver trim. No raw I2C override or
+         * speculative power cycle of the DSP protection stage. */
         ok = rdma && isolated && hout && spkdat
           /* ABOX NSRC0 = UAIF1: owner-confirmed successful test tone routed the
            * sample-rate converter from UAIF1 (the SPKDAT1 I2S bus feeding the
@@ -1323,9 +1331,8 @@ __attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_r
            * it the receiver's DSP feedback monitor path is not clocked and the
            * class-D stage stays unengaged (register 0x2248 = 0). */
           && enum_set_verify("ABOX NSRC0", "9")   /* UAIF1 */
-          /* Left receiver amp: power + unmute. */
+          /* Left receiver amp: power while muted. */
           && ctl_set_verify(NUXEL_NUMID_LEFT_AMP_ENABLE, true)
-          && enum_set_verify_numid(NUXEL_NUMID_LEFT_AMP_MUTE, "1")   /* Unmuted */
           /* Left receiver profile (owner-confirmed audible tone): Boost=Enabled
            * (class-D), PCM Source=ASP, ASP TX1=VMON / TX2=IMON (class-D
            * feedback monitors), TX3/TX4=Zero, slots 0/2/4/6, gain 4 / 789. */
@@ -1353,9 +1360,8 @@ __attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_r
          *   Right PCM Source=DSP, Right Boost=Enabled, Right ASP TX1=DSPTX1,
          *   Right ASP TX2=ASPRX1, TX3/TX4=Zero, speaker gains. */
         ok = rdma && isolated && hout && spkdat
-          /* Right loudspeaker amp: power + unmute. */
+          /* Right loudspeaker amp: power while muted. */
           && ctl_set_verify(NUXEL_NUMID_RIGHT_AMP_ENABLE, true)
-          && enum_set_verify_numid(NUXEL_NUMID_RIGHT_AMP_MUTE, "1")   /* Unmuted */
           /* Right speaker DSP profile (dev-speaker). */
           && enum_set_verify_numid(NUXEL_NUMID_RIGHT_PCM_SOURCE, "1") /* DSP */
           && enum_set_verify_numid(NUXEL_NUMID_RIGHT_BOOST_EN, "1")   /* Enabled */
@@ -1383,30 +1389,27 @@ __attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_r
     /* The two CS35L41 amps share one SPUS output crossbar.  Re-establish the
      * RDMA1 -> SPUS IN1 -> SPUS OUT1 shared feed so the enabled amp actually
      * receives the call stream regardless of prior state. */
-    ok = enum_set_verify("ABOX SPUS IN1", "0") && ok;     /* RDMA */
-    ok = enum_set_verify("ABOX SPUS OUT1", "0") && ok;    /* SIFS1 (shared feed) */
-    ok = enum_set_verify("ABOX SIFS1", "1") && ok;        /* SPUS OUT1 */
-    ok = enum_set_verify("ABOX UAIF1 SPK", "2") && ok;    /* SIFS1 -> SPKDAT1 */
-    ok = bool_set_verify("ABOX SIFS1 OUT Switch", true) && ok;
-    ok = int_set_verify("ABOX UAIF1 Rate", "48000") && ok;
-    ok = int_set_verify("ABOX UAIF1 Width", "16") && ok;
-    ok = int_set_verify("ABOX UAIF1 Channel", "2") && ok;
-    ok = bool_set_verify("ABOX UAIF1 Switch", true) && ok;
-    ok = enum_set_verify("ABOX SPKAMP_EN", "1") && ok;    /* On (feeds both amps) */
-
-    /* Force both amps' digital volume registers to a sane baseline so a stale
-     * attenuated value cannot silence the selected transducer at the I2C level
-     * even when the mixer volume looks correct. */
-    /* Do not override the handset's lower mixer-selected gain with raw
-     * I2C 0 dB. Keep legacy loudspeaker behavior pending hardware comparison. */
-    if (route == RTP_ROUTE_SPEAKER && ok) amp_digvol_force_0db();
-
+    if (ok) {
+        ok = enum_set_verify("ABOX SPUS IN1", "0") && ok;     /* RDMA */
+        ok = enum_set_verify("ABOX SPUS OUT1", "0") && ok;    /* SIFS1 (shared feed) */
+        ok = enum_set_verify("ABOX SIFS1", "1") && ok;        /* SPUS OUT1 */
+        ok = enum_set_verify("ABOX UAIF1 SPK", "2") && ok;    /* SIFS1 -> SPKDAT1 */
+        ok = bool_set_verify("ABOX SIFS1 OUT Switch", true) && ok;
+        ok = int_set_verify("ABOX UAIF1 Rate", "48000") && ok;
+        ok = int_set_verify("ABOX UAIF1 Width", "16") && ok;
+        ok = int_set_verify("ABOX UAIF1 Channel", "2") && ok;
+        ok = bool_set_verify("ABOX UAIF1 Switch", true) && ok;
+        ok = enum_set_verify("ABOX SPKAMP_EN", "1") && ok;    /* On (feeds both amps) */
+    }
+    if (ok) ok = call_audio_state_mark(route == RTP_ROUTE_SPEAKER ? "speaker" : "earpiece")
+              && enum_set_verify_numid(selected, "1");
     if (!ok) {
-        call_audio_state_clear();
+        (void)enum_set_verify_numid(NUXEL_NUMID_LEFT_AMP_MUTE, "0");
+        (void)enum_set_verify_numid(NUXEL_NUMID_RIGHT_AMP_MUTE, "0");
+        (void)call_audio_state_mark("failed");
         fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_route_apply_failed\",\"route\":\"%s\"}\n",
                 route == RTP_ROUTE_SPEAKER ? "speaker" : "earpiece");
     } else {
-        call_audio_state_mark(route);
         fprintf(stderr, "{\"svc\":\"nuxel-radiod\",\"event\":\"audio_route_applied\",\"route\":\"%s\"}\n",
                 route == RTP_ROUTE_SPEAKER ? "speaker" : "earpiece");
     }
@@ -1414,37 +1417,87 @@ __attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_r
 }
 
 
+__attribute__((used)) static bool route_apply(const char *card, enum rtp_audio_route route)
+{
+    int fd = open(NUXEL_RADIO_DIR, O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd < 0) return false;
+    bool ok = flock(fd, LOCK_EX | LOCK_NB) == 0 && route_apply_locked(card, route);
+    close(fd);
+    return ok;
+}
+
+#ifdef NUXEL_HAVE_PULSE
+static void flushed(pa_stream *stream, int success, void *data)
+{
+    (void)stream;
+    *(bool *)data = success != 0;
+}
+
+/* Called under open_lock and route_lock with the frame gate already shut.
+ * Bound the wait and cancel the callback before its stack storage expires. */
+static bool discard_playback(struct audio_call *a)
+{
+    if (!a->pplay) return true;
+    if (!a->pplay_ready || !a->ml) return false;
+    bool ok = false;
+    pa_threaded_mainloop_lock(a->ml);
+    if (a->spk_ring) {
+        pthread_mutex_lock(&a->spk_ring->lock);
+        a->spk_ring->rpos = a->spk_ring->wpos = a->spk_ring->count = 0;
+        pthread_mutex_unlock(&a->spk_ring->lock);
+    }
+    pa_operation *op = pa_stream_flush(a->pplay, flushed, &ok);
+    if (op) {
+        for (int i = 0; i < 100 && pa_operation_get_state(op) == PA_OPERATION_RUNNING; i++) {
+            pa_threaded_mainloop_unlock(a->ml);
+            usleep(2000);
+            pa_threaded_mainloop_lock(a->ml);
+        }
+        if (pa_operation_get_state(op) == PA_OPERATION_RUNNING) pa_operation_cancel(op);
+        pa_operation_unref(op);
+    }
+    pa_threaded_mainloop_unlock(a->ml);
+    return ok;
+}
+#endif
+
 bool audio_call_cm_set_route(void *user, enum rtp_audio_route route)
 {
     struct audio_call *a = user;
     if (!a) return false;
     if (route != RTP_ROUTE_EARPIECE && route != RTP_ROUTE_SPEAKER)
         return false;
-    /* Record the owner's route first: the media streams may not exist yet
-     * (they are opened in audio_call_cm_open, per call).  The route is then
-     * applied to the live mixer; if the ABOX codec controls are momentarily
-     * unavailable the open path re-applies it, and the call still starts so the
-     * owner at least hears carrier audio once the stream is up. */
     if (!loopback_mode) {
+        pthread_mutex_lock(&a->open_lock);
         pthread_mutex_lock(&a->route_lock);
         atomic_store(&a->route_verified, false);
         bool applied = false;
 #ifdef NUXEL_HAVE_ALSA
+#ifdef NUXEL_HAVE_PULSE
+        applied = discard_playback(a) && route_apply("hw:0", route)
+               && (!a->pplay || a->pplay_ready);
+#else
         applied = route_apply("hw:0", route);
+#endif
 #else
         applied = false;
 #endif
         if (applied) {
             /* Store the request only once the hardware confirmed it. */
+            if (route == RTP_ROUTE_EARPIECE && a->route == RTP_ROUTE_SPEAKER &&
+                a->volume > a->initial_volume)
+                a->volume = a->initial_volume;
             a->desired_route = route;
             a->stats.route_applies++;
             a->route = route;
             atomic_store(&a->route_verified, true);
             pthread_mutex_unlock(&a->route_lock);
+            pthread_mutex_unlock(&a->open_lock);
             return true;
         }
-        pthread_mutex_unlock(&a->route_lock);
         a->stats.route_failures++;
+        pthread_mutex_unlock(&a->route_lock);
+        pthread_mutex_unlock(&a->open_lock);
         /* Keep the CONFIRMED route (never silently claim the new one). */
         return false;
     }
@@ -1456,7 +1509,11 @@ bool audio_call_cm_set_route(void *user, enum rtp_audio_route route)
 
 bool audio_call_route_verified(const struct audio_call *a)
 {
-    return a && !loopback_mode && atomic_load(&a->route_verified);
+    return a && !loopback_mode && atomic_load(&a->route_verified)
+#ifdef NUXEL_HAVE_PULSE
+        && a->pplay_ready
+#endif
+        ;
 }
 
 enum rtp_audio_route audio_call_current_route(const struct audio_call *a)
@@ -1845,11 +1902,15 @@ struct audio_call *audio_call_test_resampler_new(void)
     struct audio_call *a = calloc(1, sizeof *a);
     if (!a) return NULL;
     a->codec = AUDIO_CALL_NB;
-    a->volume = 100;
+    atomic_init(&a->volume, 100);
+    a->initial_volume = a->volume;
+    atomic_init(&a->mute, false);
+    atomic_init(&a->route, default_route());
     a->media_fd = -1;
     a->rtcp_fd = -1;
     pthread_mutex_init(&a->rec_lock, NULL);
     pthread_mutex_init(&a->open_lock, NULL);
+    pthread_cond_init(&a->opened, NULL);
     pthread_mutex_init(&a->route_lock, NULL);
     atomic_init(&a->route_verified, false);
     pthread_mutex_init(&a->ul_lock, NULL);
@@ -1899,11 +1960,12 @@ void audio_call_cm_push_speaker(void *user, const int16_t *pcm, size_t samples)
     }
     if (samples) { a->last_pcm_out = frame[samples - 1]; a->last_pcm_valid = true; }
     if (samples < want) memset(frame + samples, 0, (want - samples) * sizeof frame[0]);
-    if (a->volume < 100) {
+    unsigned volume = atomic_load(&a->volume);
+    if (volume < 100) {
         for (size_t i = 0; i < want; i++)
-            frame[i] = (int16_t)((int32_t)frame[i] * (int)a->volume / 100);
+            frame[i] = (int16_t)((int32_t)frame[i] * (int)volume / 100);
     }
-    if (a->mute) memset(frame, 0, want * sizeof frame[0]);
+    if (!loopback_mode && !atomic_load(&a->route_verified)) return;
     a->stats.playback_frames++;
 #ifdef NUXEL_HAVE_PULSE
     if (!loopback_mode && a->spk_ring) {
@@ -2263,6 +2325,7 @@ static void *audio_open_worker(void *user)
     int rc = audio_call_media_open(a);
     (void)rc;
     a->open_pending = false;
+    pthread_cond_broadcast(&a->opened);
     pthread_mutex_unlock(&a->open_lock);
     return NULL;
 }
@@ -2330,6 +2393,9 @@ void audio_call_cm_close(void *user)
      * audio_open_worker holds open_lock for the whole open, so this cannot
      * race pulse_open_streams() freeing/repopulating the stream objects. */
     pthread_mutex_lock(&a->open_lock);
+    while (a->open_pending) pthread_cond_wait(&a->opened, &a->open_lock);
+    pthread_mutex_lock(&a->route_lock);
+    atomic_store(&a->route_verified, false);
     /* End-of-call teardown: stop the I/O threads and release the Pulse/PipeWire
      * streams immediately so they are never inherited by the next call. */
 #ifdef NUXEL_HAVE_PULSE
@@ -2348,17 +2414,19 @@ void audio_call_cm_close(void *user)
      * glitch then total silence" signature on repeat calls. */
     if (a->cap) { snd_pcm_drop(a->cap); snd_pcm_close(a->cap); a->cap = NULL; }
 #endif
-    pthread_mutex_unlock(&a->open_lock);
     /* Automatically finalise any in-progress call recording when the call
      * ends.  The owner must never be left with a corrupt WAV whose RIFF header
      * was never written because the REC toggle was still on at hangup. */
     audio_call_cm_stop_record(a);
     if (a->rtcp_fd > 2 && a->rtcp_fd != a->media_fd) close(a->rtcp_fd);
     a->rtcp_fd = -1;
-    call_audio_state_clear();
-    route_restore_multimedia();
+    if (!loopback_mode) call_audio_state_clear();
     atomic_store(&a->route_verified, false);
     a->route = default_route();
     a->desired_route = a->route;
     a->pq_head = a->pq_tail = a->pq_count = 0;
+    a->mute = false;
+    a->volume = a->initial_volume;
+    pthread_mutex_unlock(&a->route_lock);
+    pthread_mutex_unlock(&a->open_lock);
 }

@@ -40,7 +40,7 @@ HEALTH=/run/nuxel-audio-route.health
 # clears it on teardown.  Multimedia route application MUST NOT clobber an
 # active call route (that would re-enable the loudspeaker during receiver mode
 # and leak private call audio).  See audio_call.c call_audio_state_mark().
-CALL_STATE=/run/nuxel-call-audio.state
+CALL_STATE=/run/nuxel-radio/call-audio.state
 # The sink is never suspended (50-nuxel-s10-alsa.conf), so this does not power
 # down the DAPM speaker path.  A volume of 0 is a SILENT system that still looks
 # healthy to every stream-level check.
@@ -136,6 +136,8 @@ calliope_ready() { timeout 2 grep -aq 'MUB0' "$VERSION" 2>/dev/null; }
 # owning PID is gone (radiod crashed) is stale and treated as inactive so the
 # multimedia route can safely recover; a fresh marker defers multimedia work.
 call_active() {
+    CALL_STATE=/run/nuxel-radio/call-audio.state
+    [ -f "$CALL_STATE" ] || CALL_STATE=/run/nuxel-call-audio.state
     [ -f "$CALL_STATE" ] || return 1
     grep -q '^active=1$' "$CALL_STATE" 2>/dev/null || return 1
     pid=$(sed -n 's/^pid=\([0-9][0-9]*\)$/\1/p' "$CALL_STATE" 2>/dev/null | head -1)
@@ -345,6 +347,11 @@ else
 rm -f "$READY" 2>/dev/null || true
 printf 'state=pending\ncard=%s\nat=%s\n' "$C" "$(date -u +%FT%TZ)" >"$STATE" 2>/dev/null || true
 
+# Serialize the mixer transaction with radiod. Recheck ownership under lock.
+if [ -d /run/nuxel-radio ]; then
+    exec 9</run/nuxel-radio
+    flock -n 9 || exit 0
+fi
 # A live telephony call owns the amp gates + ABOX crossbar.  Defer multimedia
 # route application instead of clobbering an earpiece (receiver) route and
 # leaking private call audio onto the loudspeaker.  The call owner clears the
@@ -452,6 +459,8 @@ dsp_ready || fail_state 'CS35L41 DSP1 not booted/running on both amplifiers'
 
 route_controls_ready || fail_state 'route control readback mismatch'
 
+exec 9<&-
+call_active && exit 0
 # PipeWire owns hw:0,1.  This script only selects its static sink; playback is
 # done by pw-play.  The owner-approved ceiling is 100% (low-volume-only retired
 # 2026-10-30); the first route application after boot restores the 50% default.
