@@ -1,0 +1,10 @@
+
+Dec 27 11:26:38 WIN-CLIENT nuxel_camera_provider.py[26858]: camera-gpu: negotiated DmaBuf
+Dec 27 11:26:38 WIN-CLIENT nuxel_camera_provider.py[26858]: camera-gpu: ParamBuffers dtype=0x8 size=3110400 stride=1080
+Dec 27 11:26:38 WIN-CLIENT nuxel_camera_provider.py[26858]: camera-gpu: state 2 -> 3
+Dec 27 11:26:38 WIN-CLIENT nuxel_camera_provider.py[26858]: camera-gpu: state 3 -> 2
+Dec 27 11:26:38 WIN-CLIENT nuxel_camera_provider.py[26858]: camera-gpu: state 2 -> 3
+Dec 27 11:26:38 WIN-CLIENT nuxel_camera_provider.py[26858]: isp: V4L2 fd recycled in-generation (12 bufs)
+Dec 27 11:26:38 WIN-CLIENT nuxel_camera_provider.py[26858]: isp: RAW dmabuf fresh exports=12; published node retained
+Dec 27 11:26:38 WIN-CLIENT nuxel_camera_provider.py[26858]: isp: consumer linked; RAW capture generation renewed (12 bufs)
+Dec 27 11:36:53 WIN-CLIENT nuxel_camera_provider.py[26858]: camera-gpu: state 3 -> 2

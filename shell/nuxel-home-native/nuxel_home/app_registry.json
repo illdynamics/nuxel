@@ -1,6 +1,6 @@
 {
   "schema": "nuxel.app-registry.native-consumer/1",
-  "version": 24,
+  "version": 25,
   "generated_from": "pwa/nuxel-common/app-registry.json",
   "bridge_version": "1",
   "do_not_edit": "Rendered by tools/s10plus/a33/verify-app-registry.py --sync-native. Edit the canonical registry instead.",
@@ -69,6 +69,24 @@
       "color": "#795548",
       "category": "media",
       "description": "Nuxel Camera with gated preview, photos and microphone video",
+      "capabilities": [
+        "camera:capture",
+        "camera:preview",
+        "microphone"
+      ],
+      "bridge_version": "1",
+      "status": "implemented"
+    },
+    {
+      "id": "org.nuxel.CameraPWA",
+      "name": "Camera Web",
+      "icon": "\ud83d\udcf7",
+      "kind": "pwa",
+      "url": "http://127.0.0.1:8000/pwa/nuxel-apps/camera-gallery/index.html",
+      "native_binary": null,
+      "color": "#795548",
+      "category": "media",
+      "description": "Camera preview and photos in the Nuxel web application host",
       "capabilities": [
         "camera:capture",
         "camera:preview",

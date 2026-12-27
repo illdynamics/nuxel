@@ -1,6 +1,7 @@
 [Unit]
 Description=Nuxel rev26 rear camera probe on an approved kernel
-After=multi-user.target
+# The enabled provider is ordered before multi-user.target and requires this
+# runtime. Ordering the runtime after multi-user creates a boot job cycle.
 ConditionPathExists=/etc/nuxel/camera/runtime-approved.json
 Conflicts=shutdown.target
 

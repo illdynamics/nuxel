@@ -1086,3 +1086,143 @@ Next: expose qualified provider role switching through a permission-checked brid
 ## 2026-12-24 next gate
 
 Gallery media delivery is corrected and deployed; the bearer-protected byte endpoints passed live hash and authorization probes. Once the owner unlocks the handset, reload Gallery, verify the new service worker and real thumbnail/full-image rendering, then continue the shared five-lens selector and readiness work. Keep Mission 14 blocked until the full physical matrix passes. See `docs/camera/mission14-camera-gallery-acceptance.md`.
+
+## 2026-12-25 — Mission 15 entry
+
+Video + microphone recording implemented for Camera Web (bridge-owned GStreamer
+recorder) and GTK Camera (in-app GStreamer pipeline, same codecs).  Next: fix
+the GTK long-recording stop, run the 300 s recording, obtain a correlated
+physical A/V event (owner clap in front of the camera, or move the stimulus
+display fully into frame) to measure offset/drift, then verify Gallery video
+playback, the permission/recovery matrix and regressions before claiming
+MISSION_15_PASS.
+
+## 2026-12-25 (afternoon) — Mission 15 remaining work result
+
+Implemented and deployed (source == device):
+- **GTK long-recording blocker:** same-filesystem staging `/var/lib/nuxel/media/.staging`
+  (root:nuxel 0770; provider + tmpfiles) → `CameraCaptureFile` D-Bus (name only)
+  → `MediaStore.save_staged` (atomic os.replace, no D-Bus payload, no full-file
+  copy); GTK records to `<nonce>.part` → `<nonce>.mp4`, chmod 0640, orphan sweep
+  >1 h; auto-stop counted from recording start.  Verified GTK 69.71 s clip.
+- **Rear moving-scene videos (GTK app):** rear_main 18.61 s · rear_wide 19.17 s
+  (+33.74 s retry) · rear_tele 36.84 s — motion quantified per block, mic audio.
+- **Gallery video:** `photos.js directVideoUrl()` (same-origin `?t=` page-token
+  URL since WebKitGTK stalls `blob:` video), `api.py` `_stream_media_file`
+  HTTP Range for `/gallery/camera-media`, `?t=` accepted for gallery media
+  routes with Photos+launcher identity.  Thumbnails/metadata/auth verified.
+  Playback starts but stalls partway in the long-lived launcher WebProcess —
+  the one remaining functional blocker.
+- **Privacy / recovery:** camera & mic deny, restore, live revocation, cancel,
+  SIGKILL, recovery recording verified; fixed permission-store ACL after bridge
+  persist and stopped in-memory grants resurrecting portal revokes.
+- **Deferred_owner_authorized (Mission 17):** A/V offset, 60 s drift, repeated
+  ten-combination matrix, exhaustive extended recording, 300 s sustained, final
+  performance qualification; Mission 12 daylight optics remains separate.
+
+Next: fix the WebKitGTK media stall in the long-lived launcher process (e.g.
+recycle the WebProcess before a Gallery video session, or route playback to the
+native player), then Mission 17 qualification (owner-authorized gates).
+See `docs/camera/mission15-video-audio-acceptance.md` and the run ledger.
+
+
+## Mission 21 execution status (2026-12-25)
+
+- [x] Establish live baseline and inspect native GPU/DMA-BUF/ISP/MFC capabilities.
+- [x] Implement opt-in Mali-G76/Panfrost GLES2 shader ISP and linear udmabuf DMA-BUF PipeWire publisher with MemFd compatibility offer.
+- [x] Qualify EGL DMA-BUF import/export, live DmaBuf vs MemFd negotiation, CPU fallback regression, and direct 20-cycle/G2D/MFC evidence.
+- [ ] Complete all five-sensor accelerated physical qualification and named application preview integration.
+- [ ] Complete mandatory 60 FPS stop/restart/application/recording matrix against a reproduced historical failure.
+- [ ] MFC hardware encoding (blocked: missing qualified `mfc_fw.bin`) and FIMG2D kernel fix (blocked: IOMMU panic).
+- Result: `MISSION_21_BLOCKED`; `MISSION_22_READY=NO`.
+# Mission 21 next qualification (2026-12-26)
+
+After explicit exclusive handset transfer: build the corrected ISP from this
+source, validate UV byte interleaving against the CPU reference on all five
+sensors, then compare GPU performance against the existing CPU baseline.
+Probe `VIDIOC_EXPBUF` only after MMAP `REQBUFS`, retaining each exported fd
+until its consumer releases it; validate one camera at a time, then test GPU
+RAW import and synchronization. Do not remove the RAW staging copy before
+the import and buffer lifetime are proven. Keep CPU/MemFd default.
+Complete the 60 FPS lifecycle matrix and application preview qualification
+before changing defaults. FIMG2D remains disabled after the recorded panic;
+MFC firmware remains unverified.
+
+# Mission 16 execution status (2026-12-25 → 2026-12-26)
+
+Gates 00–08 of ONYX MISSION 16 (independent Linux camera = org.gnome.Snapshot 51.0
+Flatpak, native aarch64 GNOME platform):
+
+- [x] 00 Prerequisites: Mission 15 functional PASS verified; M13/M14 qualification
+      preserved; M12 daylight deferred to owner (nighttime execution).
+- [x] 01 Recovered Mission 16 BAMs: Snapshot 51.0, native runtime, graphical launch,
+      portal camera access, 1920x1080 JPEG, H264 video, mic audio, XDG media dirs,
+      session env, WirePlumber recovery — all verified and preserved; no reinstall of
+      historical artifacts; Snapshot kept (no unresolved compatibility blocker).
+- [x] 02 Nuxtore Software integration: trusted Flathub remote, catalog discovery
+      (3176 apps), search via Stevia OSK, AppStream metadata/icon byte-identical,
+      architecture/runtime resolution, authentication, install progress, installed-state
+      detection, drawer refresh, launcher icon, graphical launch, removal + reinstall
+      with media preserved — all through the actual graphical Nuxel Software.
+- [x] 03 Standard interfaces: XDG desktop portal (IsCameraPresent/AccessCamera/
+      OpenPipeWireRemote), PipeWire camera node org.nuxel.Camera.main, WirePlumber,
+      GStreamer stack, mic via Pulse/PipeWire alsa_input.hw_0_13, bwrap sandbox,
+      identity org.gnome.Snapshot. No native five-lens selector in Snapshot — Nuxel
+      system-level role switching (nuxel-camera-switch@<role>, owner.json verify)
+      documented as the actual selection interface; no fork introduced.
+- [x] 04 Physical media acceptance: moving preview per sensor, ≥1 JPEG per sensor,
+      ≥1 A/V recording per sensor, ≥15 s / 30 s / 60 s durations, real mic sound,
+      measured A/V sync (front_aux +0.930/+0.353 s offsets, −0.577 s drift/32.53 s),
+      independent decoding, orientation/aspect 1080x1920, clean finalization.
+- [x] 05 Gallery/storage: XDG Pictures/Videos nuxel-owned, byte-identical REST serving,
+      graphical photo viewing + video playback with audible sound (native mpv path;
+      WebKit H264 <video> error → honest fallback), persistence across restart.
+- [x] 06 Permissions/lifecycle: P0–P14 battery complete (grant/deny/restore camera+mic,
+      live revocation, identity isolation, global disable + privacy indication, 20/20
+      cycles, 10/10 SIGKILL recovery, clean mic release, no stale workers).
+- [x] 07 Persistence/non-regression: cycle-fix + bridge drop-ins committed and verified
+      post-reboot; device==repo hashes verified; M13/M14/M15 regressions run; reboots=2,
+      flashes=0; no Android/HAL/libhybris/fake frames/sandbox weakening.
+- [x] 08 Finalize: acceptance doc rewritten (MISSION_16_PASS), current-state/plan/ledger
+      updated, artifacts+harness committed under tools/s10plus/m16/, SCP commands for
+      representative media, private media outside Git, PR #126 open/unmerged.
+
+Result: `MISSION_16_PASS` with post-boot #3 defect cluster documented and escalated;
+Mission 12 daylight optical dependencies inherited-unresolved, recorded separately.
+
+## Mission 21 final-finisher continuation
+
+- Qualify the corrected RAW DMA-BUF / MemFd ownership path.
+- Renew RAW exports and EGL imports during accelerated idle reacquisition.
+- Run graphical, five-sensor, lifecycle, sustained-load and privacy gates with
+  exclusive handset ownership.
+- Keep M22 hardware encoding and new modes, M12 optics, and later media
+  acceptance in their assigned missions.
+## 2026-12-26 R4 live checkpoint
+
+The verified `2449fbea` ISP was installed with rollback at `/root/nuxel-camera-rollback/mission21-r4-20261226/`. Fresh DmaBuf delivery works; idle STREAMOFF reacquisition loses the linked PipeWire consumer when a fresh engine generation replaces the node. Next correction: retire GPU work on the EGL-owning thread, close old RAW exports/imports, recreate V4L2 buffers and their imports, and resume the existing published node; prove ten idle cycles before application qualification. Preserve all other M21 gates. Hardware codec gates are `DEFERRED_OUTSIDE_CAMAGEDDON` under R4.
+
+## 2026-12-26 — M21 R5 next step
+Fix the MemFd-fallback negotiation (GStreamer `pipewiresrc` 1.4.11 consumer
+pool vs producer `PW_STREAM_FLAG_ALLOC_BUFFERS`), then re-qualify GTK/PWA/
+Snapshot graphical preview, the Camera Web recorder helper (real MP4+mic
+finalize), and the Ctrl-C/SIGKILL MemFd-consumer idle path. DmaBuf 60 FPS,
+five sensors, lens switching, lifecycle and 600 s sustained are qualified on
+`18d0e5e8…`.
+
+M21 R7 next: inspect producer Format reset and PipeWire link activation after a normal MemFd EOS (A active/NV12, B init/no format on same node and serial), compare DMA-BUF and mixed orders, then apply the smallest proven source fix, deploy with R7 backup, rerun reconnect and affected 18 gates. See target `/tmp/m21-r7-repro-20261226/`.
+# R8 continuation — 2026-12-27
+
+Preserve the deployed ISP and GTK hashes recorded in `evidence/mission21-r8/checkpoint.md`. PWA photo session scoping and runtime boot ordering have been corrected and installed. Resume long physical runs only with adequate charging reserve. Recover the missing endurance result by rerunning both 600-second transports; then close the graphical, recording, five-eye, lifecycle, privacy and parity gates against the final artifacts. Short R8 transport checks are evidence for reconnect behavior only. Hardware codecs remain `DEFERRED_OUTSIDE_CAMAGEDDON`.
+
+## 2026-12-27 — Mission 21 R9 final qualification: COMPLETE
+
+R9 closed the remaining physical gates on the installed accelerated stack
+(ISP `1068098a`, boot `8959c560`): DMA-BUF 600 s endurance (36500/36500,
+59.4 fps), ten genuine PWA Home/reopen cycles after the suspend-ack + per-app
+retire fix, per-app camera consent on the MJPEG/recording routes, five-sensor,
+20 directed lens edges, Snapshot (MemFd fallback + photo), five recording
+cycles, privacy matrix, regression 84/5. Verdict `MISSION_21_COMPLETE=YES`,
+18/18 gates, `MISSION_22B_READY=YES`. Ledger:
+`docs/camera/mission21-r9-acceptance-ledger.md`. Codecs/FIMG2D remain
+`DEFERRED_OUTSIDE_CAMAGEDDON`. Mission 22B not started.

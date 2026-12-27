@@ -1,0 +1,34 @@
+boot=8959c560-ed78-444c-b049-83018e41d111 bridge_api=ce9ba5d1a32da6b66fad6c6b9e822de6e20a788ff4590fa772051beed654baf0 home_app_js=5fd7435d2612ce98c248c127f633e80f5c8dbe6c2907799ceaac80d2a9d76b40 start=2026-12-27T12:27:38+01:00
+cycle 1: preview link=1 csis=1 helper=1 | home release_after=6s link=0 csis=0 helper=0
+cycle 1: reopen link=1 csis=1 helper=1
+cycle 1: after-home idle link=0 csis=0 helper=0
+cycle 2: preview link=1 csis=1 helper=1 | home release_after=6s link=0 csis=0 helper=0
+cycle 2: reopen link=1 csis=1 helper=1
+cycle 2: after-home idle link=0 csis=0 helper=0
+cycle 3: preview link=1 csis=1 helper=1 | home release_after=5s link=0 csis=0 helper=0
+cycle 3: reopen link=1 csis=1 helper=1
+cycle 3: after-home idle link=0 csis=0 helper=0
+cycle 4: preview link=1 csis=1 helper=1 | home release_after=6s link=0 csis=0 helper=0
+cycle 4: reopen link=1 csis=1 helper=1
+cycle 4: after-home idle link=0 csis=0 helper=0
+cycle 5: preview link=1 csis=1 helper=1 | home release_after=5s link=0 csis=0 helper=0
+cycle 5: reopen link=1 csis=1 helper=1
+cycle 5: after-home idle link=0 csis=0 helper=0
+cycle 6: preview link=1 csis=1 helper=1 | home release_after=6s link=0 csis=0 helper=0
+cycle 6: reopen link=1 csis=1 helper=1
+cycle 6: after-home idle link=0 csis=0 helper=0
+cycle 7: preview link=1 csis=1 helper=1 | home release_after=6s link=0 csis=0 helper=0
+cycle 7: reopen link=1 csis=1 helper=1
+cycle 7: after-home idle link=0 csis=0 helper=0
+cycle 8: preview link=1 csis=1 helper=1 | home release_after=6s link=0 csis=0 helper=0
+cycle 8: reopen link=1 csis=1 helper=1
+cycle 8: after-home idle link=0 csis=0 helper=0
+cycle 9: preview link=1 csis=1 helper=1 | home release_after=6s link=0 csis=0 helper=0
+cycle 9: reopen link=1 csis=1 helper=1
+cycle 9: after-home idle link=0 csis=0 helper=0
+cycle 10: preview link=1 csis=1 helper=1 | home release_after=6s link=0 csis=0 helper=0
+cycle 10: reopen link=1 csis=1 helper=1
+cycle 10: after-home idle link=0 csis=0 helper=0
+final: link=0 csis=0 helper=0
+0
+PASS: 10 PWA Home/reopen cycles with link/helper/CSIS release

@@ -105,18 +105,23 @@ DEFAULT_CALIBRATION_PATH = "/etc/nuxel/camera/m12-calibration.json"
 # sub-camera mux) are never forced online simultaneously.
 CALIBRATION_DIR = "/etc/nuxel/camera/calibration"
 RUNTIME_BIN = "/usr/lib/nuxel/nuxel-camera-runtime"
+# (profile, Samsung sensor identity, qualified native cadence).  The camera
+# provider's own role contract is separate from the SherloNQ authoritative
+# sensor-mode inventory; these are the five already-qualified M12/M21 modes.
 SENSOR_ROLES = {
-    "rear_main": ("s5k2l4-rear-main.json", "S5K2L4"),
-    "rear_wide": ("s5k3p9-rear-ultrawide.json", "S5K3P9"),
-    "rear_tele": ("s5k3m3-rear-telephoto.json", "S5K3M3"),
-    "front_main": ("s5k3j1-front-main.json", "S5K3J1"),
-    "front_aux": ("s5k4ha-front-aux.json", "S5K4HA"),
+    "rear_main":  ("s5k2l4-rear-main.json",        "S5K2L4", 30),
+    "rear_wide":  ("s5k3p9-rear-ultrawide.json",   "S5K3P9", 60),
+    "rear_tele":  ("s5k3m3-rear-telephoto.json",   "S5K3M3", 30),
+    "front_main": ("s5k3j1-front-main.json",       "S5K3J1", 30),
+    "front_aux":  ("s5k4ha-front-aux.json",        "S5K4HA", 24),
 }
 DEFAULT_ROLE = (os.environ.get("NUXEL_CAMERA_ROLE") or "rear_main").strip()
 # Consumer-aware hardware gating grace seconds.  0 keeps the qualified
-# Mission 12 always-on sensor behaviour; >0 streams the physical sensor only
-# while a PipeWire consumer is linked to the published node.
-IDLE_STREAMOFF_SECONDS = int(os.environ.get("NUXEL_CAMERA_IDLE_STREAMOFF") or 0)
+# Mission 21: power the physical sensor down after five seconds with no
+# linked consumer.  The published PipeWire node stays discoverable, so this
+# is replayable by the next authorized consumer.  An explicit environment
+# value (including 0) remains an operator override.
+IDLE_STREAMOFF_SECONDS = int(os.environ.get("NUXEL_CAMERA_IDLE_STREAMOFF") or 5)
 
 # V4L2 CID values (from linux/videodev2.h).
 V4L2_CID_EXPOSURE = 0x00980911
@@ -187,7 +192,7 @@ def load_role_calibration(role):
     if role not in SENSOR_ROLES:
         raise ProviderError("unknown camera role %r (known: %s)"
                             % (role, ", ".join(sorted(SENSOR_ROLES))))
-    profile_name, expected_sensor = SENSOR_ROLES[role]
+    profile_name, expected_sensor = SENSOR_ROLES[role][:2]
     path = os.path.join(CALIBRATION_DIR, profile_name)
     doc = _read_json(path, None)
     if not isinstance(doc, dict):
@@ -637,6 +642,34 @@ def _resolve_sensor_subdev(cal):
     return str(cal.get("subdev", SENSOR_DEV))
 
 
+_gpu_dmabuf_ok = True   # flipped off if the zero-copy RAW dmabuf path fails at init
+_gpu_ok = None          # None = auto (probe), True/False = resolved
+
+
+def _gpu_available():
+    """Capability probe for the Mali-G76 Panfrost shader-ISP backend.
+
+    The engine itself refuses to start (exit 1) if EGL/Panfrost init fails;
+    the provider then falls back deterministically to the qualified CPU
+    pipeline.  Auto mode is the production default: an explicit
+    NUXEL_CAMERA_GPU=0 forces the CPU path, =1 forces the accelerated path.
+    """
+    global _gpu_ok
+    if _gpu_ok is not None:
+        return _gpu_ok
+    env = os.environ.get("NUXEL_CAMERA_GPU", "").strip().lower()
+    if env in ("0", "false", "no"):
+        _gpu_ok = False
+        return _gpu_ok
+    if env in ("1", "true", "yes"):
+        _gpu_ok = True
+        return _gpu_ok
+    try:
+        _gpu_ok = os.path.exists("/dev/mali0") and os.path.exists("/dev/udmabuf")
+    except OSError:
+        _gpu_ok = False
+    return _gpu_ok
+
 def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
     """Build one engine generation's argv under the runtime switch lease.
 
@@ -675,21 +708,66 @@ def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
     if cal.get("auto_exposure") or cal.get("auto_white_balance"):
         argv += ["--ae"]
         argv += ["--subdev", _resolve_sensor_subdev(cal)]
+        # Mission 12: the engine re-resolves the live subdev by sensor name
+        # after the runtime lease binds it, so a stale hint path can never
+        # silently disable AE on a renumbered node.
+        sensor = str(cal.get("sensor", "")).strip().lower()
+        if sensor:
+            argv += ["--sensor", sensor]
+    # Mission 12 orientation normalization: one authoritative per-sensor
+    # transform applied at the provider boundary so every consumer (GTK, PWA,
+    # Snapshot portal) receives an upright stream without duplicate rotation.
+    rot = str(cal.get("rot", "")).strip().lower()
+    if not rot:
+        orient = str(cal.get("orientation", "")).strip().lower()
+        rot = {"clockwise": "cw", "counterclockwise": "ccw", "upside-down": "180"}.get(orient, "none")
+    if rot in ("cw", "ccw", "180"):
+        argv += ["--rot", rot]
+    if cal.get("mirror"):
+        argv += ["--mirror"]
     # Deliberate frame-rate conversion (Mission 12 Phase D): a source faster
     # than the 30 fps preview cadence (S5K3P9: 60 fps) is decimated by the
     # engine and accounted as intentional conversions.  A slower qualified
     # source (S5K4HA front auxiliary: 24 fps native) publishes at its true
     # cadence via --out-fps instead of being padded to 30.
-    try:
-        src_fps = int(cal.get("fps", 0) or 0)
-    except (TypeError, ValueError):
-        src_fps = 0
-    if src_fps > 30:
+    # Native cadence comes from the authoritative sensor-mode inventory
+    # (the calibration ``fps`` key is only a fallback for an older profile).
+    # The stale post-boot M16 profile note/override must never silently turn
+    # the qualified S5K3P9 60 FPS mode into a permanent 30 FPS decimation.
+    src_fps = int(SENSOR_ROLES.get(role, (None, None, 0))[2])
+    if not src_fps:
+        try:
+            src_fps = int(cal.get("fps", 0) or 0)
+        except (TypeError, ValueError):
+            src_fps = 0
+    env_fps = os.environ.get("NUXEL_CAMERA_FULL_FPS", "").strip().lower()
+    gpu_mode = _gpu_available()
+    # Accelerated pipeline is qualified for full-rate 60 fps; full FPS is the
+    # default when the GPU path is active unless explicitly disabled.
+    if env_fps in ("0", "false", "no"):
+        full_fps = False
+    elif env_fps in ("1", "true", "yes"):
+        full_fps = True
+    else:
+        full_fps = gpu_mode
+    if src_fps > 30 and not (gpu_mode and full_fps):
         argv += ["--src-fps", str(src_fps)]
     elif 0 < src_fps < 30:
         argv += ["--out-fps", str(src_fps)]
+    if src_fps > 30 and gpu_mode and full_fps:
+        argv += ["--out-fps", str(src_fps)]
     if IDLE_STREAMOFF_SECONDS > 0:
         argv += ["--idle-streamoff", str(int(IDLE_STREAMOFF_SECONDS))]
+    if gpu_mode:
+        # Prefer the zero-copy RAW path (VIDIOC_EXPBUF -> EGL GR88 import) so
+        # the GPU reads sensor DMA-BUFs directly with no CPU staging copy.
+        # If it cannot initialise, fall back deterministically to the
+        # copied-RAW GPU upload path in the same generation loop.
+        dmabuf_pref = os.environ.get("NUXEL_CAMERA_GPU_DMABUF", "1").strip() not in ("0", "false", "no")
+        if dmabuf_pref and _gpu_dmabuf_ok:
+            argv += ["--dmabuf"]
+        else:
+            argv += ["--gpu"]
     if role and os.path.isfile(RUNTIME_BIN) and os.access(RUNTIME_BIN, os.X_OK):
         return [RUNTIME_BIN, "--switch", role, "--command"] + argv
     return argv
@@ -733,7 +811,13 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
             except Exception:
                 proc.kill()
                 proc.wait()
-        err = (proc.stdout.read() or b"").decode("utf-8", "replace") if proc.stdout else ""
+        try:
+            err = (proc.stdout.read() or b"").decode("utf-8", "replace") if proc.stdout else ""
+        except _StopRequested:
+            # A shutdown signal landed while draining the engine's stdout:
+            # treat it as a clean stop instead of letting the exception escape.
+            stopped = True
+            err = ""
     finally:
         if proc is not None and proc.poll() is None:
             proc.terminate()
@@ -806,6 +890,22 @@ def _supervise_native_engine(isp_bin, node_name, width, height, output_format,
             return stats
         consecutive += 1
         tail = " | ".join(err.strip().splitlines()[-3:]) if err else ""
+        # Zero-copy RAW dmabuf path failed to initialise: fall back to the
+        # copied-RAW GPU upload path for the next generation (deterministic,
+        # no silent CPU demosaic downgrade).
+        if _gpu_available() and (_gpu_dmabuf_ok or _gpu_ok) and "dmabuf" in err:
+            globals()["_gpu_dmabuf_ok"] = False
+            sys.stderr.write("nuxel-camera-provider: zero-copy RAW dmabuf init failed; "
+                             "falling back to copied-RAW GPU upload path\n")
+            sys.stderr.flush()
+        elif _gpu_available() and "backend init failed" in err:
+            # GPU/EGL could not initialise on this boot: deterministic CPU
+            # fallback (the qualified pipeline), never a silent downgrade
+            # from a working accelerated session.
+            globals()["_gpu_ok"] = False
+            sys.stderr.write("nuxel-camera-provider: GPU backend init failed; "
+                             "falling back to the qualified CPU pipeline\n")
+            sys.stderr.flush()
         sys.stderr.write(
             "nuxel-camera-provider: engine generation ended rc=%s (%s); "
             "restarting in 2s [%d/%d]\n" % (rc, tail, consecutive, max_consecutive))
@@ -836,12 +936,47 @@ def _install_shutdown_handlers():
             pass
 
 
+CAMERA_STAGING_DIR = os.environ.get("NUXEL_CAMERA_STAGING_DIR") or "/var/lib/nuxel/media/.staging"
+
+
+def ensure_camera_staging_dir(path=None):
+    """Provision the shared same-filesystem staging dir for long recordings.
+
+    Mission 15: the native GTK camera runs as the unprivileged session user
+    and cannot write into the root-owned media store.  The root provider
+    creates the staging directory ``root:nuxel 0770`` so the app can
+    finalize an MP4 there and the bridge can atomically move it into the
+    canonical store by name (CameraCaptureFile) without a giant D-Bus payload.
+    (No sticky bit: the bridge, a member of group nuxel, must be able to
+    rename/unlink the staged file when it atomically moves it into place.)
+    """
+    d = path or CAMERA_STAGING_DIR
+    try:
+        os.makedirs(d, mode=0o770, exist_ok=True)
+        try:
+            import grp
+            gid = grp.getgrnam("nuxel").gr_gid
+        except (KeyError, ImportError):
+            gid = -1
+        try:
+            st = os.stat(d)
+            if st.st_uid != 0 or (gid >= 0 and st.st_gid != gid):
+                os.chown(d, 0, gid if gid >= 0 else st.st_gid)
+            os.chmod(d, 0o770)
+        except OSError:
+            pass
+        return d
+    except OSError:
+        return None
+
+
 def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
                  frames=0, out=None, output_format="NV12",
                  scale_width=WIDTH, scale_height=HEIGHT,
                  orientation=None, calibration_path=DEFAULT_CALIBRATION_PATH,
                  role=None):
     _install_shutdown_handlers()
+    ensure_camera_staging_dir()
     # Fail closed on the root-owned privacy policy before any hardware is
     # touched (Mission 13: this gate now also covers the native engine path).
     if privacy_blocked():
@@ -961,7 +1096,7 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
 
 
 def capture_photo(device="/dev/video0", output_path=None, rotate=None,
-                  calibration_path=DEFAULT_CALIBRATION_PATH, quality=None):
+                  calibration_path=DEFAULT_CALIBRATION_PATH, quality=None, role=None):
     """Capture one physical RAW10 frame and encode a real JPEG still.
 
     The JPEG is produced by the GStreamer JPEG encoder after the same software
@@ -973,27 +1108,39 @@ def capture_photo(device="/dev/video0", output_path=None, rotate=None,
     gi.require_version("GstApp", "1.0")
     from gi.repository import Gst
     Gst.init(None)
-    calibration = load_calibration(calibration_path)
-    rotate = rotate or calibration["orientation"]
-    flip = {"clockwise": "clockwise", "counterclockwise": "counterclockwise",
+    # Mission 12: the saved still must carry exactly the provider-boundary
+    # orientation of the live preview.  Prefer the role profile (same file the
+    # native engine consumes); fall back to the legacy single-calibration path.
+    calibration = load_role_calibration(role) if role else load_calibration(calibration_path)
+    rotate = rotate or str(calibration.get("rot") or "").lower()
+    if not rotate:
+        orient = str(calibration.get("orientation", "")).lower()
+        rotate = {"clockwise": "cw", "counterclockwise": "ccw",
+                  "180": "180", "none": "none"}.get(orient, "none")
+    flip = {"cw": "clockwise", "ccw": "counterclockwise",
             "180": "rotate-180", "none": "none"}.get(rotate, "clockwise")
+    mirror = bool(calibration.get("mirror"))
     import tempfile
     out = output_path or os.path.join(tempfile.mkdtemp(prefix="nuxel-photo-"), "photo.jpg")
-    # Scale the demosaiced landscape frame, then orient it.  For phone
-    # portrait orientation the final JPEG is 1512x2016; for none/180 it is
-    # 2016x1512.  The flip is applied after scale so x264/JPEG sees the right
-    # geometry without a hidden crop.
-    pre_w, pre_h = WIDTH, HEIGHT
-    if rotate in ("clockwise", "counterclockwise"):
-        w, h = HEIGHT, WIDTH
+    # Demosaic at the role's real source geometry, orient (and optionally
+    # mirror) to upright, then scale to the profile's qualified target so the
+    # JPEG matches the preview stream exactly.
+    pre_w = int(calibration.get("width", WIDTH))
+    pre_h = int(calibration.get("height", HEIGHT))
+    if rotate in ("cw", "ccw"):
+        w, h = int(calibration.get("scale_height", HEIGHT)), int(calibration.get("scale_width", WIDTH))
     else:
-        w, h = WIDTH, HEIGHT
+        w, h = int(calibration.get("scale_width", WIDTH)), int(calibration.get("scale_height", HEIGHT))
+    if w <= 0 or h <= 0:
+        w, h = pre_w, pre_h
+    mirror_stage = "! videoflip name=mirr method=flip-horizontal " if mirror else ""
     photo_desc = (
         "appsrc name=src is-live=true format=time block=false max-buffers=2 "
         "caps=%s ! " + demosaic_element(calibration, "RGB") +
-        " ! videoconvert name=color ! videoscale name=scale "
-        "! video/x-raw,format=RGB,width=%d,height=%d,framerate=30/1 "
+        " ! videoconvert name=color "
         "! videoflip name=orient method=%s "
+        + mirror_stage +
+        "! videoscale name=scale "
         "! video/x-raw,format=RGB,width=%d,height=%d,framerate=30/1 "
         "! jpegenc name=jpeg quality=%d ! filesink name=sink location=%s")
     pipeline = Gst.parse_launch(photo_desc % (
@@ -1089,13 +1236,19 @@ def main(argv=None):
         return 0
     try:
         if args.photo:
-            print(capture_photo(args.device, args.photo, args.orientation, args.calibration))
+            print(capture_photo(args.device, args.photo, args.orientation, args.calibration, role=args.role))
             return 0
         result = run_provider(args.device, args.node_name, args.frames,
                               Path(args.out) if args.out else None,
                               args.output_format, args.width, args.height,
                               args.orientation, args.calibration, role=args.role)
         print(json.dumps(result, sort_keys=True))
+    except _StopRequested:
+        # Mission 12: a SIGTERM/SIGINT against the streaming daemon is a clean
+        # stop request, not a crash.  Report it honestly and exit zero so the
+        # service manager never marks an intentional shutdown as failed.
+        print(json.dumps({"stopped_by_signal": True}, sort_keys=True))
+        return 0
     except (ProviderError, OSError) as exc:
         sys.exit("camera provider failed: %s" % exc)
     return 0

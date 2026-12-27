@@ -1,0 +1,16 @@
+# M21 R9 gate 07 — independent org.gnome.Snapshot 51.0 on beyond2lte (boot 8959c560)
+# ISP 1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a, kernel #18
+launch: normal org.gnome.Snapshot Flatpak via systemd-run User=nuxel; window "Camera" present
+portal: org.freedesktop.portal.Camera:OpenPipeWireRemote called; link
+         org.nuxel.Camera.main:capture_1 |-> org.gnome.Snapshot:input_1
+transport: camera-gpu: negotiated MemFd-fallback (dtype=0x6, NV12 1080x1920 stride 1080)
+           (GStreamer pipewiresrc/videoconvert compatibility fallback; no DMA-BUF import claimed)
+preview: live frames (two 2 s screenshots, preview-region mean abs diff 2.7)
+photo:   Photo from 2026-12-27 12-17-19.418457.jpeg — mjpeg 1080x1920, 344563 B,
+         ffmpeg decode rc=0. Captured by tapping the photo-mode shutter (capture-mode='photo').
+close:   systemctl stop -> pw-link Snapshot count 0, CSIS active count 0 (all suspended)
+evidence: preview-1.png, preview-2.png, photo-1080x1920.jpeg (this directory)
+Note: Snapshot 51 was in its persisted capture-mode='video' initially; three video clips were
+produced while probing the layout (12:08, 12:12, 12:13). Two were cut by stop before
+finalization (no moov) — not counted as acceptance. The mode was set back to 'photo'
+in Snapshot's own keyfile (the app setting) and the photo above captured after that.

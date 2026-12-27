@@ -1,3 +1,115 @@
+## 2026-12-27 12:35 CET — MISSION 21 R9 FLASHBANG: MISSION_21_COMPLETE=YES (18/18)
+
+**MISSION_21_COMPLETE=YES · MISSION_21_ACCEPTANCE_GATES=18/18 ·
+MISSION_21_SOURCE_RUNTIME_PARITY=PASS · MISSION_22B_READY=YES.**
+Branch `cs/pwn-cam-final`, PR #126 open/unmerged. Handset kernel
+`4.14.253-g73727632c863-dirty #18`, boot `8959c560-ed78-444c-b049-83018e41d111`
+(unchanged; reboots 0, flashes 0). Installed ISP `1068098a…`.
+
+R9 finished the remaining physical gates on the installed accelerated stack:
+
+- **PWA Home lifecycle leak fixed** (gates 06/09/14). Root cause: the Camera
+  Web 2 s policy tick in MJPEG mode (`stream` null before/after `stopStream`)
+  re-attached the preview after Home retired the helper. Fix: Home sends
+  `nuxel:suspend` with a nonce and waits for the app's `nuxel:suspend-ack`
+  before the launcher-bound bridge `POST /api/v1/camera/live/retire-home`
+  (per-app retire); Camera Web acks suspend and guards its policy tick on
+  `suspended || document.hidden || request !== generation`. 10/10 genuine
+  graphical Home/reopen cycles on the final api.py `ce9ba5d1…` (release 5–6 s:
+  link 0, CSIS 0, helper 0; reopen reacquires).
+- **Per-app camera consent enforced on the MJPEG preview + recording routes**
+  (gate 14): `/api/v1/camera/live` and `record/start` now call D-Bus
+  `CheckPermission(app_id, camera:capture)` fail-closed (403
+  CAMERA_PERMISSION_DENIED). Privacy matrix re-qualified (global block/unblock,
+  revoke/restore, 2 concurrent clients).
+- **DMA-BUF 600 s endurance PASS** (gate 13): 36500/36500 genuine DMA-BUF,
+  614.718 s, 59.406 FPS, max gap 60.9 ms, p95 25 ms, CPU 33–35 %, RSS flat,
+  fds 59→59, GPU 51.8 % avg, thermal ≤58 °C; reacquire 60/60; CSIS suspended.
+- **Five sensors PASS** (1900/3800/1900/1900/1500 DMA-BUF at 29.7/59.5/29.7/
+  30.0/23.7 fps), **20 directed lens edges PASS** (120/120 DMA-BUF each),
+  **Snapshot 51 PASS** (MemFd-fallback, live preview, 1080x1920 photo decode
+  rc=0, clean release), **5 recording cycles PASS** (H.264 1080x1920 + AAC 48k
+  stereo, real beep audio, PTS monotonic), all on ISP `1068098a`.
+- Regression: 84 passed / 5 skipped (same baseline) + 28 media/handoff/
+  first-light/dtbo-pack, bridge camera/media-store/grant-store/security-g0 pass.
+- Codecs/FIMG2D remain `DEFERRED_OUTSIDE_CAMAGEDDON`. Full ledger:
+  `docs/camera/mission21-r9-acceptance-ledger.md`, evidence
+  `evidence/mission21-r9-flashbang/`.
+
+## 2026-12-26 01:35 CET — MISSION 21 GPUBAMAGEDDON finisher: zero-copy RAW dmabuf + 60 fps
+
+**MISSION_21_IMPLEMENTATION_COMPLETE_PENDING_FINAL_QUALIFICATION** (acceleration
+path). Branch `cs/pwn-cam-final`, PR #126 open/unmerged. Kernel
+`4.14.253-g73727632c863-dirty #18`, boot `d824eff0-…` unchanged; **reboots 0,
+flashes 0** this session.
+
+Sensor-side DMA-BUF export is proven: `VIDIOC_EXPBUF` on the CSIS VB2 MMAP
+buffers returns valid DMA-BUF fds; EGL imports them as `DRM_FORMAT_GR88`.
+`nuxel-isp --dmabuf` reads the sensor RAW directly (no CPU copy, no GL
+upload) and renders via the Panfrost shader to linear NV12 udmabufs
+published as `SPA_DATA_DmaBuf`.  Installed artifacts:
+`/usr/libexec/nuxel/nuxel-isp` SHA-256 `c4e026529963b3568b7c4fdb2fb70cb9076e0fe59eb4d56902483a406db422b1`,
+`nuxel_camera_provider.py` `3f1ed6c6a5887d5a4c8d516142142ed91afdd448046e50d71cd7fefa8b6bef0b`.
+Rollback: `/root/nuxel-camera-rollback/mission21-finisher-20261226/`
+(prior `nuxel-isp` d6fbc7cf…, provider 36636a91…).
+
+Measured: rear_main 30.0 fps / 0 gaps / **10.3 % of one core** (CPU path
+101 %); rear_wide 60 fps **59.8–60.8 fps / 0 gaps / 15.9 % CPU**; provider
+auto-selects the accelerated path (capability-aware default, fallback
+dmabuf→gpu→cpu); five-sensor zero-copy smoke OK; 20/20 start/stop and 10/10
+consumer-kill reconnect (no corruption).  Correctness: same-frame CPU-vs-GPU
+Y mean abs diff 3.3–4.5.  Fixed: GPU shader geometry/range, EGL sync
+cross-thread heap corruption, pw_nobuf_busy starvation (deferred activation +
+no enqueue while paused), marker SHA-256 hot-path cost (async worker),
+unsigned gap underflow.
+
+Still open (deferred): FIMG2D (unsafe, unchanged), MFC hardware encoder (no
+qualified firmware), full five-sensor/application visual acceptance,
+app close/reopen and recording lifecycle matrices, 30/60 and lens
+transitions, 600 s load.  See
+`docs/camera/mission21-accelerated-pipeline-acceptance.md`.
+
+## 2026-12-25 23:04 CET — MISSION 21 GPUBAMAGEDDON: shader-ISP + DMA-BUF path, BLOCKED
+
+**MISSION_21_BLOCKED.** Entry HEAD `6afcf999`; branch `cs/pwn-cam-final`,
+PR #126 open/unmerged. Handset kernel `4.14.253-g73727632c863-dirty #18`,
+boot `d824eff0-fff9-4a04-bbbc-b7c4b26b097e`; **reboots 2 observed** (G2D
+IOMMU panic, later MFC/probe reboot), **flashes 0**.
+
+Implemented and deployed `/usr/libexec/nuxel/nuxel-isp` SHA-256
+`d6fbc7cf09e1e0ef54b906f6a5cd1919288e01efbe39f845613c84a814a11390` and
+`nuxel_camera_provider.py` `36636a916f0e97b4f34cc227d5ba81c227da4bdf4e385244af901fb5a6e49596`
+(rollback: `/root/nuxel-camera-rollback/mission21-20261225/`). The default
+production path remains the qualified CPU pipeline. `--gpu` (provider
+`NUXEL_CAMERA_GPU=1`) adds a Mali-G76 MC12 Panfrost GLES2 shader ISP with
+packed-raw upload, GRBG demosaic, black/white, WB, gamma, crop/orientation,
+scale and NV12 conversion into 8 linear udmabuf targets, advertised through
+PipeWire as `SPA_DATA_DmaBuf` with `DRM_FORMAT_MOD_LINEAR`; a plain NV12
+`SPA_DATA_MemFd` offer is the explicit compatibility fallback for GStreamer
+videoconvert/GTK.
+
+Evidence: live EGL probe (`Mali-G76 MC12 (Panfrost)`, GLES 3.2, DMA-BUF
+import/export); 50-pass shader probe 4.01 ms/frame; live production
+DMA-BUF test (`camera-gpu: negotiated DmaBuf`) delivered Y plane 2088960 B +
+UV 1044480 B (pitch 1088, 1080x1920); GStreamer `pipewiresrc ! fakesink`
+received frames; `pipewiresrc ! videoconvert` explicitly negotiated
+MemFd-fallback. GPU production measured ~17-25 processed FPS under current
+load, not an improvement over ~29-30 FPS CPU, so no speedup is claimed.
+CPU deployment regression: rear_main 30.2 FPS with 147/147 queued and
+GStreamer 60 frames exit 0. 60 FPS source: 20/20 direct start/stop clean,
+62.337 s run gave 3562 source RAW frames (57.1 FPS), 1781 processed (28.6
+FPS), gaps=177; 10/10 killed-consumer reconnect cycles healthy. Mandatory
+60 FPS stop/restart/application/recording matrix and full five-sensor
+accelerated physical acceptance are incomplete.
+
+Blocked hardware paths: VB2 `VIDIOC_EXPBUF` unsupported (MMAP-only), FIMG2D
+DMA-BUF path kernel-panicked in `ion_iovmm_map` (do not retry; see
+`evidence/mission21-gpu-dmabuf/g2d-kernel-crash-notes.md`), MFC firmware
+`mfc_fw.bin` unavailable (`open /dev/video7` ENOENT; no approved firmware).
+Default provider active on rear_wide, no test consumer/orphan; 0 failed units.
+See `docs/camera/mission21-accelerated-pipeline-acceptance.md`,
+`mission21-buffer-copy-ledger.md`, `mission21-60fps-lifecycle-investigation.md`.
+
 ## 2026-12-23 23:10 CET — MISSION 13 THE LAST PORTAL: MISSION_13_PASS
 
 **MISSION_13_PASS.** HEAD `f55500b1` (+ this docs commit), branch
@@ -1814,3 +1926,230 @@ photo/video matrix with role switching, long durations (60/30/15 s), A/V
 synchronisation measurement, permission denial/revocation as the Snapshot app
 identity, launch/close and forced-termination cycles, Software
 remove/reinstall, Gallery import, system regressions and the final docs/commit.
+
+## 2026-12-25 — Mission 15: video + microphone recording (BLOCKED)
+
+Recording now works in both frontends: Camera Web (bridge recorder) and GTK
+Camera produce real H.264/AAC MP4 from the physical camera and the physical
+microphone (1080x1920, 48 kHz stereo, atomic .part → os.replace, metadata,
+video thumbnails endpoint).  Five camera roles recorded ≥15 s in both
+frontends; Camera Web 60 s+ recordings exist (up to 80 s).  Source == device
+(api.py 96643224, camera_preview_stream.py 2975275a, nuxel_camera_native.py
+d713f918, camera.js 49d5efbc, index.html a6b753ca).
+
+Not passed: measured A/V synchronization (correlated flash+beep stimulus was
+inconsistent — visible flash weak when the display is at the frame edge, beep
+below noise floor in the last attempt), GTK 60 s (three attempts died at stop ~95 s
+after launch; app auto-stops at 75 s from stream start), 300 s sustained,
+Gallery video playback/seek/persistence, denial/revocation/recovery matrix,
+M13/M14 regressions, perf metrics.  See
+`docs/camera/mission15-video-audio-acceptance.md`.
+
+## 2026-12-25 (afternoon) — Mission 15: GTK long-recording blocker destroyed, rear moving-scene videos, Gallery + privacy fixes (BLOCKED on one gate)
+
+**MISSION_15_BLOCKED** (one remaining functional blocker: Gallery in-app `<video>`
+playback stalls in the long-lived launcher WebKitGTK WebProcess; everything else
+in §02–§05 is implemented and evidenced this run).  Mission 13 PASS + Mission 14
+functional qualification retained.  Kernel `4.14.253-g73727632c863-dirty #18`,
+boot `1f103c82-cf2d-4737-b675-cbc9b9342752`; **reboots 0, flashes 0**.
+
+**GTK long-recording blocker = destroyed (Mission 15 §03).**  Root cause: the
+finalized MP4 crossed the system bus as a base64 `CameraCapture` string;
+`/etc/dbus-1/system.d/org.nuxel.Bridge.conf` sets `max_message_size=10000000`
+and beyond ~28 s dbus-daemon closed the client connection
+(`g-io-error-quark: connection is closed (18)`) so the app crashed at stop with
+no file.  Fix: same-filesystem staging dir `/var/lib/nuxel/media/.staging`
+(root:nuxel 0770, provisioned by `nuxel_camera_provider.py` + tmpfiles.d) →
+GStreamer filesink writes `<nonce>.part` → rename `<nonce>.mp4` → bridge
+`CameraCaptureFile` D-Bus method → `MediaStore.save_staged()` (bare-name,
+O_NOFOLLOW, regular file, owner uid nuxel, bounded size, streaming sha256,
+atomic os.replace).  GTK auto-stop is now counted from recording start (90 s).
+Evidence: GTK 69.71 s clip `nuxel-20261225T124316Z-7cb0f47649.mp4` (18.5 MB,
+h264 1080x1920 + aac 48 kHz stereo, decode 0, 1678/3268 packets, 0
+non-monotonic PTS, audio peak −1.8 dB / RMS −39.7 dB, metadata, mode 0640),
+app stayed alive, "Saved …" shown, file in the canonical store.
+
+**Three rear moving-scene videos (GTK app, owner turned the handset):**
+rear_main `…124529Z-9e21df0e17.mp4` 18.61 s (frame-diff mean 0.535, 106/553
+pairs > 1.0, block-max mean 36.3) · rear_wide `…124745Z-7dda99a2f0.mp4` 19.17 s
+(block-max 11.5, localised motion; 1 retry `…124927Z-1e0714b849.mp4` 33.74 s) ·
+rear_tele `…125139Z-871dce20d7.mp4` 36.84 s (frame-diff 0.286, 38/1097 pairs
+> 1.0, block-max 17.0).  All: H.264 1080x1920 + AAC 48 kHz stereo, decode 0,
+monotonic PTS, genuine mic audio (mean −36…−39 dB), `camera` metadata; frame
+movement quantified per 12x12 block (the dark scene makes the frame-mean
+understate real motion).
+
+**Gallery (§04).**  Camera videos appear automatically; thumbnails JPEG OK;
+metadata; auth (bearer: 200, anon 401, other app 403; `?t=` page token: Photos
+200, other 403, anon 401).  New: `photos.js` `directVideoUrl()` streams
+same-origin `…/gallery/camera-media?…&t=` (WebKitGTK stalls `blob:` videos at
+readyState 0) and `api.py` `_stream_media_file()` adds HTTP Range (206) to
+`/gallery/camera-media`.  Viewer: `<video>` loads (readyState 4, duration 18.597,
+1080x1920, unmuted), play/pause/resume advance currentTime.  **Remaining
+blocker:** in the long-lived launcher WebProcess playback stalls partway
+(currentTime frozen at 7.6 s with `buffered.end = duration`; a seek errors) —
+a fresh standalone WebKitGTK process plays the same HTTP URL to the end.  Four
+approaches tried and documented in the acceptance doc.
+
+**Privacy / recovery (§05).**  Verified: camera denied → "Permission denied for
+camera:capture" (no preview/recording); restore → live preview; microphone
+denied → "Permission denied for microphone"; live revocation during recording →
+"Camera unavailable or permission revoked", staged file removed, nothing
+published; cancel (close during recording) → staged removed, 0 PipeWire camera
+links; SIGKILL during recording → no orphan encoder, 0 camera links, orphan
+`.part` never published (swept >1 h; cleaned); subsequent recording OK
+(`…132020Z-c53198e321.mp4` 26.99 s).  Fixed two permission-store defects found
+here: `bridge.py _persist_grant` now always sets ACL u:nuxel/u:nuxel-bridge rw
+(portal had `EACCES` on the replaced nuxel-camera.json), and `_check_capability`
+no longer merges the stale in-memory snapshot over the reloaded store (portal
+revokes were being resurrected).
+
+**Source == device (sha256 prefix):** api.py `a12ee0b4f1048bed` · bridge.py
+`7549ec1a444c01b4` · media_store.py `efe9fc03ea0a29d5` ·
+nuxel_camera_native.py `92f88f5273268f87` · nuxel_camera_provider.py
+`32a651e2672b4676` · photos.js `8b7222a0437e3d8d` · photos/index.html
+`9cec7f8cb30fdabe` · photos/sw.js `1550aa473d4f2330` ·
+tmpfiles-nuxel-portal-doc.conf `974d8f588209fd25`.  Rollback snapshot:
+`/root/nuxel-camera-rollback/mission15b-20261225/`.
+
+**Deferred (owner-authorized, Mission 17):** precise physical A/V offset,
+60 s A/V drift, repeated ten-combination matrix, exhaustive extended recording,
+300 s sustained, final performance qualification, Mission 12 daylight optics —
+`DEFERRED_OWNER_AUTHORIZED`.
+
+Services: all active (nuxel-bridge, nuxel-http-bridge, nuxel-camera-provider,
+nuxel-portal, nuxel-wayland, nuxel-notifications, nuxel-web, nuxel-audio-session,
+NetworkManager, ModemManager, nuxel-ssp-bridge; pipewire/pipewire-pulse running
+as session processes); 0 failed units; wifi up; Snapshot installed; camera role
+restored to rear_main; no camera consumer (0 PipeWire links); all test apps
+closed; permission files restored to their pre-test content.  See
+`docs/camera/mission15-video-audio-acceptance.md` and the run ledger.
+# 2026-12-26 Mission 21 offline continuation
+
+Isolated worktree `cs/m21-finish-offline` at `39b6ad8a`; integration branch
+and untracked agent notes preserved. Handset read-only parity: kernel #18,
+installed ISP `d6fbc7cf…`, provider `36636a91…`, boot ID
+`d824eff0-fff9-4a04-bbbc-b7c4b26b097e`. No ownership transfer was
+recorded, so no camera operation, deployment, reboot or flash was performed.
+Source fixes: correct full-byte-width NV12 UV R8 rendering, link EGL/GLESv2
+in the installer, and stop counting DMA-BUF fd publication as a CPU copy.
+Matching kernel source already supports VB2 MMAP export via `VIDIOC_EXPBUF`;
+runtime export and import remain open. Mission 21 stays BLOCKED.
+
+# 2026-12-26 Mission 16 finalization — independent Linux camera (Snapshot)
+
+Verdict: **MISSION_16_PASS**. Canonical record:
+`docs/camera/mission16-independent-camera-acceptance.md`.
+
+Application/runtime: org.gnome.Snapshot 51.0 Flatpak on native aarch64 GNOME
+platform 51 (flatpak 1.16.6, bwrap 0.12.0 setuid=false user namespaces). Installed,
+removed and reinstalled through the graphical Nuxtore Software (Stevia) workflow:
+catalog discovery (3176 apps via REST remote-ls after bridge drop-in), search,
+AppStream metadata/icon verification, install progress, installed-state detection,
+drawer refresh, launcher icon, normal session launch, removal with media preserved,
+reinstall. No sideload-only path; no Snapshot fork.
+
+Five-sensor matrix (pre-reboot boot #2 / post-reboot boot #3): photos 1080x1920
+EXIF Software=org.gnome.Snapshot on all five sensors pre-reboot (#16 rear_main,
+#17 rear_wide, #19 rear_tele, #20 front_main, #22f front_aux flash) and four of
+five post-reboot (#23 rear_tele, #24 front_main, #25 rear_main, #26 rear_wide via
+30fps workaround; front_aux dead post-boot). Videos: ≥15 s on all five sensors,
+30.51 s representative (rear_tele #25vid), 88.14 s + 304.53 s long captures,
+23 min 09 s orphan endurance record (h264@60+mp3, clean sequential decode). Real
+microphone sound captured pre-reboot throughout clips (−16..−18 dB beeps); post-boot
+#3 mic acoustic regression documented (start click + bursts only; concurrent direct
+Pulse capture proves speaker/mic/Pulse path fully functional at full scale −0.0 dB).
+A/V sync measured on front_aux sync clip: offsets +0.930/+0.353 s, drift −0.577 s over
+32.53 s (~1.8%) from correlated physical events; rear sensors night-frozen-dark →
+rear sync unmeasurable (M12 daylight dependency, inherited).
+
+Permissions/lifecycle battery gate06 P0–P14 complete on boot #3: camera grant/deny/
+restore, mic grant/deny (portal-broker-only enforcement documented honestly), live
+mid-recording revocation freezes file growth, identity isolation (Snapshot denied
+while CameraPWA records simultaneously via REST), global privacy disable → 403
+CAMERA_PRIVACY_BLOCKED + dead shutter, 20/20 launch/close cycles, 10/10 SIGKILL
+recoveries with fresh ashpd OpenPipeWireRemote reacquisition, clean mic release,
+no stale ISP workers.
+
+Persisted fixes: camera-runtime boot-ordering cycle-fix drop-in (verified on boot
+#3), touch-injector persistence unit (append-only taps, FTL focus activation),
+http-bridge flatpak-paths ReadWritePaths=/var/lib/flatpak drop-in (remote-ls 3176
+apps survived reboot). Device==repo bridge hashes verified post-boot: media_store.py
+efe9fc03…, bridge.py 7549ec1a…, api.py a12ee0b4…. Committed to repo under
+`tools/s10plus/m16/`.
+
+Reboots=2 (Dec 25 22:01 unintentional hardware watchdog; Dec 26 02:54 intentional
+recovery after rec7 dirty-overlay refusal), TWRP flashes=0. Snapshot launch via
+direct systemd-run User=nuxel units (pwa-host FIFO launcher broken even on fresh
+boot — documented). Sink volume resets to 35% every boot (manual 100% set; recurring
+regression, candidate persistence fix).
+
+Post-boot #3 defect cluster escalated per three-approaches rule: rear_wide 60fps
+portal starvation (mux_state=null on CIS_CLK3/DFTMUX3; healed via calibration
+profile fps 60→30 workaround), front_aux total death (/dev/video3 csis-17090000,
+zero frames portal+REST), rear_tele post-boot frame stall (rec8 4.258 s; boot-default
+lease near-dead frames=63/440.9s), Snapshot portal-mic acoustic regression.
+
+Mission 12 daylight optical qualification remains deferred/inherited-unresolved,
+recorded separately. Mission 17 untouched — STOP at Mission 16 boundary. PR #126
+open/unmerged.
+
+## Mission 21 final-finisher source audit — 2026-12-26
+
+Fetched integration HEAD `022e6aa6`. Historical direct GPU/RAW DMA-BUF results
+remain valid for the prior artifact. The current MemFd fallback source had a
+RAW ownership defect; a correction awaits build and handset qualification.
+Accelerated idle V4L2 recycle still needs RAW export/EGL import renewal.
+The 2026-12-26 candidate now prevents in-generation RAW DMA-BUF recycle,
+finishes GPU work before teardown, and unmaps the actual exported length.
+It built on the handset to `/tmp/nuxel-isp-m21-candidate` (SHA-256
+`031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be802c`),
+but is not installed. Exclusive handset ownership has not been confirmed;
+no camera test or service restart occurred in this continuation. Idle
+reacquisition and the revised Mission 21 gates remain BLOCKED/PENDING.
+Under R4, hardware codec work is `DEFERRED_OUTSIDE_CAMAGEDDON`.
+## 2026-12-26 — Mission 21 R4 live deployment (latest)
+
+Deployed `2449fbea` ISP candidate on boot `b7027f27-55d0-4acd-9b78-6b4d45e81b0e`, kernel #18. Installed SHA-256 `031947ef7b3650809996726f42ff9484216b5ab18e44a3a7dbf4be78c4be802c`; exact preinstall files and hashes are in `/root/nuxel-camera-rollback/mission21-r4-20261226/`. Fresh rear_wide generation delivered 60 DmaBuf buffers, but a client connecting after five-second idle STREAMOFF timed out: safe RAW generation exit replaced the PipeWire node without reconnecting the waiting client. Revised verdict `MISSION_21_BLOCKED`, `MISSION_22_READY=NO`. Camera service is active; no reboot or flash. See final lifecycle acceptance for exact reproduction and open gates. Codec capability remains `DEFERRED_OUTSIDE_CAMAGEDDON`.
+
+## 2026-12-26 — M21 R5 continuation (latest)
+
+Continuation from `7874cebc`; installed ISP now SHA-256
+`18d0e5e8c32470ec68e90c9860de5b807b73f92e11fa410fa8f835d1066b645f`
+(source==build==installed), rollback
+`/root/nuxel-camera-rollback/mission21-r5-20261226/nuxel-isp` (`d9cd3abc…`).
+Qualified on this artifact: 600 s rear_wide 60.0 FPS (36 000 frames, gaps 0,
+copy_raw=0, upload=0.000ms), five sensors 60 s each at native cadence, 20
+directed lens edges, 20/10/10/10 rear_wide lifecycle, 10/10 idle
+reacquisition with CSIS suspend, provider suite 10 passed/4 skipped. Boot
+`b7027f27-55d0-4acd-9b78-6b4d45e81b0e`, kernel #18, no reboot/flash, handset
+idle with all CSIS suspended. **New blocker**: MemFd-fallback (plain NV12
+`pipewiresrc`) consumers receive no frames on this and the prior artifact;
+GTK/PWA/Snapshot/recording gates BLOCKED. Status `MISSION_21_BLOCKED`,
+`MISSION_22_READY=NO`.
+
+M21 R7 2026-12-26 21:03 CET: MemFd reconnect still FAIL on installed R5 hash `18d0e5e8…`; second link stalls in `init` with no format after first EOS. Reproducer and target evidence paths in final lifecycle acceptance. Camera recovered to CSIS suspended; no production deployment. M22B readiness NO.
+
+## 2026-12-27 — M21 R7-ZWEI (latest)
+
+Root cause of the MemFd wedge identified and fixed in production: rear_wide
+GPU-active provider runs CPU demosaic ~31 fps against a 60 fps sensor
+(`src_fps=0 step=1`, `--out-fps 60`), overflowing the capture ring; a silent
+break ends generations rc=0 and the GTK app died fatally on bus EOS (single
+reconnect could fail terminally at authorize during provider restart). Fix
+(commit `2acd3c8f`, installed ISP `1068098a…`, app py `21fe2f27…`): MemFd
+decimation guard to the 30 fps preview cadence + cause logging at every silent
+break + bounded (≤3) preview reconnect. Proven live: GTK consumer survived
+>60 s with `negotiated MemFd-fallback`; real-UI photo decoded mjpeg 1080×1920;
+real-UI recording finalized h264+aac 90 s with real mic audio (max −0.7 dB);
+second concurrent NV12 client memfd=300/300 at delivered_fps 28.45 (max_gap
+116 ms); clean close suspended all four CSIS devices autonomously. Regression
+rerun: 84 passed / 5 skipped, identical to R6 baseline; `os` NameErrors do not
+reproduce. Handset went network-unreachable ~03:52 CET (ZeroTier + LAN both
+dead); boot ID reverification pending on reconnect. Reboots/flashes observed:
+0/0 up to that point. M22B readiness: pending remaining gates (endurance,
+parity matrix rerun, lifecycle ×10, recording cycles, PWA/Snapshot graphical,
+privacy). Codec work remains `DEFERRED_OUTSIDE_CAMAGEDDON`.
+# Mission 21 R8 live state — 2026-12-27
+
+New boot `8959c560-ed78-444c-b049-83018e41d111` after owner-reported 0% battery; previous boot journal ends without a proven shutdown cause. ISP installed/running parity was verified (`1068098a…`); GTK source/installed parity was verified (`21fe2f27…`). The lost 17,000-frame MemFd run is unverified. R8 fixed the PWA photo session-snapshot scope defect and the camera-runtime boot ordering cycle, restored the provider, and passed ten MemFd one-buffer opens plus sequential MemFd/DMA-BUF 1,1,60,60 checks. Battery 8–11% charging; 600-second, graphical, recording, privacy and final 18-gate qualification remain open. See `evidence/mission21-r8/checkpoint.md`. No Mission 21 PASS or Mission 22B readiness claimed.

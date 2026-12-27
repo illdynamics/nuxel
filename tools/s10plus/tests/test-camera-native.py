@@ -3,6 +3,7 @@
 import ast
 import ctypes as C
 import ctypes.util
+import os
 from pathlib import Path
 import tempfile
 import unittest
@@ -14,7 +15,8 @@ SOURCE = ROOT / 'shell/nuxel-camera-native/nuxel_camera_native.py'
 def native():
     tree = ast.parse(SOURCE.read_text())
     tree.body = [node for node in tree.body if isinstance(node, (ast.Assign, ast.FunctionDef))]
-    values = {}
+    # The source-level import is intentionally excluded by the AST fixture.
+    values = {"os": os}
     exec(compile(tree, str(SOURCE), 'exec'), values)
     return values
 
@@ -26,12 +28,14 @@ class Native(unittest.TestCase):
                    "CheckPermission": {"granted": True}, "RequestCapability": {"state": "granted"},
                    "CameraRecordingSource": {"device": "sink.monitor"}}
         app["bridge_call"] = lambda method, *args: replies[method]
-        self.assertEqual(app["authorize"](False), {"verified": False, "mic": None})
+        self.assertEqual(app["authorize"](False), {"verified": False, "mic": None,
+            "role": None, "runtime_generation": None, "frame_ns": 0})
         replies["CameraStatus"]["capture_verified"] = True
         with self.assertRaises(RuntimeError):
             app["authorize"](True)
         replies["CameraRecordingSource"]["device"] = "mic0"
-        self.assertEqual(app["authorize"](True), {"verified": True, "mic": "mic0"})
+        self.assertEqual(app["authorize"](True), {"verified": True, "mic": "mic0",
+            "role": None, "runtime_generation": None, "frame_ns": 0})
         replies["CameraStatus"]["privacy_blocked"] = True
         with self.assertRaises(RuntimeError):
             app["authorize"](True)

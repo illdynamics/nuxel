@@ -6,7 +6,7 @@ with lightweight D-Bus stubs. They fail closed on the exact defects the
 PenGuru dual-runtime guide records:
 
   P0  development loopback bypass / unbound body app_id
-  P1  once and session grants reusable from an in-memory cache
+  P1  once grants reused, or session grants accepted after their session ends
   P1  malformed once records elevated to a permanent grant
   P1  capability ids outside the canonical registry accepted
 """
@@ -161,7 +161,7 @@ class FakeService:
 
 
 def test_grant_semantics():
-    print('[P1] once/session grants are not reusable from the cache')
+    print('[P1] once grants are consumed; session grants stay bound to one session')
     global bridge
     bridge = _bridge_stub()
 
@@ -208,8 +208,10 @@ def test_grant_semantics():
                       sess, 'org.nuxel.PenGuru', 'system:inspect') is True,
                   'session grant succeeds in its session')
             check(bridge.NuxelBridgeService._check_capability(
-                      sess, 'org.nuxel.PenGuru', 'system:inspect') is False,
-                  'session grant is not treated as always within the cache')
+                      sess, 'org.nuxel.PenGuru', 'system:inspect') is True,
+                  'session grant remains usable in its owning daemon session')
+            check(portal.calls == 1,
+                  'live session grant does not ask the portal for consent again')
             st = bridge.NuxelBridgeService._now_monotonic(sess)
             sess.session_id = 'session-B'
             sess._session_ended_at = {**getattr(sess, '_session_ended_at', {}),

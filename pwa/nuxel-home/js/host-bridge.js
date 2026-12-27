@@ -73,6 +73,29 @@
   // and receives {nuxel:'reply', id, res}.
   global.addEventListener('message', function (ev) {
     if (!ev.data || ev.data.nuxel !== 'call' || !ev.source) return;
+    if (ev.data.method === 'media.camera-authorize') {
+      // WebKit exposes a single permission callback for the whole host view.
+      // Only the foreground Camera Web frame may request its one-shot token.
+      // Multiple app surfaces can coexist (Recents keeps backgrounded frames
+      // mounted), so the first .pwa-frame is NOT necessarily the foreground
+      // camera app.  Bind the one-shot grant to the frame that actually sent
+      // this request and is genuinely visible in the ACTIVE session.
+      var frames = global.document.querySelectorAll('iframe.pwa-frame');
+      var cameraFrame = null;
+      for (var fi = 0; fi < frames.length; fi++) {
+        var f = frames[fi];
+        if (f.contentWindow !== ev.source) continue;
+        if (global.document.body.dataset.appState !== 'ACTIVE') break;
+        if (f.hidden || f.getAttribute('data-nuxel-backgrounded') === 'true' || f.__nuxelBackgrounded) continue;
+        if (new URL(f.src, global.location.href).pathname !== '/pwa/nuxel-apps/camera-gallery/index.html') continue;
+        cameraFrame = f; break;
+      }
+      if (ev.origin !== global.location.origin || !cameraFrame) {
+        try { ev.source.postMessage({ nuxel: 'reply', id: ev.data.id,
+          res: { ok: false, error: 'camera-app-not-foreground' } }, ev.origin); } catch (e) {}
+        return;
+      }
+    }
     call(ev.data.method, ev.data.params || {}).then(function (res) {
       try { ev.source.postMessage({ nuxel: 'reply', id: ev.data.id, res: res }, '*'); } catch (e) {}
     });
@@ -105,6 +128,7 @@
     statusRead: function (name) { return this.call('status.read', { name: name }); },
     action: function (action) { return this.call('system.action', { action: action }); },
     micAuthorize: function () { return this.call('media.mic-authorize', {}); },
+    cameraAuthorize: function () { return this.call('media.camera-authorize', {}); },
     termInput: function (data) { return this.call('term.input', { data: data }); },
     termOpen: function () { return this.call('term.open', {}); },
     termClose: function () { return this.call('term.close', {}); },

@@ -7,7 +7,7 @@
 // REGISTRY_VERSION that the launcher publishes on its evidence channel and that
 // tools/s10plus/a33/tests/launcher-registry-test.js asserts ("org.nuxel.Terminal"
 // and "nuxel-settings" present, every PWA served under /pwa/nuxel-apps/).
-const NUXEL_REGISTRY_VERSION = 24;
+const NUXEL_REGISTRY_VERSION = 25;
 
 const NUXEL_APPS = {
     // Native shell apps
@@ -137,6 +137,13 @@ const NUXEL_APPS = {
         description: 'Nuxel Camera — honest hardware status + capture',
         capabilities: ['camera:capture', 'camera:preview', 'microphone'],
         docked: false,
+    },
+    'org.nuxel.CameraPWA': {
+        id: 'org.nuxel.CameraPWA', name: 'Camera Web', icon: '📷', color: '#795548',
+        category: 'media', type: 'pwa',
+        url: '/pwa/nuxel-apps/camera-gallery/index.html',
+        description: 'Camera preview and photos in the Nuxel web application host',
+        capabilities: ['camera:capture', 'camera:preview', 'microphone'], docked: false,
     },
 
     // System apps
