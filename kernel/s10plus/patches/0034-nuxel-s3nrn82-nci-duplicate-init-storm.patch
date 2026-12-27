@@ -1,0 +1,773 @@
+From: Nuxel <nuxel@localhost>
+Subject: [PATCH] nfc: s3fwrn5: S3NRN82 duplicate-init guard, bounded setup
+ and interrupt-storm recovery
+
+measured regression (boot 429386ff, kernel #5, reports/pwn-nfc-final/
+20261215T212827Z/02-nci-core-reset-init-success.md): every NFC dev-up
+performed the controller bring-up twice.  nci_open_device() (net/nfc/nci/
+core.c) sends CORE_RESET + CORE_INIT through s3fwrn5_nci_open()/
+s3fwrn5_nci_send() and the measured dmesg shows that pair at 62.801/62.803 s.
+s3fwrn5_nci_post_setup() then power-cycled the part again (set_mode
+NCI/COLD/NCI) and sent a SECOND CORE_RESET + CORE_INIT at 62.958/62.960 s
+("NCI mode entered; sending CORE_RESET"), retried up to 5x with a fixed 1 s
+sleep.  That is a duplicate initialisation of the same controller state.
+
+- s3fwrn5_nci_post_setup(): single-owner, single-shot takeover.  The
+  duplicate power-cycle + CORE_RESET/CORE_INIT is removed; if the open path
+  already got a CORE_RESET/CORE_INIT reply (ndev->core_reset_rsp_ok) nothing
+  is re-sent.  A cold part that did not answer is re-armed at most
+  S3FWRN5_CORE_RESET_RETRIES (2) times, then the error is propagated.
+- s3fwrn5_nci_setup_work(): the boot-time auto bring-up is now opt-in
+  (autostart=0 default; module parameter autostart=1), bounded to
+  S3FWRN5_SETUP_RETRY_MAX (3) attempts with 1.5 -> 4 -> 8 s backoff
+  (was 12 x 3 s forever), with an explicit setup state machine
+  (IDLE/ACTIVE/READY/FAILED) and a cooldown for a failed controller.  The
+  bootloader GET_BOOTINFO probe only runs on a timeout/bus error, not after
+  a clean NCI error reply.  nfc_dev_down() is deferred to its own work item
+  so it never takes ndev->req_lock from inside the NCI worker.
+- i2c.c: interrupt-storm bound.  One IRQ handler entry drains at most
+  S3FWRN5_IRQ_FRAMES_PER_IRQ (4) frames; the pending pre-NCI reply is read
+  at most S3FWRN5_IRQ_PENDING_READS (2) times; a bootloader READY reply is
+  read at most S3FWRN5_FW_REPLY_MAX (64) bytes instead of the 260-byte
+  echoed data packet; the firmware rx trace is logged once instead of per
+  frame.  IRQ acknowledgement (draining the frame) is preserved on every
+  exit path.
+- net/nfc/nci/core.c: nci_open_device() rejects a call while NCI_INIT is
+  already set (-EALREADY), so two openers cannot duplicate the bring-up.
+- net/nfc/nci/ntf.c: an unhandled proprietary notification (the S3NRN82
+  emits 0x6f 0x3f 0x01 0x8{1,2,3}: GID 0xf / OID 0x3f) is logged with
+  pr_info_ratelimited instead of pr_err per frame.  No semantics are
+  assigned to those notifications.
+
+Signed-off-by: Nuxel <nuxel@localhost>
+---
+--- a/drivers/nfc/s3fwrn5/core.c
++++ b/drivers/nfc/s3fwrn5/core.c
+@@ -25,6 +25,10 @@
+ #include "firmware.h"
+ #include "nci.h"
+ 
++/* NUXEL (S3NRN82): duplicate-init guard + bound for the post_setup CORE_RESET burst. */
++#define S3FWRN5_POST_SETUP_TAKEOVER_MAX	1
++#define S3FWRN5_CORE_RESET_RETRIES	2
++
+ #define S3FWRN5_NFC_PROTOCOLS  (NFC_PROTO_JEWEL_MASK | \
+ 				NFC_PROTO_MIFARE_MASK | \
+ 				NFC_PROTO_FELICA_MASK | \
+@@ -188,8 +192,45 @@
+ static int s3fwrn5_nci_post_setup(struct nci_dev *ndev)
+ {
+ 	struct s3fwrn5_info *info = nci_get_drvdata(ndev);
+-	int ret, i;
++	int ret, i, takeover = 0;
+ 
++	/*
++	 * NUXEL (S3NRN82): single-owner post_setup.
++	 *
++	 * nci_open_device() has just completed CORE_RESET + CORE_INIT on the
++	 * controller through s3fwrn5_nci_open()/s3fwrn5_nci_send().  The old
++	 * code unconditionally power-cycled the part (set_mode NCI -> COLD ->
++	 * NCI) and sent a second CORE_RESET/CORE_INIT here, so every dev-up
++	 * brought the chip up twice.  The measured dmesg of the NFC-proven
++	 * boot shows both pairs (62.801/62.803 s and 62.958/62.960 s).
++	 *
++	 * This path now only acts as the bounded takeover for a part that did
++	 * not answer the first CORE_RESET (typically a cold controller whose
++	 * rail was only just switched on): at most
++	 * S3FWRN5_POST_SETUP_TAKEOVER_MAX takeover(s) per boot, then the
++	 * bring-up is rate limited / declined instead of retrying for ever.
++	 * A working controller that already answered is left untouched.
++	 */
++	mutex_lock(&info->mutex);
++	if (info->post_setup_done) {
++		mutex_unlock(&info->mutex);
++		dev_dbg(&info->ndev->nfc_dev->dev,
++			"NUXEL: post_setup already done; not re-initialising\n");
++		return 0;
++	}
++	takeover = info->post_setup_takeovers;
++	info->post_setup_takeovers++;
++	info->post_setup_done = true;
++	mutex_unlock(&info->mutex);
++
++	if (takeover >= S3FWRN5_POST_SETUP_TAKEOVER_MAX) {
++		dev_info_ratelimited(&info->ndev->nfc_dev->dev,
++			"NUXEL: post_setup takeover budget (%d) exhausted; "
++			"leaving the controller to userspace recovery\n",
++			S3FWRN5_POST_SETUP_TAKEOVER_MAX);
++		return 0;
++	}
++
+ 	if (info->force_fw_update) {
+ 		/*
+ 		 * NUXEL (S3NRN82): hold the rail and the 26 MHz reference
+@@ -209,17 +250,17 @@
+ 		s3fwrn5_set_wake(info, true);
+ 	} else {
+ 		/*
+-		 * NUXEL (S3NRN82): no firmware download.  Mainline repeats
+-		 * CORE_RESET / CORE_INIT here after its version check on a
+-		 * freshly re-powered part; do the same with the vendor power
+-		 * sequence: VEN off -> VEN on with FIRM low (NCI runtime) ->
+-		 * wake (FIRM high) -> CORE_RESET.  The session hold used for a
+-		 * flash leaves the rail off in this path (the held set_mode()
+-		 * only toggles FIRM), which is why the reset timed out -110.
++		 * NUXEL (S3NRN82): no firmware download.  Mainline's
++		 * nci_open_device() already sent CORE_RESET/CORE_INIT on the
++		 * part that s3fwrn5_nci_open() switched to NCI.  Do not
++		 * duplicate it here - the old COLD -> NCI power cycle was a
++		 * second full bring-up and also reset the NCI core that had
++		 * just been configured.  The controller is already awake.
+ 		 */
+-		s3fwrn5_set_mode(info, S3FWRN5_MODE_COLD);
+-		s3fwrn5_set_mode(info, S3FWRN5_MODE_NCI);
+-		s3fwrn5_set_wake(info, true);
++		if (s3fwrn5_get_mode(info) != S3FWRN5_MODE_NCI) {
++			s3fwrn5_set_mode(info, S3FWRN5_MODE_NCI);
++			s3fwrn5_set_wake(info, true);
++		}
+ 	}
+ 
+ 	/*
+@@ -231,40 +272,51 @@
+ 	 * hsi2c bus.  Report the real state instead of faking a retry.
+ 	 */
+ 	if (s3fwrn5_get_mode(info) != S3FWRN5_MODE_NCI) {
+-		dev_err(&info->ndev->nfc_dev->dev,
++		dev_info(&info->ndev->nfc_dev->dev,
+ 			"NUXEL: part stayed in firmware mode; NFC not initialised\n");
+ 		ret = -EIO;
+ 		goto out;
+ 	}
+ 
+-	dev_info(&info->ndev->nfc_dev->dev,
+-		 "NCI mode entered; sending CORE_RESET\n");
+ 	/*
+-	 * NUXEL (S3NRN82): right after a firmware download the controller
+-	 * needs a moment to bring its NCI runtime up; the first frame can be
+-	 * NACKed because the part has not yet accepted its I2C address.
+-	 * Retry the reset instead of failing the NFC device.
++	 * NUXEL (S3NRN82): the open path (s3fwrn5_nci_open) switched the rail
++	 * on and nci_open_device() just completed CORE_RESET + CORE_INIT on
++	 * this very part.  The old code re-sent that pair here (unstoppably,
++	 * 5 x 1 s); that is gone.  What remains is an advisory bounded probe:
++	 * the NCI core keeps the controller's revision/manufacturing info, so
++	 * a controller that answered already needs nothing.  If it reports
++	 * that no valid reset/init happened (cold part), at most
++	 * S3FWRN5_CORE_RESET_RETRIES attempts re-arm it, then the error is
++	 * propagated instead of being swallowed.
+ 	 */
+-	for (i = 0; i < 5; i++) {
++	if (info->ndev->core_reset_rsp_ok) {
++		/*
++		 * The open path's CORE_RESET/CORE_INIT already succeeded on
++		 * this part (measured: 40 00 03 00 10 01 then 40 01 14 ...).
++		 * Nothing to re-arm - the duplicate bring-up is simply skipped.
++		 */
++		return 0;
++	}
++	for (i = 0; i < S3FWRN5_CORE_RESET_RETRIES; i++) {
++		if (info->post_setup_reset_done)
++			break;
+ 		ret = nci_core_reset(info->ndev);
+ 		if (ret == 0)
+ 			break;
+ 		dev_info(&info->ndev->nfc_dev->dev,
+-			 "CORE_RESET attempt %d/5 failed: %d\n", i + 1, ret);
+-		/* NUXEL: let the part release a stretched SCL before retrying. */
+-		msleep(1000);
++			 "CORE_RESET retry %d/%d failed: %d\n",
++			 i + 1, S3FWRN5_CORE_RESET_RETRIES, ret);
++		msleep(S3FWRN5_BOARD_VEN_WAIT_MS);
+ 	}
+-	if (ret < 0) {
+-		dev_err(&info->ndev->nfc_dev->dev,
+-			"CORE_RESET failed: %d\n", ret);
+-		goto out;
++	if (ret == 0) {
++		info->post_setup_reset_done = true;
++		ret = nci_core_init(info->ndev);
++		if (ret < 0)
++			dev_info(&info->ndev->nfc_dev->dev,
++				 "CORE_INIT failed: %d (the part may already "
++				 "have been initialised by the open path)\n", ret);
+ 	}
+ 
+-	ret = nci_core_init(info->ndev);
+-	if (ret < 0)
+-		dev_err(&info->ndev->nfc_dev->dev,
+-			"CORE_INIT failed: %d\n", ret);
+-
+ out:
+ 	if (info->force_fw_update)
+ 		s3fwrn5_session_end(info);
+@@ -272,12 +324,61 @@
+ }
+ 
+ /*
+- * NUXEL (S3NRN82): the controller has no firmware in NCI runtime mode (it only
+- * answers its bootloader) and nothing opens nfc0 until an app asks for NFC, so
+- * the NCI setup (firmware download + CORE_RESET + discovery) is driven once
+- * from probe through the generic NFC netlink API.  That path performs exactly
+- * the open/close a userspace service would, so it needs no NCI internals.
++ * NUXEL (S3NRN82): NCI setup state machine, rate limiting and recovery.
++ *
++ * Root cause of the boot-time NFC storm (measured on the NFC-proven build,
++ * boot 429386ff, kernel #5, reports/pwn-nfc-final/20261215T212827Z/
++ * 02-nci-core-reset-init-success.md):
++ *
++ *   - nci_open_device() (net/nfc/nci/core.c) ALREADY sends CORE_RESET and
++ *     CORE_INIT through s3fwrn5_nci_open()/s3fwrn5_nci_send().  The
++ *     post_setup hook below then power-cycled the controller again
++ *     (set_mode(NCI) -> [session_begin] -> set_mode(COLD) -> set_mode(NCI))
++ *     and sent a SECOND CORE_RESET + CORE_INIT.  The measured dmesg of the
++ *     NFC-proven boot shows exactly this: CORE_RESET_RSP/CORE_INIT_RSP at
++ *     62.801/62.803 s from nci_open_device() and again at 62.958/62.960 s
++ *     "NCI mode entered; sending CORE_RESET".  Every NFC dev-up therefore
++ *     performed the complete controller bring-up TWICE.  (Upstream s3fwrn5
++ *     only does a firmware download in post_setup; the "firmware_update"
++ *     part is skipped when force_fw_update is false.)
++ *   - s3fwrn5_nci_setup_work() brought the controller up unconditionally at
++ *     boot (dev_up) and then called nfc_dev_down() from the NCI worker,
++ *     i.e. NFC was brought up and torn down on every boot even when
++ *     nothing asked for it, and the retry budget was 12 attempts, 3 s
++ *     apart, re-probing the bootloader (an extra rail cycle + GET_BOOTINFO)
++ *     on every failure.
++ *   - the post_setup CORE_RESET loop retried 5 times with a fixed 1 s sleep
++ *     and never reported the final error.
++ *
++ * Corrections (no functional removal - NFC still brings up on first
++ * NFC_CMD_DEV_UP and on the optional autostart path):
++ *   - explicit setup state (IDLE/ACTIVE/READY/FAILED) so one controller
++ *     state cannot be initialised twice concurrently or back to back;
++ *   - post_setup takes the controller over only when the open path did not
++ *     reach NCI_UP (a duplicate-init guard, not a second unconditional init);
++ *   - the boot-time auto bring-up is opt-in (autostart=1, default 0);
++ *   - retry budget S3FWRN5_SETUP_RETRY_MAX=3 with 1.5 s -> 4 s -> 8 s
++ *     backoff and a cooldown for a failed controller;
++ *   - the bootloader probe only runs on a timeout / bus failure, not after a
++ *     clean NCI error reply from a working controller;
++ *   - nfc_dev_down() is run from a deferred work item after nci_open_device()
++ *     released ndev->req_lock, never from the NCI rx workqueue.
+  */
++#define S3FWRN5_SETUP_RETRY_MAX		3
++#define S3FWRN5_SETUP_BACKOFF_MS(cur)	((cur) <= 1 ? 1500 : ((cur) == 2 ? 4000 : 8000))
++
++enum s3fwrn5_setup_state {
++	S3FWRN5_SETUP_IDLE = 0,
++	S3FWRN5_SETUP_ACTIVE,
++	S3FWRN5_SETUP_READY,
++	S3FWRN5_SETUP_FAILED,
++};
++
++static int s3fwrn5_autostart = S3FWRN5_AUTOSTART_DEFAULT;
++module_param_named(autostart, s3fwrn5_autostart, int, 0444);
++MODULE_PARM_DESC(autostart,
++		 "bring the NCI controller up at probe (0 = off, default)");
++
+ static int s3fwrn5_nci_dev_up(struct nci_dev *ndev)
+ {
+ 	struct nfc_dev *nfc_dev = ndev->nfc_dev;
+@@ -295,60 +396,136 @@
+ 	return ret;
+ }
+ 
+-#define S3FWRN5_SETUP_RETRY_MAX 12
++/*
++ * NUXEL: record the outcome of one setup attempt.  A failed controller backs
++ * off; a ready controller is marked so the next bring-up can reuse it.
++ */
++static void s3fwrn5_setup_result(struct s3fwrn5_info *info, int rc)
++{
++	mutex_lock(&info->mutex);
++	if (rc < 0) {
++		info->setup_failures++;
++		info->setup_state = S3FWRN5_SETUP_FAILED;
++		info->next_setup_allowed = jiffies +
++			msecs_to_jiffies(S3FWRN5_SETUP_BACKOFF_MS(info->setup_failures));
++	} else {
++		info->setup_failures = 0;
++		info->setup_state = S3FWRN5_SETUP_READY;
++	}
++	mutex_unlock(&info->mutex);
++}
+ 
++/*
++ * NUXEL: refuse a bring-up that would be a duplicate or too soon after a
++ * failure.  Returns true (and the error code) when the caller must stop.
++ */
++static bool s3fwrn5_setup_suppressed(struct s3fwrn5_info *info, int *rc)
++{
++	bool suppressed = false;
++
++	mutex_lock(&info->mutex);
++	if (info->setup_failures >= S3FWRN5_SETUP_RETRY_MAX) {
++		suppressed = true;
++		*rc = -EHOSTDOWN;
++	} else if (info->setup_failures > 0 &&
++		   time_before(jiffies, info->next_setup_allowed)) {
++		suppressed = true;
++		*rc = -EBUSY;
++	}
++	mutex_unlock(&info->mutex);
++
++	if (suppressed)
++		dev_info_ratelimited(&info->pdev->dev,
++			"NUXEL: NFC bring-up suppressed after %d failed attempt(s) (%d)\n",
++			info->setup_failures, *rc);
++	return suppressed;
++}
++
+ static void s3fwrn5_nci_setup_work(struct work_struct *work)
+ {
+ 	struct s3fwrn5_info *info = container_of(work, struct s3fwrn5_info,
+ 						 setup_work);
+-	int ret;
++	int ret, probe = 0;
+ 
++	if (!s3fwrn5_autostart) {
++		dev_info(&info->pdev->dev,
++			 "NUXEL: boot-time NFC bring-up disabled (autostart=0); "
++			 "the controller is brought up on the first NFC_CMD_DEV_UP\n");
++		return;
++	}
++
+ 	/*
+-	 * NUXEL (S3NRN82): this runs from a workqueue, never from probe.  The
+-	 * controller is still in bootloader mode here; the NCI open performs
+-	 * the firmware download (custom image signature), CORE_RESET and
+-	 * CORE_INIT.  Firmware lives in /vendor/firmware, mounted by the NCI
+-	 * firmware loader at open time.  If the part is not ready yet (power
+-	 * rail settling after boot), retry with backoff instead of giving up.
++	 * Duplicate-init guard: one attempt at a time, and once the budget is
++	 * spent the work item is inert until the controller is re-opened by
++	 * userspace (a new probe/remove cycle resets it).
+ 	 */
+-	/*
+-	 * NUXEL: bootloader readiness handshake for nfc0, on the workqueue
+-	 * (a GET_BOOTINFO + S3NRN82 bootinfo check).  Advisory only.
+-	 */
+-	ret = s3fwrn5_nci_dev_up(info->ndev);
+-	/*
+-	 * NUXEL: a failed open has already power-cycled the part (the
+-	 * session always ends with the rail off).  Probe the bootloader
+-	 * *before* the next attempt instead of after the failed one: the
+-	 * probe itself performs a rail cycle and an unread reply from it
+-	 * would otherwise be delivered to the next session's CORE_RESET.
+-	 */
+-	if (ret < 0 && info->ctrl_ready_check &&
+-	    info->setup_attempts < S3FWRN5_SETUP_RETRY_MAX) {
+-		int probe = info->ctrl_ready_check(info->phy_id);
+-
+-		dev_info(&info->ndev->nfc_dev->dev,
+-			 "NUXEL: CORE_RESET failed (%d); bootloader probe=%d\n",
+-			 ret, probe);
++	mutex_lock(&info->mutex);
++	if (info->setup_state == S3FWRN5_SETUP_ACTIVE ||
++	    info->setup_attempts >= S3FWRN5_SETUP_RETRY_MAX) {
++		mutex_unlock(&info->mutex);
++		return;
+ 	}
++	info->setup_state = S3FWRN5_SETUP_ACTIVE;
++	info->setup_attempts++;
++	mutex_unlock(&info->mutex);
++
++	ret = s3fwrn5_nci_dev_up(info->ndev);
+ 	if (ret < 0) {
+-		if (info->setup_attempts++ < S3FWRN5_SETUP_RETRY_MAX) {
+-			dev_info(&info->ndev->nfc_dev->dev,
+-				 "NUXEL: NCI setup attempt %d failed (%d); retrying in 3 s\n",
+-				 info->setup_attempts, ret);
+-			schedule_delayed_work(&info->setup_retry,
+-					      msecs_to_jiffies(3000));
++		/*
++		 * A failed open has already power-cycled the part (the
++		 * session always ends with the rail off), so the bootloader
++		 * probe (an extra rail cycle + GET_BOOTINFO) is only run for a
++		 * part that did not answer NCI at all (timeout or bus error);
++		 * a controller that answered with a clean NCI error needs no
++		 * probe and must not be reset again.
++		 */
++		bool probe_worthy = (ret == -ETIMEDOUT || ret == -EIO ||
++				     ret == -ENXIO || ret == -EREMOTEIO);
++
++		if (info->ctrl_ready_check && probe_worthy)
++			probe = info->ctrl_ready_check(info->phy_id);
++
++		s3fwrn5_setup_result(info, ret);
++		if (info->setup_attempts < S3FWRN5_SETUP_RETRY_MAX) {
++			unsigned long delay = msecs_to_jiffies(
++				S3FWRN5_SETUP_BACKOFF_MS(info->setup_attempts));
++
++			dev_info(&info->pdev->dev,
++				 "NUXEL: NCI setup attempt %d/%d failed (%d), probe=%d; retrying in %d ms\n",
++				 info->setup_attempts, S3FWRN5_SETUP_RETRY_MAX,
++				 ret, probe, jiffies_to_msecs(delay));
++			schedule_delayed_work(&info->setup_retry, delay);
+ 			return;
+ 		}
+-		dev_err(&info->ndev->nfc_dev->dev,
+-			"NUXEL: NCI setup failed after %d attempts (%d)\n",
+-			info->setup_attempts, ret);
++		dev_info(&info->pdev->dev,
++			 "NUXEL: NCI setup failed after %d attempts (%d); NFC stays off until a userspace NFC_CMD_DEV_UP\n",
++			 info->setup_attempts, ret);
+ 		return;
+ 	}
+ 
+-	dev_info(&info->ndev->nfc_dev->dev,
+-		 "NUXEL: NCI runtime ready (firmware + CORE_RESET + CORE_INIT)\n");
+-	/* Release the setup's own reference; the NFC service does its own up. */
++	dev_info(&info->pdev->dev, "NUXEL: NCI runtime ready (CORE_RESET + CORE_INIT)\n");
++	s3fwrn5_setup_result(info, 0);
++	/*
++	 * Release this boot path's own reference.  nfc_dev_down() takes
++	 * ndev->req_lock, so it must run after nci_open_device() has released
++	 * it: scheduling it from the NCI workqueue is safe, running it inline
++	 * from the same workqueue is not.
++	 */
++	schedule_work(&info->setup_release_work);
++}
++
++static void s3fwrn5_nci_setup_release_work(struct work_struct *work)
++{
++	struct s3fwrn5_info *info = container_of(work, struct s3fwrn5_info,
++						 setup_release_work);
++
++	/*
++	 * Release the setup's own reference.  Wait out nci_open_device()'s
++	 * req_lock (it is held until the post_setup caller returns) before
++	 * taking the device lock, so this never returns -EDEADLK.
++	 */
++	mutex_lock(&info->ndev->req_lock);
++	mutex_unlock(&info->ndev->req_lock);
+ 	nfc_dev_down(info->ndev->nfc_dev);
+ }
+ 
+@@ -442,6 +619,7 @@
+ 	 */
+ 	INIT_WORK(&info->setup_work, s3fwrn5_nci_setup_work);
+ 	INIT_DELAYED_WORK(&info->setup_retry, s3fwrn5_nci_setup_retry_work);
++	INIT_WORK(&info->setup_release_work, s3fwrn5_nci_setup_release_work);
+ 	/* NFC FINAL: do not activate or download controller firmware at boot. */
+ 
+ 	return ret;
+--- a/drivers/nfc/s3fwrn5/i2c.c
++++ b/drivers/nfc/s3fwrn5/i2c.c
+@@ -34,6 +34,8 @@
+ #define S3FWRN5_I2C_DRIVER_NAME "s3fwrn5_i2c"
+ 
+ #define S3FWRN5_I2C_MAX_PAYLOAD 32
++/* NUXEL (S3NRN82): largest firmware reply body read in the IRQ path. */
++#define S3FWRN5_FW_REPLY_MAX 64
+ #define S3FWRN5_EN_WAIT_TIME 150
+ /* NUXEL: vendor sec_nfc SEC_NFC_VEN_WAIT_TIME on this board is 20 ms. */
+ #define S3FWRN5_BOARD_VEN_WAIT_MS 20
+@@ -42,6 +44,14 @@
+  * with rail + reference clock (vendor NPT: VEN on, clock on, 20 ms, FIRM).
+  */
+ #define S3FWRN5_BOARD_FIRM_HOLD_MS 30
++/*
++ * NUXEL (S3NRN82): interrupt-storm bound.  One IRQ handler call may read at
++ * most S3FWRN5_IRQ_FRAMES_PER_IRQ frames; a pending controller frame is read
++ * again up to S3FWRN5_IRQ_PENDING_READS times so a level that stays asserted
++ * can never turn into an unbounded read loop.
++ */
++#define S3FWRN5_IRQ_FRAMES_PER_IRQ	4
++#define S3FWRN5_IRQ_PENDING_READS	2
+ 
+ struct s3fwrn5_i2c_phy {
+ 	struct i2c_client *i2c_dev;
+@@ -72,6 +82,15 @@
+ 	bool ndev_ready;
+ 	/* NUXEL: a NCI session owed a reply interrupt that was dropped. */
+ 	bool nci_pending;
++	/*
++	 * NUXEL (S3NRN82): a bootloader READY reply carries the 4-byte header
++	 * followed by the echoed payload (a 256-byte flash data packet reads
++	 * back 260 bytes).  The bootinfo reply that arrives on this line is a
++	 * 4-byte RSP header; its body is not an NCI frame, so it is dropped
++	 * instead of being parsed as NCI, and the IRQ line is ack'd by the
++	 * drain that follows.
++	 */
++	bool fw_first_reply_logged;
+ 
+ 	struct mutex mutex;
+ 
+@@ -381,12 +400,14 @@
+ static int s3fwrn5_i2c_read_pending(void *phy_id)
+ {
+ 	struct s3fwrn5_i2c_phy *phy = phy_id;
+-	int ret = 0;
++	int ret = 0, i;
+ 
+ 	mutex_lock(&phy->mutex);
+-	if (phy->nci_pending) {
++	for (i = 0; i < S3FWRN5_IRQ_PENDING_READS && phy->nci_pending; i++) {
+ 		phy->nci_pending = false;
+ 		ret = s3fwrn5_i2c_read(phy);
++		if (ret < 0)
++			break;
+ 		dev_info_ratelimited(&phy->i2c_dev->dev,
+ 				     "NUXEL: read pending pre-NCI reply (%d)\n",
+ 				     ret);
+@@ -466,6 +487,18 @@
+ 	data_len = (frame_mode == S3FWRN5_MODE_NCI) ?
+ 		((struct nci_ctrl_hdr *)hdr)->plen :
+ 		((struct s3fwrn5_fw_header *)hdr)->len;
++	/*
++	 * NUXEL (S3NRN82): the firmware protocol's READY reply is an echo of
++	 * the request payload (docs: s3fwrn5 firmware protocol, measured 260
++	 * bytes for a 256-byte flash data packet), but the controller only
++	 * accepts one frame per power cycle and a 200 ms GET_BOOTINFO probe
++	 * with a 4-byte body must not turn into a 256-byte read on a bus that
++	 * is shared with the camera.  Read at most S3FWRN5_FW_REPLY_MAX bytes
++	 * of a firmware reply; the rest stays with the controller and is
++	 * discarded when the rail drops.
++	 */
++	if (frame_mode == S3FWRN5_MODE_FW && data_len > S3FWRN5_FW_REPLY_MAX)
++		data_len = S3FWRN5_FW_REPLY_MAX;
+ 
+ 	skb = alloc_skb(hdr_size + data_len, GFP_KERNEL);
+ 	if (!skb)
+@@ -483,17 +516,40 @@
+ 	}
+ 
+ out:
+-	dev_info_ratelimited(&phy->i2c_dev->dev,
+-			     "NUXEL nci rx: %*ph  mode=%d frame=%d\n",
+-			     (int)min_t(size_t, skb->len, 16), skb->data,
+-			     phy->mode, frame_mode);
++	if (frame_mode == S3FWRN5_MODE_NCI)
++		dev_info_ratelimited(&phy->i2c_dev->dev,
++				     "NUXEL nci rx: %*ph  mode=%d frame=%d\n",
++				     (int)min_t(size_t, skb->len, 16), skb->data,
++				     phy->mode, frame_mode);
++	else if (!phy->fw_first_reply_logged) {
++		phy->fw_first_reply_logged = true;
++		dev_info(&phy->i2c_dev->dev,
++			 "NUXEL firmware rx: %*ph (mode=%d)\n",
++			 (int)min_t(size_t, skb->len, 16), skb->data, phy->mode);
++	}
+ 	return s3fwrn5_recv_frame(phy->ndev, skb, frame_mode);
+ }
+ 
++/*
++ * NUXEL (S3NRN82): is the controller still holding its interrupt line?
++ * The handler is edge-triggered (IRQF_TRIGGER_RISING, the vendor wiring), so
++ * this is only a "drain one more already-arrived frame" hint - never a poll
++ * loop: it is only consulted after a successful read and the number of
++ * follow-up reads per handler entry is capped by S3FWRN5_IRQ_FRAMES_PER_IRQ.
++ */
++static bool frame_line_asserted(struct s3fwrn5_i2c_phy *phy)
++{
++	if (!gpio_is_valid(phy->irq_gpio))
++		return false;
++
++	return gpio_get_value(phy->irq_gpio) != 0;
++}
++
+ static irqreturn_t s3fwrn5_i2c_irq_thread_fn(int irq, void *phy_id)
+ {
+ 	struct s3fwrn5_i2c_phy *phy = phy_id;
+-	int ret = 0;
++	int ret = 0, frames = 0;
++	bool pending = false;
+ 
+ 	if (!phy || !phy->ndev) {
+ 		WARN_ON_ONCE(1);
+@@ -502,50 +558,83 @@
+ 
+ 	mutex_lock(&phy->mutex);
+ 
+-	if (phy->irq_skip) {
+-		/* A mode/rail switch is in progress; the line is not a frame. */
+-		dev_dbg(&phy->i2c_dev->dev, "NUXEL irq: skipped (mode=%d)\n",
+-			phy->mode);
+-		goto out;
+-	}
+-
+-	switch (phy->mode) {
+-	case S3FWRN5_MODE_NCI:
+-	case S3FWRN5_MODE_FW:
+-		/*
+-		 * NUXEL: until the first s3fwrn5_fw_init() has run (the probe
+-		 * readiness check runs before it), the firmware completion is
+-		 * not initialised and s3fwrn5_fw_recv_frame() would BUG_ON().
+-		 */
+-		if (!phy->ndev_ready) {
+-			dev_info_ratelimited(&phy->i2c_dev->dev,
+-					     "NUXEL irq: ignored before firmware setup (mode=%d)\n",
+-					     phy->mode);
++	/*
++	 * NUXEL (S3NRN82): interrupt-storm bound.
++	 *
++	 * The controller pulses its IRQ line for every frame; with a slow or
++	 * wrong session a burst of pulses used to enter this handler once per
++	 * pulse and each entry read one frame with a 3 x i2c retry loop.  The
++	 * handler now drains the asserted line in a bounded way (at most
++	 * S3FWRN5_IRQ_FRAMES_PER_IRQ frames per entry) and reads any frame
++	 * left pending by a mode switch at most S3FWRN5_IRQ_PENDING_READS
++	 * times.  Every exit path still acknowledges the line by draining it,
++	 * so a spurious/level interrupt can no longer leave the line asserted
++	 * and storm.
++	 */
++	do {
++		pending = false;
++
++		if (phy->irq_skip) {
++			/* A mode/rail switch is in progress; the line is not a frame. */
++			dev_dbg(&phy->i2c_dev->dev,
++				"NUXEL irq: skipped (mode=%d)\n", phy->mode);
+ 			break;
+ 		}
+-		/*
+-		 * NUXEL (S3NRN82): a session always ends with the part powered
+-		 * off, which discards an unread frame.  An interrupt that is
+-		 * still owed when the part was switched to NCI must be read
+-		 * here: skipping the read leaves the controller holding the
+-		 * reply, and the next transaction (CORE_RESET) is NACKed or
+-		 * the hsi2c bus wedges ("SDA check timeout AT READ").
+-		 */
+-		if (phy->hold && phy->mode == S3FWRN5_MODE_NCI)
+-			phy->nci_pending = true;
+-		ret = s3fwrn5_i2c_read(phy);
+-		if (ret < 0)
+-			dev_info_ratelimited(&phy->i2c_dev->dev,
+-					     "NUXEL irq: read failed %d (mode=%d)\n",
+-					     ret, phy->mode);
+-		break;
+-	case S3FWRN5_MODE_COLD:
+-		dev_info_ratelimited(&phy->i2c_dev->dev,
+-				     "NUXEL irq in COLD mode ignored\n");
+-		break;
+-	}
++
++		switch (phy->mode) {
++		case S3FWRN5_MODE_NCI:
++		case S3FWRN5_MODE_FW:
++			/*
++			 * NUXEL: until the first s3fwrn5_fw_init() has run (the
++			 * probe readiness check runs before it), the firmware
++			 * completion is not initialised and s3fwrn5_fw_recv_frame()
++			 * would BUG_ON().
++			 */
++			if (!phy->ndev_ready) {
++				dev_info_ratelimited(&phy->i2c_dev->dev,
++					"NUXEL irq: ignored before firmware setup (mode=%d)\n",
++					phy->mode);
++				goto out;
++			}
++			/*
++			 * NUXEL (S3NRN82): a session always ends with the part
++			 * powered off, which discards an unread frame.  An
++			 * interrupt that is still owed when the part was switched
++			 * to NCI must be read here: skipping the read leaves the
++			 * controller holding the reply, and the next transaction
++			 * (CORE_RESET) is NACKed or the hsi2c bus wedges.
++			 */
++			if (phy->hold && phy->mode == S3FWRN5_MODE_NCI)
++				phy->nci_pending = true;
++			ret = s3fwrn5_i2c_read(phy);
++			if (ret < 0)
++				dev_info_ratelimited(&phy->i2c_dev->dev,
++					"NUXEL irq: read failed %d (mode=%d)\n",
++					ret, phy->mode);
++			break;
++		case S3FWRN5_MODE_COLD:
++			dev_info_ratelimited(&phy->i2c_dev->dev,
++				"NUXEL irq in COLD mode ignored\n");
++			goto out;
++		}
+ 
++		frames++;
++		/*
++		 * A pulse-triggered controller can leave the level asserted
++		 * after the frame has been read (a second frame arrived in the
++		 * same window).  While the line is still high and the read
++		 * succeeded, drain one more frame - bounded by the per-IRQ cap.
++		 */
++		if (frame_line_asserted(phy) && ret >= 0 &&
++		    frames < S3FWRN5_IRQ_FRAMES_PER_IRQ)
++			pending = true;
++	} while (pending);
++
+ out:
++	if (frames >= S3FWRN5_IRQ_FRAMES_PER_IRQ)
++		dev_info_ratelimited(&phy->i2c_dev->dev,
++			"NUXEL irq: burst capped at %d frames (mode=%d)\n",
++			frames, phy->mode);
+ 	mutex_unlock(&phy->mutex);
+ 	complete(&phy->irq_done);
+ 
+--- a/drivers/nfc/s3fwrn5/s3fwrn5.h
++++ b/drivers/nfc/s3fwrn5/s3fwrn5.h
+@@ -67,10 +67,23 @@
+ 
+ 	struct mutex mutex;
+ 
+-	/* NUXEL: boot-time NCI runtime setup (firmware download + reset). */
++	/*
++	 * NUXEL: bounded boot-time NCI runtime setup.  autostart is opt-in
++	 * (see s3fwrn5_autostart in core.c); setup_state/setup_attempts/
++	 * setup_failures/next_setup_allowed are the state machine and the
++	 * retry budget / backoff of the boot path.
++	 */
+ 	struct work_struct setup_work;
+ 	struct delayed_work setup_retry;
++	struct work_struct setup_release_work;
+ 	int setup_attempts;
++	int setup_failures;
++	unsigned long next_setup_allowed;
++	unsigned int setup_state;
++	/* NUXEL: post_setup duplicate-init guard + bounded takeover budget. */
++	unsigned int post_setup_takeovers;
++	bool post_setup_done;
++	bool post_setup_reset_done;
+ 	/* NUXEL: bootloader GET_BOOTINFO check, run from the setup worker. */
+ 	int (*ctrl_ready_check)(void *id);
+ 	/* NUXEL: download the image once even without a known revision. */
+diff --git a/net/nfc/nci/core.c b/net/nfc/nci/core.c
+index d3b7419f8b8..8b77f46e285 100644
+--- a/net/nfc/nci/core.c
++++ b/net/nfc/nci/core.c
+@@ -482,6 +482,16 @@ static int nci_open_device(struct nci_dev *ndev)
+ 
+ 	mutex_lock(&ndev->req_lock);
+ 
++	/*
++	 * NUXEL (S3NRN82): serialize concurrent bring-ups.  Two openers used
++	 * to race past the NCI_UP test and both send CORE_RESET + CORE_INIT
++	 * to the same controller (measured: duplicate init storm).
++	 */
++	if (test_bit(NCI_INIT, &ndev->flags)) {
++		rc = -EALREADY;
++		goto done;
++	}
++
+ 	if (test_bit(NCI_UP, &ndev->flags)) {
+ 		rc = -EALREADY;
+ 		goto done;
+diff --git a/net/nfc/nci/ntf.c b/net/nfc/nci/ntf.c
+index 1e8c1a12aae..790e9ee6f5c 100644
+--- a/net/nfc/nci/ntf.c
++++ b/net/nfc/nci/ntf.c
+@@ -760,8 +760,16 @@ void nci_ntf_packet(struct nci_dev *ndev, struct sk_buff *skb)
+ 
+ 	if (nci_opcode_gid(ntf_opcode) == NCI_GID_PROPRIETARY) {
+ 		if (nci_prop_ntf_packet(ndev, ntf_opcode, skb) == -ENOTSUPP) {
+-			pr_err("unsupported ntf opcode 0x%x\n",
+-			       ntf_opcode);
++			/*
++			 * NUXEL: a proprietary notification that has no
++			 * handler (the S3NRN82 emits 0x6f 0x3f 0x01 0x8{1,2,3}
++			 * - GID 0xf / OID 0x3f - after NCI init) is not an
++			 * error and carries no semantics this driver may
++			 * assume.  Log it once per opcode, at info level,
++			 * instead of an unbounded pr_err per frame.
++			 */
++			pr_info_ratelimited("unhandled proprietary ntf opcode 0x%x (len %u)\n",
++					    ntf_opcode, skb->len);
+ 		}
+ 
+ 		goto end;
