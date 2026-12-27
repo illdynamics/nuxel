@@ -2112,3 +2112,6 @@ dead); boot ID reverification pending on reconnect. Reboots/flashes observed:
 0/0 up to that point. M22B readiness: pending remaining gates (endurance,
 parity matrix rerun, lifecycle ×10, recording cycles, PWA/Snapshot graphical,
 privacy). Codec work remains `DEFERRED_OUTSIDE_CAMAGEDDON`.
+# Mission 21 R8 live state — 2026-12-27
+
+New boot `8959c560-ed78-444c-b049-83018e41d111` after owner-reported 0% battery; previous boot journal ends without a proven shutdown cause. ISP installed/running parity was verified (`1068098a…`); GTK source/installed parity was verified (`21fe2f27…`). The lost 17,000-frame MemFd run is unverified. R8 fixed the PWA photo session-snapshot scope defect and the camera-runtime boot ordering cycle, restored the provider, and passed ten MemFd one-buffer opens plus sequential MemFd/DMA-BUF 1,1,60,60 checks. Battery 8–11% charging; 600-second, graphical, recording, privacy and final 18-gate qualification remain open. See `evidence/mission21-r8/checkpoint.md`. No Mission 21 PASS or Mission 22B readiness claimed.

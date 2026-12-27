@@ -70,3 +70,40 @@ ten-open, forced-death ×3, idle-reacq ×10, gate09 ×10+×10, gate10 5 GTK + 5 
 gate07 Snapshot, privacy gate 14, docs+push. Harnesses staged locally:
 /tmp/m21-r7-{runbook,gate09,gate10,gate07-snapshot,tenopen}.sh,
 /tmp/m21-r7-pwa-session.py (token minted; CameraPWA grants present).
+
+## Outage addendum (05:25 CET, ~93 min down)
+
+Handset unreachable since ~03:52 on BOTH ZeroTier (10.11.12.99, ARP-level dead,
+node absent from ZT peers) and LAN alias (192.168.178.167, incomplete ARP).
+Full /24 sweep at 05:01 found only .1/.78/.142/.251 up; .78/.142 have no open
+ports (not the handset, no new DHCP lease for it). mDNS silent. Device-level
+event (reboot/wedge/power loss), not sshd.
+
+- Reconnect loops: loop1 60 attempts gave up 04:25; loop2 90 attempts gave up
+  ~04:58; loop3 running in persistent session until ~05:42 (/tmp/m21-r7-reconnect3.log).
+- Owner action recorded ONCE (concrete external dependency): physical power-cycle
+  of the handset — no remote management interface exists for SM-G975F.
+- On reconnect: runbook compares boot ID; if changed → reboot count 1, journal -b -1
+  diagnosis, /tmp wiped → rebuild parity consumer from tracked
+  tools/s10plus/tests/mission21-pw-gst-consumer.c and re-scp staged harnesses
+  (/tmp/m21-r7-onreconnect.sh bundle on Mac). Endurance result log likely lost → rerun.
+- Harness review fixes applied pre-deploy: gate07 grim run as nuxel with Wayland env
+  writing to /tmp then copied; pwa-session tolerant state parsing + 240 s cap;
+  runbook extended with touch-injector service, parity-consumer presence, failed
+  units and coredump checks. Touch injector is tracked systemd unit
+  nuxel-touch-inject-persist (tail -F /tmp/touch.in | nuxel-touch-inject-persist).
+- gate10 assumptions verified against source: recording_id = uuid4().hex (32 chars),
+  .part grows directly in videos dir as nuxel-<UTC>-<rid10>.mp4.part, per-app single
+  recording lock (api.py _CAM_REC_ACTIVE).
+
+## Offline parity proof (06:00 CET, during outage)
+
+Tracked sources at HEAD `7c8d3012` hash-match the recorded installed artifacts:
+- `shell/nuxel-camera-native/nuxel_camera_native.py` =
+  `21fe2f273df89aa86ffa68cb9b64bb373c558c02ae490821965d3fd184c970d6` (== installed app py)
+- `shell/nuxel-camera-portal/nuxel-isp.c` =
+  `1e0023de9f3fd743e60e3193bc26bab2aea24b9d1359564c4fb62f6dba067933` (== recorded ISP source;
+  installed binary `1068098a…` built from it on-target)
+
+Source→installed parity therefore holds offline; installed-vs-running verification
+still requires the handset (runbook does it first on reconnect).

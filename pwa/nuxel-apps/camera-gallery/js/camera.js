@@ -276,9 +276,6 @@
   function stopMjpegPreview() {
     state.mjpeg = null;
     var img = $('preview-stream');
-    var previewSession = state.mjpeg;
-    var roleAtStart = state.role;
-    var runtimeGenerationAtStart = state.runtimeGeneration;
     if (img) {
       img.onload = null;
       img.onerror = null;
@@ -570,9 +567,15 @@
     if (state.busy) return;
     var video = $('video-preview');
     var img = $('preview-stream');
+    var previewSession = state.mjpeg;
+    var streamSession = state.stream;
+    var roleAtStart = state.role;
+    var runtimeGenerationAtStart = state.runtimeGeneration;
+    var requestGeneration = generation;
     // Mission 14: the MJPEG <img> carries real processed frames on WebKitGTK;
     // capture from it at its native (portrait sensor) dimensions.
-    var mjpegLive = !!(state.mjpeg && state.mjpeg.frames > 0 && img && img.naturalWidth);
+    var mjpegLive = !!(previewSession && previewSession.alive
+      && previewSession.frames > 0 && img && img.naturalWidth);
     if (!state.captureVerified
         || (!mjpegLive && !(state.stream && video && video.videoWidth))) {
       setStatus('No live camera frame to capture', 'error');
@@ -599,9 +602,11 @@
       // encode, so a switch or revocation cannot save a stale frame.
       var currentMjpeg = mjpegLive && state.mjpeg === previewSession
         && previewSession.alive && img.naturalWidth > 0 && img.naturalHeight > 0;
-      var currentStream = !mjpegLive && state.stream && video && video.videoWidth;
+      var currentStream = !mjpegLive && state.stream === streamSession
+        && streamSession && video && video.videoWidth;
       if ((!currentMjpeg && !currentStream) || !state.captureVerified
           || state.permission !== 'granted' || document.hidden || suspended
+          || requestGeneration !== generation
           || state.role !== roleAtStart
           || state.runtimeGeneration !== runtimeGenerationAtStart) {
         throw new Error('Camera permission or verification lost');
@@ -611,6 +616,10 @@
       var res = await bridgeCall('camera', 'capture', {
         kind: 'photo', mime: 'image/jpeg', data_b64: data_b64,
       }, { success: false, error: 'bridge offline' });
+      if (requestGeneration !== generation || state.role !== roleAtStart
+          || state.runtimeGeneration !== runtimeGenerationAtStart
+          || (mjpegLive ? state.mjpeg !== previewSession : state.stream !== streamSession)
+          || !state.captureVerified || state.permission !== 'granted') return;
       if (res && res.success) {
         state.lastCapture = res.capture || null;
         toast('Photo saved');

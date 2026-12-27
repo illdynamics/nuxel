@@ -333,3 +333,6 @@ DMA-BUF 36 000/600 s control rerun on `1068098a`, parity matrix + mixed orders
 ×10 genuine close/reopen + ×10 forced disconnects, gate-10 recording cycles,
 PWA (gate 06) and Snapshot (gate 07) graphical cycles, privacy revoke/restore
 (gate 14), docs/push finalization.
+# R8 resurrection checkpoint — 2026-12-27
+
+New boot `8959c560-ed78-444c-b049-83018e41d111` after the reported 0% battery outage. The interrupted 17,000-frame MemFd log was absent and cannot count as endurance evidence. The final ISP `1068098a…` was hash-identical installed/running. On this boot, ten consecutive one-buffer MemFd opens and the sequential MemFd/DMA-BUF 1,1,60,60 matrix passed with real negotiated memory types and exact EOS counts. Evidence: `evidence/mission21-r8/{tenopen,short-matrix}.log`. These short checks do not close 600-second or graphical gates. Battery was 8–11% and charging; prolonged runs deferred until adequate reserve. The provider was manually restored from an inactive boot state; its runtime service boot ordering cycle was corrected in the tracked and installed unit, but reboot qualification is pending. See `evidence/mission21-r8/checkpoint.md`.

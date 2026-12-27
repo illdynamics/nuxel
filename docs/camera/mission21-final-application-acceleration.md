@@ -36,3 +36,6 @@ producer `PW_STREAM_FLAG_ALLOC_BUFFERS`).
 ## R7 reconnect qualification
 
 The installed R5 ISP still blocks repeat MemFd NV12 use: the first one-buffer `nuxel` GStreamer client reached EOS, the immediate second timed out while its PipeWire link stayed `init` without a format. GTK, PWA, Snapshot, recording and application copy counts remain unqualified on this artifact. Evidence: target `/tmp/m21-r7-repro-20261226/`.
+# R8 PWA capture correction — 2026-12-27
+
+The PWA photo routine referenced `previewSession`, `roleAtStart` and `runtimeGenerationAtStart` after JPEG encoding although those variables were scoped in `stopMjpegPreview()`. They are now captured inside `capturePhoto()`, together with the active stream and local generation. Both pre-save and post-save checks reject a replaced session before publishing a UI success. Installed PWA `camera.js` SHA-256 `1b4f18d6cd81dd7238540e8be618566e190d349229ac7f60cf95501a903c9bde`; physical graphical capture and visible moving-preview verification remain pending. A bridge save that completes concurrently with revocation may already persist a file; server-side authorization remains authoritative.

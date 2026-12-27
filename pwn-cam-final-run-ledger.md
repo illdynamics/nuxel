@@ -3505,3 +3505,6 @@ idle-reacq ×10 on `1068098a`, gate-09 lifecycle ×10+×10, gate-10 recording
 cycles with mid-record Stop coords, PWA gate 06 (WebKitGTK harness
 `/tmp/m21-r7-pwa-session.py`, token minted, CameraPWA grants present:
 camera session + mic always), Snapshot gate 07, privacy gate 14, docs+push.
+# 2026-12-27 — Mission 21 R8 resurrection
+
+Fetched `cs/pwn-cam-final` without divergence; preserved five local ONYX commits and untracked owner files. New board boot `8959c560-ed78-444c-b049-83018e41d111`, kernel #18, charging from 8%. Previous MemFd endurance log lost, no PASS inferred. ISP installed/running SHA-256 `1068098a…`; GTK installed SHA-256 `21fe2f27…`. Provider initially inactive from a boot ordering cycle; base runtime unit corrected and installed atomically, provider restored without reboot or audio restart. PWA photo variable-scope fix installed atomically (`1b4f18d6…`). Ten 1-buffer MemFd opens and sequential MemFd/DMA-BUF 1,1,60,60 passed. Offline camera suites all non-skipped cases passed. Full evidence and remaining gates: `evidence/mission21-r8/checkpoint.md`.

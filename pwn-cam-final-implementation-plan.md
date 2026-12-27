@@ -1211,3 +1211,6 @@ five sensors, lens switching, lifecycle and 600 s sustained are qualified on
 `18d0e5e8…`.
 
 M21 R7 next: inspect producer Format reset and PipeWire link activation after a normal MemFd EOS (A active/NV12, B init/no format on same node and serial), compare DMA-BUF and mixed orders, then apply the smallest proven source fix, deploy with R7 backup, rerun reconnect and affected 18 gates. See target `/tmp/m21-r7-repro-20261226/`.
+# R8 continuation — 2026-12-27
+
+Preserve the deployed ISP and GTK hashes recorded in `evidence/mission21-r8/checkpoint.md`. PWA photo session scoping and runtime boot ordering have been corrected and installed. Resume long physical runs only with adequate charging reserve. Recover the missing endurance result by rerunning both 600-second transports; then close the graphical, recording, five-eye, lifecycle, privacy and parity gates against the final artifacts. Short R8 transport checks are evidence for reconnect behavior only. Hardware codecs remain `DEFERRED_OUTSIDE_CAMAGEDDON`.

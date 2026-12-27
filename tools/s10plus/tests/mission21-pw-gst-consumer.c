@@ -29,7 +29,7 @@ int main(int argc, char **argv) {
     unsigned long node = strtoul(argv[2], &end, 10);
     if (*end || node == 0) return 2;
     unsigned long target = strtoul(argv[3], &end, 10);
-    if (*end || target == 0 || target > 3600) return 2;
+    if (*end || target == 0 || target > 40000) return 2;
     double deadline = now() + strtod(argv[4], &end);
     if (*end || deadline <= now()) return 2;
     gst_init(&argc, &argv);
@@ -52,7 +52,15 @@ int main(int argc, char **argv) {
     unsigned long count = 0;
     unsigned dma = 0, memfd = 0, other = 0, empty = 0;
     double first_sample = 0, last_sample = 0, max_gap = 0;
-    double gaps[3600];
+    double *gaps = calloc(target, sizeof(*gaps));
+    if (!gaps) {
+        fprintf(stderr, "unable to allocate cadence samples\n");
+        gst_element_set_state(pipe, GST_STATE_NULL);
+        gst_object_unref(bus);
+        gst_object_unref(sink);
+        gst_object_unref(pipe);
+        return 2;
+    }
     gboolean eos = FALSE;
     while (now() < deadline) {
         GstSample *sample = gst_app_sink_try_pull_sample(sink, 200 * GST_MSECOND);
@@ -115,5 +123,6 @@ done:
     gst_object_unref(bus);
     gst_object_unref(sink);
     gst_object_unref(pipe);
+    free(gaps);
     return rc;
 }

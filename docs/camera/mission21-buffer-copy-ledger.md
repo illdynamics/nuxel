@@ -131,3 +131,6 @@ be re-qualified after the MemFd-fallback negotiation fix.
 ## R7 compatibility accounting
 
 The first NV12 client reached EOS, but the second link never acquired a format and delivered no buffer. No new MemFd copy count is claimed from this run. The prior direct GPU copy count applies only to its measured DMA-BUF path. Evidence: target `/tmp/m21-r7-repro-20261226/`.
+# R8 transport accounting — 2026-12-27
+
+On final ISP `1068098a…`, ten one-buffer NV12 clients negotiated `memory=fd`. The 1,1,60,60 MemFd matrix delivered exact counts and EOS, with the two 60-frame rates 29.523 and 30.020 FPS. The 1,1,60,60 direct clients negotiated `memory=dmabuf`, with the two 60-frame rates 59.057 and 56.274 FPS. No new application copy count or 600-second zero-copy claim follows from these short transport checks. Evidence: `evidence/mission21-r8/`.
