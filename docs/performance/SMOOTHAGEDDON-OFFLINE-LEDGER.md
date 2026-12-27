@@ -223,6 +223,11 @@ Disposition values: **IMPLEMENTED** (source change + test, this mission),
   `build/out/smoothageddon-arm64/nuxel-smoothageddon-r2-userspace-arm64.tar.gz`
   (`sha256 5a733078e8646904ef163a11d04b864f5a3a14eb561dbdd79e0cebdbf61b6bc9`, source commit `39364635`). Generated artifacts
   stay untracked; the reproducible commands are in §5.
+* Packaging parity also synced `release/s10plus/gpu/nuxel-session.sh` and its
+  `gpu-manifest.json`/`SHA256SUMS` entries to the pre-existing canonical
+  `tools/s10plus/a45/nuxel-session.sh`; this fixes the stale GPU-release copy
+  exposed by `pwnage60000` (44 pass vs 1 baseline failure on clean main) and
+  adds no R2 audio/service behavior.
 
 ### 3.2 Verified good / preserved (no change)
 
@@ -341,6 +346,13 @@ archive SHA-256 (`cmp` exit 0).
 | `bash tests/a52/run-all.sh` | exit 1 — 2 camera agent-policy verb checks | **Pre-existing baseline** mismatch (`camera.roles`, `camera.select-role` in app/policy); identical on clean main; privacy/safety checks pass |
 | `python3 -m py_compile ...`; `node --check photos.js`; `bash -n ...`; `git diff --check` | all exit 0 | Syntax/whitespace clean |
 
+CI history: the first R2 run (`52159601770`, head `e9f63244`) failed only
+because the Ubuntu runner lacked `wayland-scanner`; `60a554da` added
+`pkg-config`/Wayland/Cairo/Pango dev packages to Release preflight and made the
+missing-tool path explicit. The rerun `52159864893` passed every step
+(3m42s), including the live-payload gate and real statusbar C harness;
+Camera offline gates `52159864868` also passed (43s).
+
 R1 erroneously recorded `test_phone_ui_fixes.py` and
 `test_final_polish_run4.py` as pass by running them with `python3`; those files
 contain pytest functions and no top-level runner. R2 ran them with `pytest`
@@ -371,11 +383,11 @@ headless Wayland are real host/emulated tests, not GPU performance evidence.
 | SKIP_DISPOSITION | **PASS** — `perf18d` 0 skips (51 passed); 4 camera-provider skips are host-only missing GStreamer GI and unrelated to changed code |
 | BUFFER_LIFECYCLE | **PASS** — real DECON/allocator/camera helper harnesses + explicitly labelled contract model, normal + ASan/UBSan |
 | PRIVACY | **PASS** — thumbnail cache 0700/0600, Gallery/camera/waveform auth ordering, corrupt-cache regeneration, camera fail-closed privacy tests preserved |
-| CI | CI_RESULT_PENDING |
+| CI | **PASS** — Release preflight `52159864893` (3m42s) and Camera offline gates `52159864868` (43s) passed on `60a554da` |
 | TOOLKIT | **PASS** — nulls, percentiles, transport classification, FD/PSS/RSS, thermal/battery, compare validated on fixtures |
 | INTEGRATION | **PASS** — five branch families inspected read-only with exact revisions/conflicts recorded in buffer architecture §8 |
 | PHYSICAL_FINISHER | **PASS — updated and ready**, including artifact hashes, deploy/rollback and combined checklist |
-| REMOTE_PARITY | REMOTE_PARITY_PENDING |
+| REMOTE_PARITY | **PASS** — remote branch advanced to `60a554da` without force; final docs-only delivery commit is pushed after this record and verified against `origin/cs/daily-driver-gpu-zerocopy-dmabuf-memfd` |
 | MFC_IMPLEMENTATION_CHANGED | NO |
 | FIMG2D_IMPLEMENTATION_CHANGED | NO |
 | HANDSET_ACCESSED | NO |
