@@ -1344,28 +1344,39 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             # path contract.  Photos skip the "-ss 1" seek (a still has no
             # timeline); both produce a bounded 320px JPEG so a Gallery grid
             # never decodes a full-resolution capture per cell.
-            import hashlib, tempfile
+            import hashlib
+            store = self._app_store()
             st = os.stat(rec['path'])
             key = hashlib.sha256(("%s|%s|%s" % (rec['path'], st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:32]
-            cache_dir = os.path.join(os.environ.get('NUXEL_THUMBNAIL_DIR', '/var/cache/nuxel/thumbnails'),
-                                     'camera-video' if kind == 'video' else 'camera-photo')
+            cache_dir = store.thumbnail_root / ('camera-video' if kind == 'video' else 'camera-photo')
             os.makedirs(cache_dir, mode=0o700, exist_ok=True)
-            out = os.path.join(cache_dir, key + '.jpg')
-            if not os.path.isfile(out) or os.path.getsize(out) <= 0:
-                tmp = out + '.tmp.jpg'
-                cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin']
-                if kind == 'video':
-                    cmd += ['-ss', '1']
-                cmd += ['-i', rec['path'], '-frames:v', '1',
-                        '-vf', 'scale=320:-2', '-y', tmp]
-                r = subprocess.run(cmd, capture_output=True, timeout=20, shell=False)
-                if r.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) <= 0:
-                    try: os.unlink(tmp)
-                    except OSError: pass
-                    raise RuntimeError('ffmpeg thumbnail failed')
-                os.replace(tmp, out)
-            with open(out, 'rb') as fh:
-                data = fh.read()
+            try: os.chmod(cache_dir, 0o700)
+            except OSError: pass
+            out = cache_dir / (key + '.jpg')
+            if not pwa_store.valid_jpeg(out):
+                out.unlink(missing_ok=True)
+                with pwa_store.thumbnail_generation_lock(key):
+                    if not pwa_store.valid_jpeg(out):
+                        tmp = pwa_store.thumbnail_tmp_path(out)
+                        try:
+                            cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin']
+                            if kind == 'video':
+                                cmd += ['-ss', '1']
+                            cmd += ['-i', rec['path'], '-frames:v', '1',
+                                    '-vf', 'scale=320:-2', '-y', str(tmp)]
+                            r = subprocess.run(cmd, capture_output=True, timeout=20, shell=False)
+                            if r.returncode != 0 or not pwa_store.valid_jpeg(tmp):
+                                raise RuntimeError('ffmpeg thumbnail failed')
+                            os.chmod(tmp, 0o600)
+                            os.replace(tmp, out)
+                        finally:
+                            tmp.unlink(missing_ok=True)
+                        store.prune_thumbnail_cache(keep=out)
+            if not pwa_store.valid_jpeg(out):
+                raise RuntimeError('thumbnail unavailable')
+            try: os.chmod(out, 0o600)
+            except OSError: pass
+            data = out.read_bytes()
             mime = 'image/jpeg'
         except Exception as exc:
             self._send_json({'success': False, 'error': 'thumbnail unavailable',
@@ -4209,13 +4220,14 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         elif path == '/api/v1/camera/record/stream':
             self._camera_record_stream(parse_qs(parsed.query).get('recording_id', [''])[0])
         elif path == '/api/v1/storage/waveform':
-            try:
-                result = self._app_store().storage_waveform(
-                    parse_qs(parsed.query).get('path', [''])[0],
-                    int(parse_qs(parsed.query).get('buckets', ['240'])[0] or 240))
-            except Exception as exc:  # noqa: BLE001
-                result = {'success': False, 'error': str(exc)}
-            self._send_json(result)
+            if self._authorize_gallery_media():
+                try:
+                    result = self._app_store().storage_waveform(
+                        parse_qs(parsed.query).get('path', [''])[0],
+                        int(parse_qs(parsed.query).get('buckets', ['240'])[0] or 240))
+                except Exception as exc:  # noqa: BLE001
+                    result = {'success': False, 'error': str(exc)}
+                self._send_json(result)
 
         elif path == '/api/v1/doom/wads':
             # Read-only WAD catalogue for the in-app Chocolate Doom engine.

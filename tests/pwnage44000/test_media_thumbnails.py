@@ -27,7 +27,7 @@ with tempfile.TemporaryDirectory() as td:
 for a in "$@"; do case "$a" in location=*) ;; esac; done
 last=""
 for a in "$@"; do last="$a"; done
-case "$last" in location=*) out="${last#location=}"; printf '\\377\\330\\377JPEG' > "$out";; esac
+case "$last" in location=*) out="${last#location=}"; printf '\\377\\330\\377\\331' > "$out";; esac
 exit 0
 """)
     gst.chmod(0o755)

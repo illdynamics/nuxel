@@ -12,10 +12,15 @@ The existing video-thumbnail contract must not change: `storage_thumbnail()`
 still reports a still as `thumbnail: False` (photos are not decoded by the
 video helper).  This suite covers the separate still path.
 """
+import concurrent.futures
 import os
 import shutil
+import stat
+import struct
 import sys
 import tempfile
+import threading
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -50,6 +55,19 @@ def _size(path):
         seglen = (data[i + 2] << 8) | data[i + 3]
         i += 2 + seglen
     return None
+
+
+def _add_exif_orientation(path, orientation=6):
+    """Insert a minimal EXIF APP1 Orientation tag (6 = rotate 90 CW)."""
+    raw = Path(path).read_bytes()
+    tiff = b"II*\x00" + struct.pack("<I", 8)
+    ifd = (struct.pack("<H", 1)
+           + struct.pack("<HHI4s", 0x0112, 3, 1,
+                         struct.pack("<HH", orientation, 0))
+           + struct.pack("<I", 0))
+    exif = b"Exif\x00\x00" + tiff + ifd
+    app1 = b"\xff\xe1" + struct.pack(">H", len(exif) + 2) + exif
+    Path(path).write_bytes(raw[:2] + app1 + raw[2:])
 
 
 ffmpeg = shutil.which('ffmpeg')
@@ -88,6 +106,16 @@ else:
         check('second still request is served from cache (same file)',
               out2 == out and mime2 == 'image/jpeg' and out.stat().st_mtime_ns == mtime)
 
+        # A truncated/corrupt cache file (SOI but no EOI) must be discarded
+        # and regenerated, never served as a valid tile.
+        out.write_bytes(b'\xff\xd8truncated-cache')
+        repaired, repaired_mime = store.still_thumbnail_file('/Gallery/shot.png')
+        repaired_bytes = repaired.read_bytes()
+        check('corrupt/truncated cached JPEG is regenerated',
+              repaired == out and repaired_mime == 'image/jpeg'
+              and repaired_bytes[:2] == b'\xff\xd8'
+              and repaired_bytes[-2:] == b'\xff\xd9')
+
         # A changed source invalidates the still cache key.
         big.write_bytes(big.read_bytes() + b'\x00')
         out3, _ = store.still_thumbnail_file('/Gallery/shot.png')
@@ -114,6 +142,121 @@ else:
             check('still path rejects traversal', False)
         except Exception:
             check('still path rejects traversal', True)
+
+        # Cache files are private (0600) in 0700 directories: thumbnails are
+        # media pixels, not world-readable scratch data.  API routing must still
+        # require the Gallery app identity before any byte is returned.
+        check('still cache file mode is 0600',
+              stat.S_IMODE(out.stat().st_mode) == 0o600,
+              oct(stat.S_IMODE(out.stat().st_mode)))
+        check('still cache directory mode is 0700',
+              stat.S_IMODE((td / 'thumbs').stat().st_mode) == 0o700,
+              oct(stat.S_IMODE((td / 'thumbs').stat().st_mode)))
+
+        # Concurrent requests for the same key must coalesce to one decode and
+        # never share a fixed PID temp path.
+        concurrent_image = media / 'concurrent.png'
+        shutil.copyfile(big, concurrent_image)
+
+        class CountingStore(PwaStore):
+            calls = 0
+            calls_lock = threading.Lock()
+
+            def _generate_still_thumbnail(self, target, out):
+                with self.calls_lock:
+                    type(self).calls += 1
+                time.sleep(0.05)
+                return super()._generate_still_thumbnail(target, out)
+
+        os.environ['NUXEL_THUMBNAIL_DIR'] = str(td / 'thumbs-concurrent')
+        os.environ.pop('NUXEL_THUMBNAIL_MAX_BYTES', None)
+        os.environ.pop('NUXEL_THUMBNAIL_MAX_ENTRIES', None)
+        cstore = CountingStore(root=str(td / 'appdata-concurrent'))
+        cstore.files_root = td / 'files'
+        with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
+            results = list(pool.map(
+                lambda _: cstore.still_thumbnail_file('/Gallery/concurrent.png'),
+                range(8)))
+        check('concurrent still requests all return the same valid cache file',
+              all(r[0] == results[0][0] and r[1] == 'image/jpeg' for r in results)
+              and results[0][0].is_file() and _size(results[0][0]) is not None)
+        check('concurrent still requests coalesce to one decoder invocation',
+              CountingStore.calls == 1, CountingStore.calls)
+        check('no temporary decode files remain after concurrent requests',
+              not [p for p in (td / 'thumbs-concurrent').rglob('*')
+                   if p.is_file() and 'tmp-' in p.name])
+
+        # Cache bounds: entry-count cap and byte cap evict oldest disposable
+        # entries but never evict the just-written file.
+        bounds_root = td / 'thumbs-bounds'
+        os.environ['NUXEL_THUMBNAIL_DIR'] = str(bounds_root)
+        os.environ['NUXEL_THUMBNAIL_MAX_ENTRIES'] = '2'
+        os.environ.pop('NUXEL_THUMBNAIL_MAX_BYTES', None)
+        bstore = PwaStore(root=str(td / 'appdata-bounds'))
+        bstore.files_root = td / 'files'
+        bounded_paths = []
+        for i in range(3):
+            name = media / ('bounded-%d.png' % i)
+            shutil.copyfile(big, name)
+            bounded_paths.append(bstore.still_thumbnail_file('/Gallery/' + name.name)[0])
+            time.sleep(0.01)
+        cache_files = sorted(bounds_root.rglob('*.still.jpg'))
+        check('thumbnail entry bound caps cached stills at 2',
+              len(cache_files) <= 2, len(cache_files))
+        check('newest still remains after entry-bound eviction',
+              bounded_paths[-1] in cache_files)
+        one_size = bounded_paths[-1].stat().st_size
+        os.environ['NUXEL_THUMBNAIL_MAX_ENTRIES'] = '100'
+        os.environ['NUXEL_THUMBNAIL_MAX_BYTES'] = str(one_size + 1)
+        for i in range(3, 5):
+            name = media / ('bounded-%d.png' % i)
+            shutil.copyfile(big, name)
+            bounded_paths.append(bstore.still_thumbnail_file('/Gallery/' + name.name)[0])
+            time.sleep(0.01)
+        after_bytes = sorted(bounds_root.rglob('*.still.jpg'))
+        total = sum(p.stat().st_size for p in after_bytes)
+        check('thumbnail byte bound keeps at most one equal-sized cache entry',
+              len(after_bytes) <= 1 and total <= one_size + 1, (len(after_bytes), total))
+        check('newest still remains after byte-bound eviction',
+              bounded_paths[-1] in after_bytes)
+        os.environ.pop('NUXEL_THUMBNAIL_MAX_BYTES', None)
+        os.environ['NUXEL_THUMBNAIL_MAX_ENTRIES'] = '2048'
+
+        # Malformed image: decoder failure is honest; the only fallback is the
+        # verified original when allow_source is set, never a fake thumbnail.
+        broken = media / 'broken.jpg'
+        broken.write_bytes(b'not-a-jpeg' * 100)
+        os.environ['NUXEL_THUMBNAIL_DIR'] = str(td / 'thumbs-broken')
+        mstore = PwaStore(root=str(td / 'appdata-malformed'))
+        mstore.files_root = td / 'files'
+        fb_bad, fb_mime = mstore.still_thumbnail_file('/Gallery/broken.jpg', allow_source=True)
+        check('malformed still falls back to the verified original only when allowed',
+              fb_bad.resolve() == broken.resolve() and fb_mime == 'image/jpeg')
+        try:
+            mstore.still_thumbnail_file('/Gallery/broken.jpg')
+            check('malformed still without fallback raises', False)
+        except Exception:
+            check('malformed still without fallback raises', True)
+        check('malformed still leaves no cache/temp artifact',
+              not [p for p in (td / 'thumbs-broken').rglob('*') if p.is_file()])
+
+        # EXIF Orientation=6 (rotate 90): ffmpeg autorotates before scaling, so
+        # the bounded thumbnail is portrait 320x426, not the raw 320x240.
+        oriented = media / 'oriented.jpg'
+        subprocess = __import__('subprocess')
+        rc_o = subprocess.run(
+            [ffmpeg, '-hide_banner', '-loglevel', 'error', '-f', 'lavfi',
+             '-i', 'testsrc=size=160x120', '-frames:v', '1', '-y', str(oriented)],
+            capture_output=True).returncode
+        _add_exif_orientation(oriented, 6)
+        os.environ['NUXEL_THUMBNAIL_DIR'] = str(td / 'thumbs-oriented')
+        ostore = PwaStore(root=str(td / 'appdata-oriented'))
+        ostore.files_root = td / 'files'
+        oriented_out, _ = ostore.still_thumbnail_file('/Gallery/oriented.jpg')
+        odims = _size(oriented_out)
+        check('oriented still thumbnail is autorotated before 320px scaling',
+              rc_o == 0 and odims is not None and odims[0] == 320 and odims[1] > 320,
+              odims)
 
         # No decoder installed: HTTP layer gets an honest source fallback only
         # when allow_source is set, and a hard failure otherwise.
@@ -147,6 +290,22 @@ seg = api[api.index('def _send_storage_thumbnail'):]
 seg = seg[:seg.index('\n    def ', 10)]
 check('storage thumbnail API routes stills to still_thumbnail_file',
       'still_thumbnail_file(path, allow_source=True)' in seg)
+route_store = api[api.index("elif path == '/api/v1/storage/thumbnail':"):]
+route_store = route_store[:route_store.index("elif path ==", 20)]
+check('storage thumbnail HTTP route requires Gallery authorization before serving',
+      route_store.index('_authorize_gallery_media()') < route_store.index('_send_storage_thumbnail'))
+route_cam = api[api.index("elif path == '/api/v1/gallery/camera-thumbnail':"):]
+route_cam = route_cam[:route_cam.index("elif path ==", 20)]
+check('camera thumbnail HTTP route requires launcher-bound Gallery authorization',
+      route_cam.index('_authorize_gallery_media(require_launcher=True)')
+      < route_cam.index('_send_gallery_camera_thumbnail'))
+cam_handler = api[api.index('def _send_gallery_camera_thumbnail'):]
+cam_handler = cam_handler[:cam_handler.index('\n    def ', 10)]
+check('camera thumbnail cache is written and served 0600',
+      'os.chmod(tmp, 0o600)' in cam_handler
+      and 'os.chmod(out, 0o600)' in cam_handler)
+check('frontend full-file fallback preserves EXIF orientation',
+      "photo.style.imageOrientation = 'from-image'" in tile)
 
 print('\n%d failing check(s)' % len(fails))
 sys.exit(1 if fails else 0)
