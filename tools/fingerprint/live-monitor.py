@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Follow fresh, sanitized recognition metadata. Never use events as authority."""
 import argparse
 import json
