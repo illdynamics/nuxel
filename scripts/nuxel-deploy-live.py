@@ -440,6 +440,22 @@ def targets_for(source: str):
         return [("/usr/libexec/nuxel/nuxel-camera-portal", 0o755)]
     if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service":
         return [("/usr/lib/systemd/user/nuxel-camera-portal.service", 0o644)]
+    # MISSION-13/14 camera portal + gallery launcher (destinations match
+    # shell/nuxel-camera-native/install-mission14-gallery.sh).
+    if source == "shell/nuxel-camera-portal/nuxel-camera-switch-role":
+        return [("/usr/lib/nuxel/nuxel-camera-switch-role", 0o755)]
+    if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-switch@.service":
+        return [("/etc/systemd/system/nuxel-camera-switch@.service", 0o644)]
+    if source == "shell/nuxel-camera-portal/polkit/50-nuxel-camera-switch.rules":
+        return [("/etc/polkit-1/rules.d/50-nuxel-camera-switch.rules", 0o644)]
+    if source == "shell/nuxel-camera-native/nuxel-gallery-launch":
+        return [("/usr/libexec/nuxel/nuxel-gallery-launch", 0o755)]
+    if source == "shell/nuxel-camera-native/org.nuxel.gallery-launch.policy":
+        return [("/usr/share/polkit-1/actions/org.nuxel.gallery-launch.policy", 0o644)]
+    if source == "shell/nuxel-camera-native/50-nuxel-gallery-launch.rules":
+        return [("/etc/polkit-1/rules.d/50-nuxel-gallery-launch.rules", 0o644)]
+    if source == "shell/nuxel-camera-native/install-mission14-gallery.sh":
+        return [("/usr/lib/nuxel/nuxel-camera-native/install-mission14-gallery.sh", 0o755)]
     if source == "tools/s10plus/fimc-capture/nuxel-fimc-capture":
         return [("/usr/libexec/nuxel/nuxel-fimc-capture", 0o755)]
     if source == "tools/s10plus/a33/nuxel-camera-diag.sh":
