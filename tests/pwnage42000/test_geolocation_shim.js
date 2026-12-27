@@ -76,6 +76,13 @@ async function run() {
     eq(out.position.gnss, false);
     eq(out.position.network, true);
   });
+  check('contradictory network source and GNSS flag cannot become satellite', () => {
+    const out = Geo._positionFromResponse({ success: true, latitude: 50, longitude: 4,
+      source: 'network_wifi', kind: 'satellite', gnss: true });
+    eq(out.position.gnss, false);
+    eq(out.position.network, true);
+    eq(out.position.source, 'network_wifi');
+  });
   check('GNSS source is labelled gnss', () => {
     const out = Geo._positionFromResponse({ success: true, latitude: 50, longitude: 4,
       source: 'gnss', kind: 'satellite', gnss: true });
@@ -182,6 +189,17 @@ check('maps-core keeps network fix labelled network (not GNSS)', () => {
   eq(netView.fix.gnss, false);
   eq(netView.fix.network, true);
   ok(Core.providerSummary(netView, 1793405010).indexOf('network') >= 0);
+});
+const contradictoryView = Core.providerView({
+  success: true, state: 'fixed', enabled: true,
+  latitude: 51.4, longitude: 5.47, accuracy: 5,
+  last_fix_timestamp: 1793405000, fix_source: 'network_wifi',
+  fix_kind: 'satellite', gnss_fix: true, network_fix: false,
+}, 1793405010);
+check('maps-core refuses contradictory satellite flag on network source', () => {
+  eq(contradictoryView.fix.kind, 'network');
+  eq(contradictoryView.fix.gnss, false);
+  eq(contradictoryView.fix.network, true);
 });
 const gnssView = Core.providerView({
   success: true, state: 'fixed', enabled: true,

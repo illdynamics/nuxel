@@ -1,0 +1,2 @@
+total instrs: 174
+hits: 0

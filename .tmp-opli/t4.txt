@@ -1,0 +1,128 @@
+486d00:	b.lo     #0x486d20
+486d04:	adrp     x8, #0x7aa000
+486d08:	ldr      x8, [x8, #0x7b0]
+486d0c:	adrp     x1, #0x92000
+486d10:	add      x1, x1, #0x6a8   ; "/home/ubuntu/workspace/bod/477604404_456960/customers/samsung/StarFlag"
+486d14:	mov      w2, #0x282
+486d18:	ldr      x0, [x8]
+486d1c:	bl       #0x2fd008
+486d20:	mov      x0, sp
+486d24:	mov      w1, #0x10
+486d28:	bl       #0x34af48
+486d2c:	mov      w21, w0
+486d30:	mov      x0, sp
+486d34:	mov      w1, #3
+486d38:	bl       #0x34af48
+486d3c:	ldr      x8, [x19, #0xc28]
+486d40:	mov      w3, w0
+486d44:	mov      x4, sp
+486d48:	mov      w1, w20
+486d4c:	ldr      x9, [x8]
+486d50:	mov      x0, x8
+486d54:	mov      w2, w21
+486d58:	ldr      x9, [x9, #0x18]
+486d5c:	blr      x9
+486d60:	ldr      x8, [x22, #0x28]
+486d64:	ldur     x9, [x29, #-0x28]
+486d68:	cmp      x8, x9
+486d6c:	b.ne     #0x486d84
+486d70:	ldp      x29, x30, [sp, #0xd0]
+486d74:	ldp      x20, x19, [sp, #0xc0]
+486d78:	ldp      x22, x21, [sp, #0xb0]
+486d7c:	add      sp, sp, #0xe0
+486d80:	ret      
+486d84:	bl       #0x75cd40
+486d88:	str      x21, [sp, #-0x30]!
+486d8c:	stp      x20, x19, [sp, #0x10]
+486d90:	stp      x29, x30, [sp, #0x20]
+486d94:	add      x29, sp, #0x20
+486d98:	adrp     x21, #0x7aa000
+486d9c:	ldr      x21, [x21, #0x7a8]
+486da0:	mov      x19, x1
+486da4:	mov      x20, x0
+486da8:	ldrb     w8, [x21]
+486dac:	cbz      w8, #0x486dd8
+486db0:	mov      w0, #0xb
+486db4:	bl       #0x2fd15c
+486db8:	tbz      w0, #0, #0x486dd8
+486dbc:	adrp     x8, #0x7aa000
+486dc0:	ldr      x8, [x8, #0x7b0]
+486dc4:	adrp     x2, #0x9f000
+486dc8:	add      x2, x2, #0xdee   ; "meif_error_msg:"
+486dcc:	mov      w1, #0xb
+486dd0:	ldr      x0, [x8]
+486dd4:	bl       #0x2fe5e4
+486dd8:	ldrh     w8, [x19, #6]
+486ddc:	cmp      w8, #8, lsl #12
+486de0:	b.ge     #0x486e38
+486de4:	mov      w9, #-0x1001
+486de8:	add      w8, w8, w9
+486dec:	cmp      w8, #7
+486df0:	b.hi     #0x487010
+486df4:	adrp     x9, #0x154000
+486df8:	add      x9, x9, #0xcc5
+486dfc:	adr      x10, #0x486e0c
+486e00:	ldrb     w11, [x9, x8]
+486e04:	add      x10, x10, x11, lsl #2
+486e08:	br       x10
+486e0c:	ldrb     w8, [x21]
+486e10:	cbz      w8, #0x48704c
+486e14:	mov      w0, #0xb
+486e18:	bl       #0x2fd15c
+486e1c:	tbz      w0, #0, #0x48704c
+486e20:	adrp     x8, #0x7aa000
+486e24:	ldr      x8, [x8, #0x7b0]
+486e28:	ldp      w3, w4, [x19, #8]
+486e2c:	adrp     x2, #0x58000
+486e30:	add      x2, x2, #0xf91   ; "Illegal state transition %u->%u"
+486e34:	b        #0x487034
+486e38:	b.eq     #0x486e88
+486e3c:	mov      w9, #0x8001
+486e40:	cmp      w8, w9
+486e44:	b.eq     #0x486fec
+486e48:	mov      w9, #0x8006
+486e4c:	cmp      w8, w9
+486e50:	b.ne     #0x487010
+486e54:	ldrb     w8, [x21]
+486e58:	cbz      w8, #0x486e88
+486e5c:	mov      w0, #0xb
+486e60:	bl       #0x2fd15c
+486e64:	tbz      w0, #0, #0x486e88
+486e68:	adrp     x8, #0x7aa000
+486e6c:	ldr      x8, [x8, #0x7b0]
+486e70:	ldr      w3, [x19, #8]
+486e74:	adrp     x2, #0x92000
+486e78:	add      x2, x2, #0x5c8   ; "COM Open Failure on COM%hu"
+486e7c:	ldr      x0, [x8]
+486e80:	mov      w1, #0xb
+486e84:	bl       #0x2fe5e4
+486e88:	ldr      x0, [x20, #0xc28]
+486e8c:	ldp      x29, x30, [sp, #0x20]
+486e90:	ldp      x20, x19, [sp, #0x10]
+486e94:	ldr      x8, [x0]
+486e98:	ldr      x1, [x8, #0xb8]
+486e9c:	ldr      x21, [sp], #0x30
+486ea0:	br       x1
+486ea4:	ldrb     w8, [x21]
+486ea8:	cbz      w8, #0x48704c
+486eac:	mov      w0, #0xb
+486eb0:	bl       #0x2fd15c
+486eb4:	tbz      w0, #0, #0x48704c
+486eb8:	adrp     x8, #0x7aa000
+486ebc:	ldr      x8, [x8, #0x7b0]
+486ec0:	ldr      w3, [x19, #8]
+486ec4:	adrp     x2, #0xd5000
+486ec8:	add      x2, x2, #0x43d   ; "Unsupported Configuration Sub Block 0x%04x "
+486ecc:	b        #0x486fa8
+486ed0:	ldrb     w8, [x21]
+486ed4:	cbz      w8, #0x48704c
+486ed8:	mov      w0, #0xb
+486edc:	bl       #0x2fd15c
+486ee0:	tbz      w0, #0, #0x48704c
+486ee4:	adrp     x8, #0x7aa000
+486ee8:	ldr      x8, [x8, #0x7b0]
+486eec:	ldr      w3, [x19, #8]
+486ef0:	adrp     x2, #0xb6000
+486ef4:	add      x2, x2, #0x665   ; "Unsupported Sub Block for Configuration Get 0x%04x "
+486ef8:	b        #0x486fa8
+486efc:	ldrb     w8, [x21]

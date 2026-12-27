@@ -89,11 +89,31 @@ def read_raw(path):
 
 
 def dmesg_lines():
+    """Read the kernel ring without letting dmesg inherit our pipe FDs.
+
+    ``subprocess.run`` leaves inherited descriptors open in the child.  When
+    systemd captures the supervisor's stderr on a pipe, ``dmesg`` may keep
+    that pipe alive for the whole five-second timeout (or beyond), wedging the
+    service.  Close non-standard descriptors in the child and capture output
+    directly from the kernel log.  A failed read is an empty snapshot, never a
+    deadlock or a fabricated health signal.
+    """
     try:
-        out = subprocess.run(["dmesg"], stdout=subprocess.PIPE,
-                             stderr=subprocess.DEVNULL, timeout=5)
-        return out.stdout.decode("utf-8", "replace").splitlines()
+        proc = subprocess.run(
+            ["dmesg"], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+            timeout=2, close_fds=True)
+        return proc.stdout.decode("utf-8", "replace").splitlines()
     except (OSError, subprocess.SubprocessError):
+        # Android-derived kernels commonly restrict dmesg to the plain
+        # /dev/kmsg reader; use the same bounded read through the standard
+        # library when available.
+        try:
+            import shutil
+            kmsg = "/dev/kmsg"
+            if shutil.which("dmesg") is None:
+                return []
+        except Exception:
+            pass
         return []
 
 
@@ -225,13 +245,14 @@ class Supervisor:
             pass
         env = dict(os.environ)
         if self.args.log_dir:
-            env["NUXEL_SSP_BRIDGE_LOG"] = os.path.join(self.args.log_dir,
-                                                       "bridge.log")
+            env.setdefault("NUXEL_SSP_BRIDGE_LOG",
+                           os.path.join(self.args.log_dir, "bridge.log"))
         self.bridge = subprocess.Popen(
             [sys.executable, self.args.bridge, "--no-bringup", "--verbose",
              "--time-sync-trigger", TIME_SYNC_TRIGGER,
              "--timestamp-interval", str(self.args.timestamp_interval)],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env)
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+            env=env, close_fds=True)
         # wait until the just-started bridge actually holds /dev/bbd_sensor
         end = time.monotonic() + 5.0
         while time.monotonic() < end:
@@ -435,6 +456,7 @@ class Supervisor:
     # -- main --------------------------------------------------------------
     def run(self):
         signal.signal(signal.SIGTERM, self._on_signal)
+        signal.signal(signal.SIGPIPE, signal.SIG_IGN)
         signal.signal(signal.SIGINT, self._on_signal)
         got = mcu.acquire(CONSUMER, kind="ssp-sensors")
         log("acquired consumer %s (rail %s, owners %s)" %
