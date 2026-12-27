@@ -1,0 +1,15 @@
+{
+  "schema": "nuxel.mfc-firmware-provenance/1",
+  "file": "mfc_fw.bin",
+  "size_bytes": 685784,
+  "sha256": "e4314a3000390dd8e70709d896f6c51978335b8f8a5a7b7b1cd0713fe6dd6da4",
+  "source_image": "vendor.raw.img",
+  "source_image_sha256": "2b4fd8e717fb5b283ec757a36bbea8a7893fab9ee26fb3ddf3cd31b924b6be45",
+  "driver_request_name": "mfc_fw.bin",
+  "driver_path": "drivers/media/platform/exynos/mfc/mfc_buf.c:mfc_load_firmware()",
+  "max_size_bytes": 1048576,
+  "required_ip_ver": "0x1300",
+  "format": "ARM32 little-endian MFC firmware code image",
+  "kernel_config": "CONFIG_VIDEO_EXYNOS_MFC=y (built into the live kernel)",
+  "flash_required": false
+}
