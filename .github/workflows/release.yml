@@ -452,35 +452,37 @@ jobs:
             *) echo "::error::unsupported device ${{ matrix.device }}"; exit 1 ;;
           esac
 
-      - name: Build S10+ SMS engine and Messages app from source (s10plus)
+      - name: Build S10+ telephony engine and Messages app from source (s10plus)
         if: matrix.device == 's10plus'
         run: |
           # The Fedora phone rootfs builder installs nuxel-radiod,
-          # nuxel-radio-bridge and nuxel-messages from repo bytes; it does not
-          # compile them.  They contain the SMS delivery fixes (announce on the
-          # 200 OK, always announce a new SMS, bridge upstream resolution,
-          # Messages sync watchdog), so rebuild them from this checkout - and
-          # fail here, not after the multi-hour image build, if a source breaks.
+          # nuxel-radio-bridge, nuxel-ofono-bridge and nuxel-messages from
+          # repo-built bytes; it does not compile them.  They contain the
+          # earpiece, SMS delivery, call-lifecycle and bridge fixes, so rebuild
+          # them from this checkout and fail closed if any source or ABI gate
+          # breaks.
           #
           # The link libraries are not in the host cross sysroot, so the build
           # runs in the same aarch64 Fedora 43 container as the rootfs build.
-          # The rootfs builder installs build/out/nuxel-{radiod,messages,
-          # radio-bridge} over the shipped copies.
           podman run --rm --platform linux/arm64 --user root \
             --mount "type=bind,source=$PWD,target=/nuxel" \
             --entrypoint /bin/bash fedora:43 \
             -c 'set -euo pipefail
                 dnf -y install --setopt=install_weak_deps=False \
                   gcc pkgconf-pkg-config systemd-devel sqlite-devel \
+                  alsa-lib-devel pulseaudio-libs-devel glib2-devel \
+                  opencore-amr-devel vo-amrwbenc-devel \
                   gtk4-devel libadwaita-devel json-glib-devel >/dev/null
                 cd /nuxel
                 # The checkout is owned by runner:docker; keep the code Werror
                 # clean without touching its ownership.
                 git config --global --add safe.directory /nuxel
                 bash tools/s10plus/a43/build-sms-userspace.sh /nuxel/build/out'
-          # Prove the three binaries were really produced by this step.
-          for b in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
+          # Prove all four AArch64 binaries were really produced by this step.
+          for b in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge nuxel-messages; do
             test -s "build/out/$b" || { echo "::error::missing build/out/$b"; exit 1; }
+            readelf -h "build/out/$b" | grep -q 'Machine:.*AArch64' || {
+              echo "::error::non-AArch64 build/out/$b"; exit 1; }
             file "build/out/$b"
           done
 
