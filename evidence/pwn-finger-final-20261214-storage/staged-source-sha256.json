@@ -1,0 +1,8 @@
+{
+  "services/nuxel-bridge/src/fingerprint_provider.py": "5d515ba5c12fb818a21be66d4d3129e21c848efc64dd4887a5ca3be69b963e46",
+  "pwa/nuxel-apps/settings/index.html": "8d109e021c37733e88fd47987c97e26f735683745e70369c3b3ad0042ac72db3",
+  "pwa/nuxel-apps/settings/pwange45000-settings.js": "179c401c9aa4ed05496f8153ae08b0daa718f03468b48230eac2ad64f9a5ec7e",
+  "pwa/nuxel-home/js/lockscreen-auth.js": "330bec983ce060394ee9fcab64384f12223607de0a8fe0f7772fe06767548122",
+  "tools/fingerprint/teegris-context-probe.c": "ff8af1c033d54fe75008a4fd337e36b604b7b2814cfaf5a77570040ff97079a2",
+  "tools/fingerprint/README.md": "13a12bc5afa91a499aa6d7624da848dd0a8d34d969854d75166ffcb4be99d1cb"
+}

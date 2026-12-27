@@ -23,7 +23,7 @@ out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (
 
 items = set()
 for base in ('pwa/nuxel-home', 'pwa/nuxel-apps/settings',
-             'pwa/nuxel-apps/clock',
+             'pwa/nuxel-apps/clock', 'pwa/nuxel-apps/camera-gallery',
              'pwa/nuxel-apps/console', 'pwa/nuxel-apps/console-usb',
              'pwa/nuxel-apps/console-wifi', 'pwa/nuxel-apps/maps',
              'pwa/nuxel-apps/doom', 'pwa/nuxel-apps/firewall',
@@ -57,6 +57,7 @@ for _icon in (root / 'assets/nuxel-quicksettings-icon-pack').rglob('*'):
         items.add(_icon.relative_to(root).as_posix())
 items.update({
     'assets/nuxel-penguru-squad.png',
+    'assets/nuxel-fingerprint.png',
     # PERF15: native Performance Center executable, desktop entry, and its
     # launcher icon (installed to hicolor on-device via deploy-live targets).
     'apps/nuxel-performance-center/nuxel-performance-center',
@@ -260,14 +261,24 @@ items.update({
     'services/nuxel-sound/nuxel_audio_outputs.py',
     'services/nuxel-sound/nuxel-soundctl',
     # PWNAGE-CAM (2026-11-14): camera userspace + FIMC-IS capture client.
+    'services/nuxel-software/nuxel-software',
+    'shell/config/org.gnome.Calls.desktop',
+    'services/nuxel-s10/bin/nuxel-camera-runtime',
+    'configs/nuxel/camera/runtime-approved.json',
+    'services/nuxel-s10/systemd/nuxel-camera-runtime.service',
+    'services/nuxel-s10/systemd/nuxel-camera-runtime.timer',
     'shell/nuxel-camera-native/nuxel_camera_native.py',
+    'shell/nuxel-camera-native/nuxel-gallery-launch',
+    'shell/nuxel-camera-native/org.nuxel.gallery-launch.policy',
+    'shell/nuxel-camera-native/50-nuxel-gallery-launch.rules',
+    'shell/nuxel-camera-native/install-mission14-gallery.sh',
+    'shell/nuxel-camera-portal/nuxel-camera-switch-role',
+    'shell/nuxel-camera-portal/systemd/nuxel-camera-switch@.service',
+    'shell/nuxel-camera-portal/polkit/50-nuxel-camera-switch.rules',
     'shell/nuxel-camera-native/org.nuxel.CameraNative.desktop',
     'shell/nuxel-camera-portal/nuxel_camera_portal.py',
     'shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service',
-    'shell/nuxel-camera-portal/nuxel_camera_portal_impl.py',
-    'shell/nuxel-camera-portal/xdg-desktop-portal/nuxel-camera.portal',
-    'shell/nuxel-camera-portal/dbus/org.freedesktop.impl.portal.desktop.nuxel-camera.service',
-    'shell/nuxel-camera-portal/systemd/nuxel-camera-portal-impl.service',
+    'assets/app-icons/128/nuxel-camera-appicon.png',
     'tools/s10plus/a33/nuxel-camera-diag.sh',
     # PERF20: native top bar + foreign-toplevel lock enforcement sources are
     # compiled on the phone by scripts/nuxel-deploy-live.py (retired cinema

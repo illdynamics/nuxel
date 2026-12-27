@@ -26,7 +26,8 @@
     "bridge_version": "1", "pwa_version": "0.9.90-beta",
     "capabilities": [
       "location:read",
-      "location:manage"
+      "location:manage",
+      "fingerprint:enroll"
     ],
     "app_type": "settings",
     "app_id": "nuxel-settings",

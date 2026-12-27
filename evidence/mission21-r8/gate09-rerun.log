@@ -1,0 +1,61 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+boot=8959c560-ed78-444c-b049-83018e41d111 isp=1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a
+cycle 1: node=61 serial=785 link=1 second=[result mono=2529.178818 elapsed=2.134 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.042 max_gap_ms=66.607 p95_gap_ms=34.732]
+cycle 1 closed: camlinks=0 csis_active=0
+cycle 2: node=61 serial=785 link=1 second=[result mono=2541.022194 elapsed=2.037 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=30.027 max_gap_ms=34.754 p95_gap_ms=33.590]
+cycle 2 closed: camlinks=0 csis_active=0
+cycle 3: node=61 serial=785 link=1 second=[result mono=2552.903525 elapsed=2.065 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.417 max_gap_ms=75.413 p95_gap_ms=35.919]
+cycle 3 closed: camlinks=0 csis_active=0
+cycle 4: node=61 serial=785 link=1 second=[result mono=2564.851136 elapsed=2.091 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=30.031 max_gap_ms=35.482 p95_gap_ms=34.649]
+cycle 4 closed: camlinks=0 csis_active=0
+cycle 5: node=61 serial=785 link=1 second=[result mono=2576.744418 elapsed=2.111 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.091 max_gap_ms=66.691 p95_gap_ms=34.680]
+cycle 5 closed: camlinks=0 csis_active=0
+cycle 6: node=61 serial=785 link=1 second=[result mono=2588.632269 elapsed=2.111 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.282 max_gap_ms=66.656 p95_gap_ms=35.130]
+cycle 6 closed: camlinks=0 csis_active=0
+cycle 7: node=61 serial=785 link=1 second=[result mono=2600.423167 elapsed=2.055 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=30.026 max_gap_ms=36.655 p95_gap_ms=34.624]
+cycle 7 closed: camlinks=0 csis_active=0
+cycle 8: node=61 serial=785 link=1 second=[result mono=2612.116999 elapsed=2.047 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=30.023 max_gap_ms=34.123 p95_gap_ms=33.673]
+cycle 8 closed: camlinks=0 csis_active=0
+cycle 9: node=61 serial=785 link=1 second=[result mono=2624.106896 elapsed=2.190 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.771 max_gap_ms=50.009 p95_gap_ms=34.849]
+cycle 9 closed: camlinks=0 csis_active=0
+cycle 10: node=61 serial=785 link=1 second=[result mono=2635.927303 elapsed=2.061 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.770 max_gap_ms=49.898 p95_gap_ms=34.889]
+cycle 10 closed: camlinks=0 csis_active=0
+/tmp/m21-r8-gate09.sh: line 81: 89453 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+fd 1: killed, camlinks=0 csis_active=0
+fd 1 reopen=[result mono=2658.268807 elapsed=2.600 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=28.345 max_gap_ms=97.176 p95_gap_ms=33.723]
+/tmp/m21-r8-gate09.sh: line 81: 89859 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+fd 2: killed, camlinks=0 csis_active=0
+fd 2 reopen=[result mono=2671.995687 elapsed=2.391 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=30.024 max_gap_ms=36.173 p95_gap_ms=34.537]
+/tmp/m21-r8-gate09.sh: line 81: 90285 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+fd 3: killed, camlinks=0 csis_active=0
+fd 3 reopen=[result mono=2685.946368 elapsed=2.611 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=28.549 max_gap_ms=116.821 p95_gap_ms=36.826]
+/tmp/m21-r8-gate09.sh: line 81: 90664 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+fd 4: killed, camlinks=0 csis_active=0
+fd 4 reopen=[result mono=2700.046678 elapsed=2.662 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=28.578 max_gap_ms=100.328 p95_gap_ms=36.824]
+/tmp/m21-r8-gate09.sh: line 81: 91066 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+fd 5: killed, camlinks=0 csis_active=0
+fd 5 reopen=[result mono=2714.152101 elapsed=2.790 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=26.643 max_gap_ms=148.443 p95_gap_ms=77.407]
+/tmp/m21-r8-gate09.sh: line 81: 91470 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+fd 6: killed, camlinks=0 csis_active=0
+fd 6 reopen=[result mono=2728.098574 elapsed=2.595 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=28.351 max_gap_ms=73.224 p95_gap_ms=49.921]
+/tmp/m21-r8-gate09.sh: line 81: 91900 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+fd 7: killed, camlinks=0 csis_active=0
+fd 7 reopen=[result mono=2742.023109 elapsed=2.568 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=28.352 max_gap_ms=119.224 p95_gap_ms=35.325]
+/tmp/m21-r8-gate09.sh: line 81: 92305 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+fd 8: killed, camlinks=0 csis_active=0
+fd 8 reopen=[result mono=2755.998031 elapsed=2.557 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.784 max_gap_ms=50.240 p95_gap_ms=36.061]
+/tmp/m21-r8-gate09.sh: line 81: 92699 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+fd 9: killed, camlinks=0 csis_active=0
+fd 9 reopen=[result mono=2769.722686 elapsed=2.346 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=30.077 max_gap_ms=35.251 p95_gap_ms=33.679]
+/tmp/m21-r8-gate09.sh: line 81: 93066 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+fd 10: killed, camlinks=0 csis_active=0
+fd 10 reopen=[result mono=2783.722848 elapsed=2.510 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.043 max_gap_ms=100.001 p95_gap_ms=33.707]
+PASS: gate09 10 close/reopen + 10 forced disconnects

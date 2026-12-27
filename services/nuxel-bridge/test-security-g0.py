@@ -6,7 +6,7 @@ with lightweight D-Bus stubs. They fail closed on the exact defects the
 PenGuru dual-runtime guide records:
 
   P0  development loopback bypass / unbound body app_id
-  P1  once and session grants reusable from an in-memory cache
+  P1  once grants reused, or session grants accepted after their session ends
   P1  malformed once records elevated to a permanent grant
   P1  capability ids outside the canonical registry accepted
 """
@@ -161,7 +161,7 @@ class FakeService:
 
 
 def test_grant_semantics():
-    print('[P1] once/session grants are not reusable from the cache')
+    print('[P1] once grants are consumed; session grants stay bound to one session')
     global bridge
     bridge = _bridge_stub()
 
@@ -208,8 +208,10 @@ def test_grant_semantics():
                       sess, 'org.nuxel.PenGuru', 'system:inspect') is True,
                   'session grant succeeds in its session')
             check(bridge.NuxelBridgeService._check_capability(
-                      sess, 'org.nuxel.PenGuru', 'system:inspect') is False,
-                  'session grant is not treated as always within the cache')
+                      sess, 'org.nuxel.PenGuru', 'system:inspect') is True,
+                  'session grant remains usable in its owning daemon session')
+            check(portal.calls == 1,
+                  'live session grant does not ask the portal for consent again')
             st = bridge.NuxelBridgeService._now_monotonic(sess)
             sess.session_id = 'session-B'
             sess._session_ended_at = {**getattr(sess, '_session_ended_at', {}),
@@ -285,7 +287,7 @@ def test_capability_registry():
     print('[P1] one canonical capability registry')
     ids, _ = _canonical_ids()
     check(bool(ids), 'canonical capabilities.json is readable')
-    for required in ('system_inspect', 'network', 'microphone'):
+    for required in ('system_inspect', 'network', 'microphone', 'fingerprint_enroll'):
         check(required in ids, 'canonical registry declares %s' % required)
     api = open(os.path.join(SRC, 'api.py')).read()
     bridge_src = open(os.path.join(SRC, 'bridge.py')).read()
@@ -376,6 +378,75 @@ def test_live_http_identity():
         check(status == 200 and bool(bootstrap.get('token')),
               'first-party app bootstraps a token (%s %s)' % (status, bootstrap.get('error')))
         self_token = bootstrap.get('token')
+        # Drive the actual GTK worker through this HTTP server. Only PID 1,
+        # GI widgets and the package transaction are replaced in this test.
+        from pathlib import Path
+        import runpy
+        from unittest.mock import patch
+        sys.modules['gi'].require_version = lambda *_: None
+        sys.modules['gi.repository'].Gtk = types.SimpleNamespace(Window=object)
+        sys.modules['gi.repository'].Pango = types.SimpleNamespace()
+        client = runpy.run_path(os.path.join(REPO, 'services/nuxel-software/nuxel-software'))
+        client['_post'].__globals__['BRIDGE'] = base + '/api/v1'
+        seen, results = [], []
+        target = 'org.gnome.Snapshot'
+        outcome = 'completed'
+
+        def fake_provider(verb, params):
+            seen.append((verb, params))
+            if verb == 'job':
+                return {'success': True, 'state': outcome}
+            return {'success': True, 'job': '0011223344556677'}
+
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, CREDENTIALS_DIRECTORY=d), \
+                patch.object(api, 'flatpak_provider', types.SimpleNamespace(handle=fake_provider)):
+            cred = Path(d) / 'nuxel-software.token'
+            check(not client['_post']('/flatpak/install', {'target': target})['success'],
+                  'Software fails closed outside its transient unit')
+
+            def pid1(args, **kw):
+                name = next(arg.split(':', 1)[1] for arg in args if arg.startswith('--property=LoadCredential='))
+                token = Path(name).read_text()
+                check('--no-block' not in args and '--service-type=exec' in args and
+                      token not in str(args) and Path(name).stat().st_mode & 0o777 == 0o600,
+                      'Software credential is private and copied before cleanup')
+                cred.write_text(token)
+                return types.SimpleNamespace(returncode=0)
+
+            with patch.object(api.subprocess, 'run', pid1):
+                api._start_software(['systemd-run', '--no-block', '--uid=nuxel',
+                                     '/usr/lib/nuxel/nuxel-software'], d)
+            check(list(Path(d).iterdir()) == [cred], 'credential source was unlinked')
+            auth = {'Authorization': 'Bearer ' + cred.read_text()}
+            status, _ = call('/api/v1/rpc', {'app_id': api.SOFTWARE_ID}, auth)
+            check(status == 401, 'Software bearer cannot access unrelated routes')
+            status, _ = call('/api/v1/flatpak/install', {'app_id': target}, auth)
+            check(status == 403, 'package cannot replace the Software caller')
+            status, _ = call('/api/v1/flatpak/install', {'app_id': 'org.nuxel.Terminal',
+                'caller': api.SOFTWARE_ID, 'target': target}, {'Authorization': 'Bearer ' + self_token})
+            check(status == 403 and not seen, 'forged Software caller never reaches provider')
+            window = object.__new__(client['SoftwareWindow'])
+            window._finish_action = lambda result, *_: results.append(result)
+            pkg = {'id': target, 'kind': 'flatpak'}
+            window._action_worker(pkg, 'install')
+            check(seen[0] == ('install', {'app_id': target, 'scope': 'system', 'remote': 'flathub'})
+                  and seen[1][0] == 'job' and results[-1].get('state') == 'completed',
+                  'Software authenticates, installs Snapshot and recognizes completed jobs')
+            api._FLATPAK_LIST_CACHE['installed'] = {'apps': []}
+            info = {'apps': [{'id': 'org.gnome.Calls'}, {'id': 'nuxel-dialer'}]}
+            api.BridgeAPIHandler._merge_flatpak_entries(None, info, {
+                target: {'id': target}, 'org.gnome.Calls': {'id': 'org.gnome.Calls'}})
+            check([app['id'] for app in info['apps']] == ['nuxel-dialer', target],
+                  'registry keeps Nuxel Phone and Snapshot while hiding legacy Calls')
+            outcome = 'removed'
+            window._poll_job('0011223344556677')
+            check(api._FLATPAK_LIST_CACHE['installed'] is None, 'terminal job invalidates Home cache')
+            outcome = 'failed'
+            window._action_worker(pkg, 'install')
+            check(not results[-1]['success'], 'job lookup success cannot mask transaction failure')
+            api.SESSION_TOKENS[cred.read_text()]['expires'] = 0
+            check('expired' in client['_post']('/flatpak/install', {'target': target})['error'],
+                  'expired Software credential requires reopening')
         status, body = call('/api/v1/apps/activate',
                             {'app_id': 'org.nuxel.Home', 'target': 'org.nuxel.Terminal'},
                             {'Authorization': 'Bearer ' + self_token})
@@ -443,11 +514,43 @@ def test_live_http_identity():
         os.unlink(secret_file.name)
 
 
+def test_fingerprint_enroll_grant_gate_is_settings_only():
+    print('[P1] fingerprint enrollment uses the persisted permission grant')
+    api = load_module('g0_api_fp', 'api.py')
+    handler = api.BridgeAPIHandler.__new__(api.BridgeAPIHandler)
+
+    # Settings identity alone is insufficient without the persisted grant.
+    handler._permd = lambda args: {'success': False, 'denied': True, 'rc': 1}
+    check(handler._fingerprint_enroll_granted('nuxel-settings') is False,
+          'Settings without fingerprint_enroll is denied')
+    check(handler._fingerprint_enroll_granted('org.nuxel.Files') is False,
+          'unrelated app is denied before any grant query')
+
+    # The narrow permission decision suffices only for the two exact
+    # Settings identities; no wildcard or other owner app participates.
+    calls = []
+    def granted(args):
+        calls.append(args)
+        return {'success': True, 'denied': False, 'rc': 0}
+    handler._permd = granted
+    check(handler._fingerprint_enroll_granted('nuxel-settings') is True,
+          'exact Settings identity with fingerprint_enroll passes')
+    check(handler._fingerprint_enroll_granted('org.nuxel.Settings') is True,
+          'legacy Settings alias with fingerprint_enroll passes')
+    check(handler._fingerprint_enroll_granted('org.nuxel.Home') is False,
+          'Home is not authorized for fingerprint enrollment')
+    check(handler._fingerprint_enroll_granted('org.nuxel.Permissions') is False,
+          'Permissions app is not authorized for fingerprint enrollment')
+    check(all(c[0] == 'check' and c[2] == 'fingerprint_enroll' for c in calls),
+          'only a read-only exact-capability check is issued')
+
+
 if __name__ == '__main__':
     test_identity_boundary()
     test_http_auth_defaults()
     test_grant_semantics()
     test_capability_registry()
+    test_fingerprint_enroll_grant_gate_is_settings_only()
     test_live_http_identity()
     print('\nALL PASS' if not FAILURES else '\n%d FAILURES' % len(FAILURES))
     raise SystemExit(1 if FAILURES else 0)

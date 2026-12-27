@@ -86,10 +86,12 @@ export class NuxelBridgeClient {
     async _resolveToken() {
         const g = typeof window !== 'undefined' ? window : globalThis;
 
-        // 1. window.__NUXEL_TOKEN__ (injected by the native PWA launcher)
+        // 1. window.__NUXEL_TOKEN__ (injected by the native PWA launcher).
+        // The launcher injects a process/device token, not an app identity.
+        // Acting routes always use _appBoundToken(), so do not let this
+        // process token masquerade as this frame's identity in /ping/etc.
         if (g.__NUXEL_TOKEN__) {
             this.token = g.__NUXEL_TOKEN__;
-            this._persistToken(this.token);
             return this.token;
         }
 
@@ -288,7 +290,14 @@ export class NuxelBridgeClient {
         const authority = ['/rpc', '/auth/app-token'].some((p) => endpoint.indexOf(p) === 0);
         let tok = '';
         if (authority) {
-            tok = await this._appBoundToken();
+            // A cached self-bootstrap token (issuer=self-bootstrap) is an
+            // app-scoped session but never carries launcher authority.  For
+            // owner-level RPCs the caller asks _requestAuthority() to force a
+            // fresh launcher-minted token instead of silently reusing the
+            // cached general-purpose session token.
+            tok = (this._authorityToken && this._authorityTokenExpiry > Date.now())
+                ? this._authorityToken : '';
+            if (!tok) tok = await this._appBoundToken();
         } else {
             tok = this.token || await this._appBoundToken();
         }
@@ -315,6 +324,7 @@ export class NuxelBridgeClient {
         const res = await fetch(url, options);
         if (res.status === 401 && !retried) {
             this.token = ''; this._pageBoundToken = ''; this._keyringToken = '';
+            this._authorityToken = ''; this._authorityTokenExpiry = 0;
             return this._request(endpoint, data, method, true);
         }
         if (!res.ok) {
@@ -522,6 +532,87 @@ export class NuxelBridgeClient {
             this._pageBoundToken = '';
         }
         return this._pageBoundToken;
+    }
+
+    /** Explicitly force a launcher-minted token for an authority RPC.
+     *
+     * General bridge calls may use a self-bootstrapped app session, which is
+     * enough for read-only status but deliberately NOT enough for owner-level
+     * operations.  Settings enrollment calls this first so the next /rpc
+     * carries issuer=nuxel-launcher minted by the trusted top-frame relay.
+     */
+    async requestAuthorityToken() {
+        if (this._authorityToken && this._authorityTokenExpiry > Date.now()) {
+            return this._authorityToken;
+        }
+        this._pageBoundToken = ''; this._pageBoundExpiry = 0;
+        this._keyringToken = ''; this._keyringTokenExpiry = 0;
+        let tok = '';
+        try {
+            if (typeof window !== 'undefined' && window.parent && window.parent !== window) {
+                tok = await this._keyringLauncherToken();
+            } else {
+                tok = await this._mintPageToken();
+            }
+        } catch (e) { tok = ''; }
+        if (tok) {
+            this._authorityToken = tok;
+            this._authorityTokenExpiry = Date.now() + 3000 * 1000;
+            this._pageBoundToken = tok;
+            this._pageBoundExpiry = this._authorityTokenExpiry;
+        }
+        return tok || '';
+    }
+
+    /** Owner-authority RPC with a forced launcher-minted app token.
+     *
+     * Use for fingerprint enrollment and other actions that the bridge only
+     * accepts from issuer=nuxel-launcher.  Never silently falls back to a
+     * self-bootstrapped session or mock success.
+     */
+    async authorityCall(namespace, verb, params) {
+        await this._init();
+        if (this.versionMismatch) {
+            throw new NuxelBridgeVersionError(this.versionMismatch.expected, this.versionMismatch.got);
+        }
+        const token = await this.requestAuthorityToken();
+        if (!token) {
+            return { success: false, error: 'launcher_token_required',
+                     detail: 'The authenticated Settings launcher relay could not mint an enrollment token.' };
+        }
+        const body = { app_id: this.appId, namespace: namespace, verb: verb, params: params || {} };
+        let res;
+        try {
+            res = await fetch(this.apiUrl + '/rpc', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'Authorization': 'Bearer ' + token,
+                    'X-Nuxel-Bridge-Version': NUXEL_BRIDGE_VERSION,
+                },
+                body: JSON.stringify(body),
+            });
+        } catch (e) {
+            return { success: false, offline: true,
+                     error: 'bridge_unreachable',
+                     detail: 'The local Nuxel bridge could not be reached for ' + namespace + '.' + verb };
+        }
+        let doc = null;
+        try { doc = await res.json(); } catch (e) { doc = null; }
+        if (!res.ok) {
+            const err = (doc && doc.error) || ('http_' + res.status);
+            if (res.status === 401 || res.status === 403) {
+                this._authorityToken = ''; this._authorityTokenExpiry = 0;
+            }
+            return { success: false, error: err,
+                     detail: (doc && doc.detail) || 'The bridge refused the operation.',
+                     status: res.status };
+        }
+        const result = doc && doc.result !== undefined ? doc.result : doc;
+        if (!result || typeof result !== 'object') {
+            return { success: false, error: 'invalid_bridge_response' };
+        }
+        return result;
     }
 
     /** Authenticated fetch against the local Bridge API (app-bound token). */
@@ -765,9 +856,20 @@ export class NuxelBridgeClient {
             case 'location.stop':
             case 'location.gnss-probe':
             case 'location.gnss-power':
+            case 'fingerprint.status':
+            case 'fingerprint.get':
+            case 'fingerprint.vault-status':
+            case 'fingerprint.enroll':
+            case 'fingerprint.authorize-enrollment':
+            case 'fingerprint.delete':
+            case 'fingerprint.cancel':
+            case 'fingerprint.test':
+            case 'fingerprint.verify':
+            case 'biometrics.status':
+            case 'biometrics.authorize-enrollment':
                 return { success: false, offline: true,
                     state: 'unavailable',
-                    error: 'Nuxel bridge location provider is unavailable; ' + key + ' was not performed' };
+                    error: 'Nuxel bridge fingerprint provider is unavailable; ' + key + ' was not performed' };
             // Transport readiness is a real capability claim. A demo fallback
             // here would make an unavailable console look connected.
             case 'system.tri-link':
