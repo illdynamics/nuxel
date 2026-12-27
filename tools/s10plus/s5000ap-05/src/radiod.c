@@ -18,7 +18,9 @@
  * signal/bearer) are populated ONLY if a real FMT source exists; otherwise they
  * report not-supported/absent. We never send speculative commands.
  */
+#ifndef _GNU_SOURCE
 #define _GNU_SOURCE
+#endif
 #include "radiod.h"
 #include "sipc5_proto_table.h"
 #include "rfs_proto.h"
@@ -869,7 +871,10 @@ static void sms_desktop_notify(uint32_t id,bool audible)
     if(r>=0)r=sd_bus_message_open_container(m,'a',"s");
     if(r>=0)r=sd_bus_message_close_container(m);
     if(r>=0)r=sd_bus_message_open_container(m,'a',"{sv}");
-    if(r>=0)r=sd_bus_message_append(m,"{sv}","suppress-sound","b",audible ? 0 : 1);
+    if(r>=0)r=sd_bus_message_open_container(m,'e',"sv");
+    if(r>=0)r=sd_bus_message_append(m,"s","suppress-sound");
+    if(r>=0)r=sd_bus_message_append(m,"v","b",audible ? 0 : 1);
+    if(r>=0)r=sd_bus_message_close_container(m);
     if(r>=0)r=sd_bus_message_close_container(m);
     if(r>=0)r=sd_bus_message_append(m,"i",-1);
     if(r>=0)r=sd_bus_call_async(g.bus,NULL,m,sms_desktop_done,NULL,3000000);

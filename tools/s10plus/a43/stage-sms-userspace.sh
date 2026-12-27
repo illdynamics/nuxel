@@ -25,7 +25,9 @@ for name in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
     fi
     dst="$stage/usr/libexec/nuxel/$name"
     link="$stage/usr/bin/$name"
-    install -Dm0755 "$src" "$dst"
+    # GNU/BSD `install -D` create parents differently; do not rely on either.
+    install -d "$(dirname "$dst")"
+    install -m0755 "$src" "$dst"
     # Absolute links resolve on the builder during the pre-chroot checks.
     ln -sfn "../libexec/nuxel/$name" "$link"
     [[ -x "$link" && "$link" -ef "$dst" ]] || {
