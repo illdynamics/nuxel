@@ -106,6 +106,13 @@ int main(int argc, char **argv) {
             fprintf(stderr, "socket(AF_NFC) failed: %s\n", strerror(errno));
             return 1;
         }
+        tv.tv_sec = timeout_us / 1000000;
+        tv.tv_usec = timeout_us % 1000000;
+        if (setsockopt(fd, SOL_SOCKET, SO_SNDTIMEO, &tv, sizeof(tv)) < 0) {
+            perror("session send timeout");
+            close(fd);
+            return 1;
+        }
         memset(&addr, 0, sizeof(addr));
         addr.sa_family = AF_NFC;
         addr.dev_idx = dev_idx;
@@ -197,6 +204,7 @@ int main(int argc, char **argv) {
         close(fd);
         return 1;
     }
+    if (fd >= FD_SETSIZE) { close(fd); return 1; }
     for (i = 5; i < argc; i++) {
     if (parse_hex(argv[i], tx, sizeof(tx), &tx_len)) { close(fd); return 64; }
     gettimeofday(&start, NULL);
@@ -244,7 +252,7 @@ int main(int argc, char **argv) {
        per line, and never advances after a non-9000 ISO-DEP status word. */
     if (batch) {
         int j;
-        if (got < 3 || rx[got-2] != 0x90 || rx[got-1] != 0x00) {
+        if (got < 3) {
             close(fd);
             return 1;
         }
@@ -252,6 +260,9 @@ int main(int argc, char **argv) {
         if (putchar('\n') == EOF || fflush(stdout) == EOF) {
             close(fd); return 1;
         }
+        /* A rejected command is a valid reply. Preserve SW1/SW2 for the
+           caller and never send the next APDU after rejection. */
+        if (rx[got-2] != 0x90 || rx[got-1] != 0x00) break;
     } else if (write(STDOUT_FILENO, rx, (size_t)got) != got) {
         fprintf(stderr, "write stdout failed\n");
         close(fd);
