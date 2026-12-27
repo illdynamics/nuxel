@@ -1329,8 +1329,8 @@ static int csis_start_streaming(struct csis *c)
 	/* The active mode's PD tail geometry comes from the sensor's exported
 	 * RO user controls (updated by its set_fmt). A missing control or a
 	 * zero tail means the row is PD_NONE: identity CH1..CH3. */
-	if (!s10_remote_user_ctrl(remote, V4L2_CID_USER_BASE + 16, &tail_w) &&
-	    !s10_remote_user_ctrl(remote, V4L2_CID_USER_BASE + 17, &tail_h)) {
+	if (!s10_remote_user_ctrl(remote, S10_CID_PD_TAIL_W, &tail_w) &&
+	    !s10_remote_user_ctrl(remote, S10_CID_PD_TAIL_H, &tail_h)) {
 		c->pd_tail = tail_w > 0 && tail_h > 0;
 		c->tail_w = (u32)tail_w;
 		c->tail_h = (u32)tail_h;

@@ -210,6 +210,8 @@ int main(void){
     def test_downstream_controls(self):
         src = (ROOT / 'drivers/s10-camera-v4l2/s10-compat.h').read_text()
         helper = src[src.index('static inline s64 v4l2_get_link_freq'):src.index('/* link-freq menu')]
+        cids = ''.join(line + '\n' for line in src.splitlines() if line.startswith('#define S10_CID_'))
+        cids = '#define V4L2_CID_USER_BASE 0x00980900\n' + cids
         src = (ROOT / 'drivers/s10-camera-v4l2/s5k-cis.c').read_text()
         modes = src[src.index('static int s5k_get_fmt'):src.index('static int s5k_get_selection')]
         c = self.root / 'modes.c'
@@ -255,7 +257,7 @@ static const struct s5k_mode options[]={{4032,3024,923000000,0},{2016,1512,67600
 #define mutex_unlock(l) ((void)0)
 static int range_result;
 #define s5k_mode_ranges(s,m) (range_result)
-""" + helper + modes + r"""
+""" + cids + helper + modes + r"""
 int main(void) {
     const s64 menu[]={923000000,676000000};
     struct v4l2_ctrl freq={9,0,1,0,0,menu};
@@ -266,6 +268,10 @@ int main(void) {
                   .num_link_freqs=2,.link_freq_menu=menu,
                   .link_freq=&freq,.mode_select=&msel};
     struct v4l2_subdev sd={&s,&freq};
+    /* The private receiver-contract CIDs must not collide with the legacy
+       V4L2 user controls (USER_BASE+16 == V4L2_CID_GAMMA, +17 == V4L2_CID_EXPOSURE). */
+    assert(V4L2_CID_USER_BASE + 16 != S10_CID_PD_TAIL_W);
+    assert(V4L2_CID_USER_BASE + 17 != S10_CID_PD_TAIL_H);
     struct v4l2_subdev_pad_config file={0};
     struct v4l2_subdev_format fmt={0,{2016,1512,0}};
     s.pad.entity=&sd;
@@ -306,7 +312,7 @@ int main(void) {
     /* Receiver-contract export read path: the CSIS fetches PD_TAIL_W/H from
        the remote sensor handler through s10_remote_user_ctrl. */
     freq.index=1; s32 tv=-1;
-    assert(s10_remote_user_ctrl(&s.pad, 16, &tv)==0 && tv==1);
+    assert(s10_remote_user_ctrl(&s.pad, S10_CID_PD_TAIL_W, &tv)==0 && tv==1);
     return 0;
 }
 """)
