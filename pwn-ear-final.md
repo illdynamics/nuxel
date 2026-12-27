@@ -13,7 +13,7 @@ Pull request: https://github.com/illdynamics/nuxel/pull/132
 
 Before implementing anything, completely read:
 
-- `./pwn-cam-final-current-state.md`
+- `./pwn-ear-final-current-state.md`
 - `./pwn-ear-final-implementation-plan.md`
 - `./telephony-audio-endgame.md`
 - `./NUXEL-TELEPHONY-AUDIO-SMOOTHNESS.md`
@@ -190,7 +190,6 @@ No shortcuts. No false success. No abandoning an unresolved, investigable softwa
 
 Finish the actual earpiece implementation.
 
-fallback pin to get lockscreen unlocked is 3838
-please connect to nuxel over SSH over zerotier via ssh root@10.11.12.99 using key ~wicked/.ssh/wicked_wqn_id_rsa
+Use the owner’s approved connection profile. The owner handles device unlock.
 ignore the fact the host might look like windows thats spoofing.
 find original firmware stuff in ~/x/nuxel/packs use anything if needed

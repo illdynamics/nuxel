@@ -1,5 +1,5 @@
 # PWN-EAR-FINAL — exact current state and source review
-Date: 2026-12-13. This is the EARPIECE mission; the filename pwn-cam-final-current-state.md is intentionally retained as explicitly requested by the owner. It is not a camera report. Do not copy it over the camera mission when integrating concurrent branches.
+Date: 2026-12-13. This historical receiver ledger was renamed to avoid a collision with other missions. See AUDIOGEDDON-EAR.md for the subsequent offline build and test results.
 
 ## Baseline and status vocabulary
 Repository illdynamics/nuxel; main pinned at 122f48d1cfc6ac2787bf14fdcdfb71334e24bf6f, tree c206b0677378675cd842b5255d0e8279fd51700b, v0.9.73-beta (PR #125, 2026-12-11). Target S10+ beyond2lte Exynos/Shannon S5000AP. Feature cs/pwn-ear-final. No version bump, flash, release, call or main merge performed in this review.

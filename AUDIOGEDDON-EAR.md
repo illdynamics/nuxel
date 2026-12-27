@@ -6,6 +6,8 @@ Branch cs/pwn-ear-final started at bd7948c45c2d59e043657b34758a40065c68b234. Imp
 
 ## Changed files
 
+The follow-up to 1520a5235c930ef33128c821811bf95f7905e766 renames this branch’s pwn-cam-final-current-state.md to pwn-ear-final-current-state.md and updates references in pwn-ear-final.md and pwn-ear-final-implementation-plan.md. The unrelated main ledger stays intact. The updated historical prompt omits device unlock and connection details.
+
 - tools/s10plus/s5000ap-05/src/audio_call.c
 - tools/s10plus/s5000ap-05/tests/test_audio_call.c
 - services/nuxel-s10/bin/nuxel-audio-route.sh
@@ -73,7 +75,7 @@ Work only on cs/pwn-ear-final after CAMAGEDDON releases the device. Read this ha
 
 ## Coordination and rollback
 
-Use an exclusive device window after CAMAGEDDON. This review used main 432526f051b211a0d670d5e04b3ecc59ff437115 and incoming telephony 26709b360bbee65c196f17f22ff9b38a2c4fad6a as references. Neither was merged. Integrate camera #126 first. Preserve camera's kernel builder, capability fragments, DT and nuxel-audio-session.sh. Port only the native UAC opt-in block to that builder after olddefconfig. Preserve camera's pwn-cam-final-current-state.md and rename the historical #132 receiver ledger at integration. Integrate #133's signalling and presentation before #132, then #131. #133 owns the radio proxy, dialer, incoming watcher, lock controls and packaging. Its changed file list had no direct overlap with these new commits. Keep its call-ID semantics. Both audio changes touch services/nuxel-s10/bin/nuxel-audio-route.sh in separate hunks. A local three-way merge and sh -n passed for that file. Retain both the call lock and external sink checks. Validate the integrated tree before deployment. No whole-tree merge was tested.
+Use an exclusive device window after CAMAGEDDON. This review used main 432526f051b211a0d670d5e04b3ecc59ff437115 and incoming telephony 26709b360bbee65c196f17f22ff9b38a2c4fad6a as references. Neither was merged. Integrate camera #126 first. Preserve camera's kernel builder, capability fragments, DT and nuxel-audio-session.sh. Port only the native UAC opt-in block to that builder after olddefconfig. Preserve the existing main and camera ledgers at pwn-cam-final-current-state.md and use pwn-ear-final-current-state.md for the #132 receiver ledger. Integrate #133's signalling and presentation before #132, then #131. #133 owns the radio proxy, dialer, incoming watcher, lock controls and packaging. Its changed file list had no direct overlap with these new commits. Keep its call-ID semantics. Both audio changes touch services/nuxel-s10/bin/nuxel-audio-route.sh in separate hunks. A local three-way merge and sh -n passed for that file. Retain both the call lock and external sink checks. Validate the integrated tree before deployment. No whole-tree merge was tested.
 
 On the handset, as root with the owner present and no live call, identify the installed units and paths first. Do not copy a partial checkout over newer phone sources. Keep logs local and redact subscriber data.
 
