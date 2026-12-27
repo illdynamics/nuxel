@@ -185,7 +185,8 @@
       "description": "System settings (display, network, input, location & maps diagnostics)",
       "capabilities": [
         "location:read",
-        "location:manage"
+        "location:manage",
+        "fingerprint:enroll"
       ],
       "bridge_version": "1",
       "docked": true

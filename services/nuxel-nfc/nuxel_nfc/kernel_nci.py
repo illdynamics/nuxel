@@ -1,21 +1,19 @@
 """Kernel NCI client for the S10+ S3NRN82 controller.
 
-The production path is /dev/nfc0 from s3fwrn5_i2c.  Userspace never touches
+The production path is the Linux NFC generic-netlink device from s3fwrn5_i2c.  Userspace never touches
 I2C directly: the kernel NCI core owns CORE_RESET/CORE_INIT and RF discovery,
 and this module speaks the standard Linux NFC netlink + AF_NFC raw-socket ABI
 (linux/nfc.h).  It has no third-party dependency: CPython's socket/select
 modules and the kernel UAPI constants are sufficient.
 
-Important 4.14 limitation: this downstream kernel never emits a userspace
-multicast notification when a poll target appears, and there is no netlink
-target lookup.  The only reliable activation path is an AF_NFC raw socket
-connect() with the target index discovered by the ``nfc`` command-line tool.
-This module therefore never invents a target from an IRQ or a poll ACK.
+Discovery uses a GET_TARGET dump; a poll ACK never implies a target.
+The downstream event and AF_NFC activation path still require device proof.
 """
 
 from __future__ import annotations
 
 import os
+import errno
 import select
 import socket
 import struct
@@ -32,6 +30,9 @@ GENL_ATTR_FAMILY_NAME = 2
 NLM_F_REQUEST = 0x01
 NLM_F_ACK = 0x04
 NLM_F_DUMP = 0x300
+NLMSG_ERROR = 2
+NLMSG_DONE = 3
+NLM_F_DUMP_INTR = 0x10
 
 NFC_GENL_NAME = "nfc"
 NFC_GENL_VERSION = 1
@@ -80,6 +81,11 @@ POLL_PROTOCOLS = (NFC_PROTO_JEWEL_MASK | NFC_PROTO_MIFARE_MASK |
                   NFC_PROTO_NFC_DEP_MASK | NFC_PROTO_ISO14443_B_MASK)
 
 AF_NFC = 39
+# The kernel NCI raw endpoint is not exposed by CPython's socket module on
+# every Python build.  The optional native helper accepts the exact pinned
+# Linux NFC UAPI without importing Android or third-party runtime code.
+NATIVE_AID_HELPER = os.environ.get(
+    "NUXEL_NFC_AID_HELPER", "/usr/libexec/nuxel/nuxel-nfc-aid")
 # Kernel rawsock_create() rejects anything but SOCK_RAW/SEQPACKET for PF_NFC.
 # The data protocol selector is NFC_SOCKPROTO_RAW = 0 in linux/nfc.h.
 NFC_SOCKTYPE = socket.SOCK_SEQPACKET
@@ -160,38 +166,50 @@ def _send(sock, msg_type, cmd, version, attrs=b"", flags=NLM_F_REQUEST, seq=1):
               body)
 
 
-def _recv(sock, timeout_s):
+def _recv(sock, timeout_s, seq=1, *, ack=False, dump=False):
+    """Read one transaction, including ACK-only replies and multipart dumps."""
     msgs = []
     end = time.monotonic() + max(0.0, float(timeout_s))
     while True:
         left = end - time.monotonic()
-        if left <= 0:
-            break
-        ready, _, _ = select.select([sock], [], [], left)
-        if not ready:
-            break
-        try:
-            data = sock.recv(65536)
-        except ConnectionRefusedError:
-            # AF_NETLINK reports rejected requests as ECONNREFUSED on
-            # recv; the synchronous caller handles the empty result.
-            break
-        if not data:
-            break
+        if left <= 0 or not select.select([sock], [], [], max(0.0, left))[0]:
+            raise KernelNciError("netlink transaction timed out", "NFC_NETLINK_TIMEOUT")
+        data, sender = sock.recvfrom(65536)
+        if sender[0] != 0:
+            continue
         off = 0
+        complete = False
         while off + 16 <= len(data):
-            mlen, mtype = struct.unpack_from("=IH", data, off)
+            mlen, mtype, flags, mseq, pid = struct.unpack_from("=IHHII", data, off)
             if mlen < 16 or off + mlen > len(data):
-                break
-            if mtype != 2:  # NLMSG_ERROR; ACK is error == 0
-                try:
-                    msgs.append(_parse_genl(data[off:off + mlen]))
-                except KernelNciError:
-                    pass
+                raise KernelNciError("malformed netlink reply", "ENETLINK")
+            body = data[off + 16:off + mlen]
+            frame = data[off:off + mlen]
             off += _align4(mlen)
-        if msgs:
-            break
-    return msgs
+            if mseq != seq:
+                continue
+            if flags & NLM_F_DUMP_INTR:
+                raise KernelNciError("interrupted netlink dump", "ENETLINK")
+            if mtype in (NLMSG_ERROR, NLMSG_DONE):
+                if mtype == NLMSG_ERROR and len(body) < 4:
+                    raise KernelNciError("short netlink ACK", "ENETLINK")
+                err = struct.unpack_from("=i", body)[0] if len(body) >= 4 else 0
+                if err:
+                    number = abs(err)
+                    raise KernelNciError("netlink errno %d: %s" % (number, os.strerror(number)),
+                                         errno.errorcode.get(number, "ENETLINK"))
+                if mtype == NLMSG_ERROR:
+                    if ack and not dump:
+                        msgs.append({"attrs": [], "ack": True})
+                        complete = True
+                elif dump:
+                    complete = True
+                continue
+            msgs.append(_parse_genl(frame))
+            if not ack and not dump:
+                complete = True
+        if complete:
+            return msgs
 
 
 def _bind(sock):
@@ -224,6 +242,9 @@ class KernelNci:
         self.device = device
         self.clock = clock
         self.fd = -1
+        self._sock = None
+        self._family = None
+        self._device_up = False
         self.dev_idx = None
         self.dev_name = None
         self.protocols = 0
@@ -267,74 +288,85 @@ class KernelNci:
         device index is discovered by refresh(); callers that only need
         presence must use present().
         """
-        if self.fd >= 0:
+        if self._sock is not None:
             return
-        self.fd = 0  # sentinel: "opened", no file descriptor to manage
+        sock = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, NETLINK_GENERIC)
+        try:
+            self._family = _family_id(sock)
+        except Exception:
+            sock.close()
+            raise
+        self._sock = sock
+        self.fd = sock.fileno()
 
     def open(self):
-        """Open the NCI node and verify the kernel exposes a device."""
-        self._ensure_fd()
-        self.refresh()
+        try:
+            self.refresh()
+        except Exception:
+            self.close()
+            raise
         return self
 
     def close(self):
-        if self.polling:
-            try:
+        try:
+            if self.polling or self._device_up:
                 self.stop_poll()
-            except Exception:
-                pass
-        if self.fd >= 0:
+        finally:
+            if self._sock is not None:
+                self._sock.close()
+            self._sock = None
+            self._family = None
             self.fd = -1
-        self.target_idx = None
+            self.polling = False
+            self._device_up = False
+            self.target_idx = None
+            self.target_protocol = None
+            self.target_uid = None
+            self.dev_idx = None
+            self.dev_name = None
+            self.protocols = 0
 
     # -- device discovery --------------------------------------------------
     def refresh(self):
         self._ensure_fd()
-        sock = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, NETLINK_GENERIC)
-        try:
-            fam = _family_id(sock)
-            dump = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW,
-                                 NETLINK_GENERIC)
-            try:
-                _bind(dump)
-                _send(dump, fam, NFC_CMD_GET_DEVICE, NFC_GENL_VERSION,
-                      flags=NLM_F_REQUEST | NLM_F_DUMP)
-                for msg in _recv(dump, 2.0):
-                    for kind, val in msg["attrs"]:
-                        if kind == NFC_ATTR_DEVICE_INDEX and len(val) >= 4:
-                            self.dev_idx = struct.unpack("=I", val[:4])[0]
-                        elif kind == NFC_ATTR_DEVICE_NAME:
-                            self.dev_name = val.rstrip(b"\x00").decode(
-                                "ascii", "replace")
-                        elif kind == NFC_ATTR_PROTOCOLS and len(val) >= 4:
-                            self.protocols = struct.unpack("=I", val[:4])[0]
-            finally:
-                dump.close()
-        except OSError as exc:
-            raise KernelNciError("generic netlink unavailable: %s" % exc,
-                                 "ENETLINK") from exc
-        finally:
-            sock.close()
-        if self.dev_idx is None:
-            raise KernelNciError("kernel NCI has no registered device",
-                                 "NFC_DEVICE_MISSING")
+        self.dev_idx = None
+        self.dev_name = None
+        self.protocols = 0
+        _send(self._sock, self._family, NFC_CMD_GET_DEVICE, NFC_GENL_VERSION,
+              flags=NLM_F_REQUEST | NLM_F_DUMP, seq=10)
+        devices = []
+        for msg in _recv(self._sock, 2.0, seq=10, dump=True):
+            device = {}
+            for kind, val in msg["attrs"]:
+                if kind == NFC_ATTR_DEVICE_INDEX and len(val) >= 4:
+                    device["index"] = struct.unpack("=I", val[:4])[0]
+                elif kind == NFC_ATTR_DEVICE_NAME:
+                    device["name"] = val.rstrip(b"\x00").decode("ascii", "replace")
+                elif kind == NFC_ATTR_PROTOCOLS and len(val) >= 4:
+                    device["protocols"] = struct.unpack("=I", val[:4])[0]
+            if "index" in device:
+                devices.append(device)
         sysdev = self.sysfs_device()
-        if sysdev and not self.dev_name:
-            self.dev_name = sysdev
+        matches = [item for item in devices if item.get("name") == sysdev]
+        if not matches and len(devices) == 1:
+            matches = devices
+        if len(matches) != 1:
+            raise KernelNciError("no unambiguous kernel NFC device", "NFC_DEVICE_MISSING")
+        device = matches[0]
+        self.dev_idx = device["index"]
+        self.dev_name = device.get("name") or sysdev
+        self.protocols = device.get("protocols", 0)
         return {"device_index": self.dev_idx, "device_name": self.dev_name,
                 "protocols": self.protocols}
 
     def _command(self, cmd, seq, extra=b"", flags=NLM_F_REQUEST | NLM_F_ACK,
                  timeout_s=2.0):
-        sock = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, NETLINK_GENERIC)
-        try:
-            fam = _family_id(sock)
-            _send(sock, fam, cmd, NFC_GENL_VERSION,
-                  _attr(NFC_ATTR_DEVICE_INDEX, _u32(self.dev_idx)) + extra,
-                  flags, seq=seq)
-            return _recv(sock, timeout_s)
-        finally:
-            sock.close()
+        self._ensure_fd()
+        _send(self._sock, self._family, cmd, NFC_GENL_VERSION,
+              _attr(NFC_ATTR_DEVICE_INDEX, _u32(self.dev_idx)) + extra,
+              flags, seq=seq)
+        return _recv(self._sock, timeout_s, seq=seq,
+                     ack=bool(flags & NLM_F_ACK), dump=bool(flags & NLM_F_DUMP))
 
     def _device_command(self, cmd, seq):
         return self._command(cmd, seq)
@@ -342,43 +374,41 @@ class KernelNci:
     def start_poll(self, timeout_s=10.0):
         if self.dev_idx is None:
             self.refresh()
-        # nci_dev_up() runs CORE_RESET/CORE_INIT (and s3fwrn5's firmware
-        # post_setup) through the kernel.  A fresh DEV_UP failure here is a
-        # real controller initialisation failure, not a "no tag" result.
+        if self.polling:
+            return {"device_index": self.dev_idx, "device_name": self.dev_name,
+                    "protocols": self.protocols & POLL_PROTOCOLS, "polling": True}
+        if not self._device_up:
+            try:
+                self._device_command(NFC_CMD_DEV_UP, 2)
+            except KernelNciError as exc:
+                # The kernel keeps dev->dev_up across a netlink client's
+                # death (the socket-release notifier only stops the poll).
+                # A restarted daemon must reuse the still-up device instead
+                # of failing enable with EALREADY.
+                if exc.code != "EALREADY":
+                    exc.stage = "DEV_UP"
+                    raise
+            self._device_up = True
+        mask = self.protocols & POLL_PROTOCOLS
         try:
-            up = self._device_command(NFC_CMD_DEV_UP, 2)
-        except OSError as exc:
-            raise KernelNciError("NFC DEV_UP failed: %s" % exc,
-                                 "NFC_DEV_UP_FAILED") from exc
-        if not up:
-            raise KernelNciError("NFC DEV_UP was not acknowledged",
-                                 "NFC_DEV_UP_FAILED")
-        try:
-            msgs = self._command(
-                NFC_CMD_START_POLL, 3,
-                _attr(NFC_ATTR_IM_PROTOCOLS, _u32(POLL_PROTOCOLS)) +
-                _attr(NFC_ATTR_TM_PROTOCOLS, _u32(0)),
-                timeout_s=min(2.0, max(0.1, float(timeout_s))))
-            if msgs:
-                # START_POLL returns an ACK on success, or the NCI status as
-                # the first netlink payload byte.  Never convert a negative
-                # status into "polling".
-                for msg in msgs:
-                    for kind, val in msg["attrs"]:
-                        if val and val[0] not in (0x00,):
-                            raise KernelNciError(
-                                "START_POLL rejected (status 0x%02x)" % val[0],
-                                "NFC_POLL_REJECTED")
-            else:
-                raise KernelNciError("START_POLL was not acknowledged "
-                                     "(no target is claimed without activation)",
-                                     "NFC_POLL_NO_ACK")
-        except OSError as exc:
-            raise KernelNciError("START_POLL failed: %s" % exc,
-                                 "NFC_POLL_FAILED") from exc
+            if not mask:
+                raise KernelNciError("no supported initiator protocols", "NFC_BAD_PROTOCOL")
+            self._command(NFC_CMD_START_POLL, 3,
+                          _attr(NFC_ATTR_IM_PROTOCOLS, _u32(mask)) +
+                          _attr(NFC_ATTR_TM_PROTOCOLS, _u32(0)),
+                          timeout_s=min(2.0, max(0.1, float(timeout_s))))
+        except Exception as exc:
+            if isinstance(exc, KernelNciError):
+                exc.stage = "START_POLL"
+            try:
+                self.close()
+            except Exception:
+                # Preserve the original failing command for diagnosis.
+                pass
+            raise
         self.polling = True
         return {"device_index": self.dev_idx, "device_name": self.dev_name,
-                "protocols": POLL_PROTOCOLS, "polling": True}
+                "protocols": mask, "polling": True}
 
     def targets(self, timeout_s=2.0):
         """Dump kernel targets found by the current poll (NFC_CMD_GET_TARGET).
@@ -399,9 +429,7 @@ class KernelNci:
         except OSError as exc:
             raise KernelNciError("GET_TARGET dump failed: %s" % exc,
                                  "NFC_TARGET_DUMP_FAILED") from exc
-        # The generic-netlink layer emits a zero-length NLMSG_DONE marker for
-        # a GET_TARGET dump with no targets; _recv() ignores non-genl types, so
-        # an empty list is the only honest "no target" result.
+        # An empty *completed* dump is an honest no-target result.
         for msg in msgs:
             target = {}
             for kind, val in msg["attrs"]:
@@ -417,14 +445,28 @@ class KernelNci:
                     target["sel_res"] = (val + b"\x00")[0]
             if "target_index" in target:
                 found.append(target)
+        if found:
+            # The kernel ends the poll when targets are found
+            # (nfc_targets_found sets dev->polling = false and leaves the
+            # target list for the GET_TARGET dump).  Clear our own flag so
+            # the next scan really re-arms START_POLL instead of treating
+            # the stale target as freshly discovered.
+            self.polling = False
         return found
 
     def stop_poll(self):
-        self.polling = False
-        if self.fd < 0 or self.dev_idx is None:
+        if self._sock is None or self.dev_idx is None:
             return
-        self._command(NFC_CMD_STOP_POLL, 5, timeout_s=1.0)
-        self._command(NFC_CMD_DEV_DOWN, 6, timeout_s=2.0)
+        try:
+            if self.polling:
+                self._command(NFC_CMD_STOP_POLL, 5, timeout_s=1.0)
+        finally:
+            self.polling = False
+            if self._device_up:
+                try:
+                    self._command(NFC_CMD_DEV_DOWN, 6, timeout_s=2.0)
+                finally:
+                    self._device_up = False
 
     # -- target I/O --------------------------------------------------------
     def set_target(self, target_idx, protocol=NFC_PROTO_ISO14443, uid=None):
@@ -439,32 +481,169 @@ class KernelNci:
         self.target_uid = uid
 
     def transceive(self, data, timeout_s=1.5):
-        """Activate the selected target and exchange one APDU/frame."""
+        """Activate the selected target and exchange one APDU/frame.
+
+        The kernel's AF_NFC endpoint is a connected SOCK_SEQPACKET socket with
+        the Linux 4.14 ``struct sockaddr_nfc`` ABI.  CPython does not expose
+        that address family on many builds, so the bounded native helper does
+        exactly this one socket operation.  It returns one framed response on
+        stdout: the kernel's rawsock header (one byte) followed by the payload.
+        A helper failure is mapped to a structured error and never interpreted
+        as a tag/NDEF success.
+        """
         if self.target_idx is None:
             raise KernelNciError("no activated target", "NFC_NOT_ACTIVATED")
         if not data or len(data) > 1024:
             raise KernelNciError("invalid transceive length", "INVALID_LENGTH")
+        import subprocess
+        helper = os.environ.get("NUXEL_NFC_AID_HELPER", NATIVE_AID_HELPER)
         try:
-            sock = socket.socket(AF_NFC, NFC_SOCKTYPE, NFC_SOCKPROTO_RAW)
-        except OSError as exc:
-            raise KernelNciError("AF_NFC raw socket failed: %s" % exc,
-                                 "NFC_SOCKET_FAILED") from exc
-        try:
-            sock.settimeout(timeout_s)
-            saddr = struct.pack(SOCKADDR_NFC, AF_NFC, int(self.dev_idx),
-                                int(self.target_idx), int(self.target_protocol))
-            sock.connect(saddr)
-            # rawsock_add_header() prepends one byte to every RX datagram.
-            # SOCK_SEQPACKET preserves that record boundary, so send the frame
-            # exactly as the NFC Forum command bytes and strip one byte here.
-            sock.sendall(bytes(data))
-            out = sock.recv(4096)
-        except (OSError, socket.timeout) as exc:
-            code = "NFC_TIMEOUT" if isinstance(exc, socket.timeout) else \
-                   abi.errno_name(exc)
-            raise KernelNciError("NFC transceive failed: %s" % exc, code) from exc
-        finally:
-            sock.close()
+            proc = subprocess.run(
+                [helper, str(int(self.dev_idx)), str(int(self.target_idx)),
+                 str(int(self.target_protocol)),
+                 "%.3f" % max(0.05, float(timeout_s)), bytes(data).hex()],
+                input=b"", stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=max(0.1, float(timeout_s)) + 1.0, check=False)
+        except FileNotFoundError as exc:
+            raise KernelNciError("native AF_NFC helper %s is unavailable" % helper,
+                                 "NFC_HELPER_MISSING") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise KernelNciError("native AF_NFC helper timed out",
+                                 "NFC_TIMEOUT") from exc
+        if proc.returncode != 0:
+            detail = proc.stderr.decode("utf-8", "replace").strip()
+            raise KernelNciError("native AF_NFC exchange failed: %s%s" %
+                                 (detail or "exit %d" % proc.returncode,
+                                  "" if not proc.stdout else
+                                  " (partial response discarded)"),
+                                 "NFC_TRANSCEIVE_FAILED")
+        out = proc.stdout
         if out is None or len(out) < NFC_HEADER_SIZE:
             raise KernelNciError("empty NFC response", "NFC_SHORT_READ")
         return out[NFC_HEADER_SIZE:]
+
+
+    def transceive_apdus(self, frames, timeout_s=3.0):
+        """Exchange 2–8 ISO-DEP APDUs within one AF_NFC activation."""
+        import math
+        import subprocess
+        if self.target_idx is None or self.dev_idx is None:
+            raise KernelNciError("no selected target", "NFC_NOT_ACTIVATED")
+        if self.target_protocol not in (NFC_PROTO_ISO14443, NFC_PROTO_ISO14443_B):
+            raise KernelNciError("ISO-DEP target required", "NFC_BAD_PROTOCOL")
+        frames = tuple(bytes(frame) for frame in frames)
+        if not 2 <= len(frames) <= 8 or any(not 1 <= len(f) <= 1024 for f in frames):
+            raise KernelNciError("invalid APDU batch", "INVALID_LENGTH")
+        timeout_s = float(timeout_s)
+        if not math.isfinite(timeout_s) or not 0.05 <= timeout_s <= 30.0:
+            raise KernelNciError("invalid APDU timeout", "INVALID_TIMEOUT")
+        helper = os.environ.get("NUXEL_NFC_AID_HELPER", NATIVE_AID_HELPER)
+        try:
+            proc = subprocess.run(
+                [helper, str(self.dev_idx), str(self.target_idx),
+                 str(self.target_protocol), "%.3f" % timeout_s,
+                 *(f.hex() for f in frames)], input=b"",
+                stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                timeout=len(frames) * timeout_s * 2 + 2, check=False)
+        except FileNotFoundError as exc:
+            raise KernelNciError("native helper missing", "NFC_HELPER_MISSING") from exc
+        except subprocess.TimeoutExpired as exc:
+            raise KernelNciError("native helper timed out", "NFC_TIMEOUT") from exc
+        if proc.returncode:
+            raise KernelNciError("native APDU batch failed: " +
+                                 proc.stderr.decode("utf-8", "replace").strip(),
+                                 "NFC_TRANSCEIVE_FAILED")
+        try:
+            raw = [bytes.fromhex(line.decode("ascii")) for line in proc.stdout.splitlines()]
+        except (ValueError, UnicodeError) as exc:
+            raise KernelNciError("invalid helper batch framing", "NFC_SHORT_READ") from exc
+        if not 1 <= len(raw) <= len(frames) or any(not 3 <= len(r) <= 4096 for r in raw):
+            raise KernelNciError("invalid helper batch response", "NFC_SHORT_READ")
+        replies = [r[NFC_HEADER_SIZE:] for r in raw]
+        if (any(r[-2:] != b"\x90\x00" for r in replies[:-1]) or
+                (len(replies) < len(frames) and replies[-1][-2:] == b"\x90\x00")):
+            raise KernelNciError("incomplete or inconsistent APDU batch", "NFC_SHORT_READ")
+        return replies
+
+
+    def open_session(self, timeout_s=1.5):
+        """Open one bounded interactive AF_NFC session and return an object.
+
+        The object has ``call(frame)`` (returns one response payload) and
+        ``close()``.  The native helper keeps one connected socket for the
+        entire session, so dynamically chosen Type-2 READ pages share a single
+        target activation.  ``close()`` is idempotent and always releases the
+        target through the kernel raw-socket destructor path.
+        """
+        return _NativeNfcSession(self, timeout_s=timeout_s)
+
+
+class _NativeNfcSession:
+    def __init__(self, ctrl, timeout_s=1.5):
+        import math
+        import subprocess
+        if ctrl.target_idx is None or ctrl.dev_idx is None:
+            raise KernelNciError("no selected target", "NFC_NOT_ACTIVATED")
+        if ctrl.target_protocol not in (NFC_PROTO_ISO14443, NFC_PROTO_ISO14443_B,
+                                        NFC_PROTO_MIFARE):
+            raise KernelNciError("unsupported target protocol", "NFC_BAD_PROTOCOL")
+        timeout_s = float(timeout_s)
+        if not math.isfinite(timeout_s) or not 0.05 <= timeout_s <= 30.0:
+            raise KernelNciError("invalid session timeout", "INVALID_TIMEOUT")
+        helper = os.environ.get("NUXEL_NFC_AID_HELPER", NATIVE_AID_HELPER)
+        try:
+            self.proc = subprocess.Popen(
+                [helper, str(ctrl.dev_idx), str(ctrl.target_idx),
+                 str(ctrl.target_protocol), "%.3f" % timeout_s, "--session"],
+                stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE)
+        except FileNotFoundError as exc:
+            raise KernelNciError("native helper missing", "NFC_HELPER_MISSING") from exc
+        self.closed = False
+
+    def call(self, frame):
+        if self.closed:
+            raise KernelNciError("AF_NFC session is closed", "NFC_NOT_ACTIVATED")
+        frame = bytes(frame)
+        if not 1 <= len(frame) <= 1024:
+            raise KernelNciError("invalid session frame", "INVALID_LENGTH")
+        if self.proc.poll() is not None:
+            raise KernelNciError("native AF_NFC session closed early",
+                                 "NFC_TRANSCEIVE_FAILED")
+        try:
+            self.proc.stdin.write((frame.hex() + "\n").encode("ascii"))
+            self.proc.stdin.flush()
+            line = self.proc.stdout.readline()
+        except (OSError, BrokenPipeError) as exc:
+            raise KernelNciError("native AF_NFC session closed",
+                                 "NFC_TRANSCEIVE_FAILED") from exc
+        if not line:
+            raise KernelNciError("native AF_NFC target removed", "NFC_TARGET_LOST")
+        try:
+            raw = bytes.fromhex(line.decode("ascii").strip())
+        except (ValueError, UnicodeError) as exc:
+            raise KernelNciError("invalid session framing", "NFC_SHORT_READ") from exc
+        if len(raw) < 2:
+            raise KernelNciError("short session response", "NFC_SHORT_READ")
+        return raw[NFC_HEADER_SIZE:]
+
+    def close(self):
+        if self.closed:
+            return
+        self.closed = True
+        try:
+            if self.proc.stdin:
+                self.proc.stdin.close()
+        except OSError:
+            pass
+        try:
+            self.proc.wait(timeout=0.5)
+        except Exception:
+            try:
+                self.proc.kill()
+            except OSError:
+                pass
+            try:
+                self.proc.wait(timeout=1.0)
+            except Exception:
+                pass

@@ -1,0 +1,6 @@
+bluez-5.87+1.git8750129efca8-1.fc43.aarch64
+bluez-deprecated-5.87+1.git8750129efca8-1.fc43.aarch64
+pipewire-1.4.11-1.fc43.aarch64
+pipewire-pulseaudio-1.4.11-1.fc43.aarch64
+wireplumber-0.5.14-1.fc43.aarch64
+pipewire-utils-1.4.11-1.fc43.aarch64

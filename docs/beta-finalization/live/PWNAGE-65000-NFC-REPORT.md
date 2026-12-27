@@ -1,9 +1,9 @@
 # NFC report — PWNAGE 65000
 
-## Final status: `IMPLEMENTED — HARDWARE VERIFICATION REQUIRED`
+## Final status: `RELEASE CANDIDATE — PHYSICAL PIXEL/TAG ACCEPTANCE OPEN`
 
-The native controller service is deployed and running; NFC is **OFF by default**
-and no tag read is claimed.
+The native controller service and v0.9.90-beta release candidate are prepared;
+NFC is **OFF by default**. No Pixel HCE or passive-tag read is claimed.
 
 ## Live evidence
 
@@ -41,3 +41,12 @@ and a bounded tag test; no payment/eSE/HCE claims are made.
 With a known NDEF tag, run `nuxel-nfc scan --timeout 10` (or the Settings
 “Test tag read”) and compare the UID/text with the physical tag. The controller
 stays OFF until explicitly enabled. A tag detection is the only physical proof.
+
+
+## Release-candidate verification (2026-12-16)
+
+- 46 NFC/HCE offline tests passed (36 service + 10 HCE); daemon selftest PASS; diagnostic PASS.
+- Kernel NFC verification PASS; ARM64 native helper built with `-Werror`.
+- Previous live Pixel attempt reached `RF POLL ARMED` and then `GET_TARGET NO_TAG`; owner requested skipping the final tap test in this release session. No physical success is claimed.
+- Live handset observed kernel `#9` (`3032ad…`), while the last NFC-proven BOOT is `#5` (`429386…`); recovery remains `4cc71d62…`. A coordinated BOOT restore/consolidated build is required before physical retest.
+- Full matrix: `reports/pwn-nfc-final/20261216T023212Z/pwn-nfc-final-results.md`.

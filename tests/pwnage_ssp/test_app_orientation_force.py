@@ -38,7 +38,7 @@ check("scope pose prefers force",
 check("launch path applies the app scope",
       "doc = begin_app_orientation(app_id, self._resolve_surface_id(app_id))" in src)
 check("scope reaper re-asserts a forced app pose",
-      "wanted = app_scope_pose(top) or surface_mode" in src)
+      "wanted = app_scope_pose(top) or orientation_mode_for_surface(top_present)" in src)
 
 ui = (ROOT / "pwa/nuxel-apps/settings/apps-permissions-settings.js").read_text()
 check("UI renders a Force checkbox", "forceBox.type = 'checkbox'" in ui)

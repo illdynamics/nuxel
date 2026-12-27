@@ -18,6 +18,7 @@
     <link rel="stylesheet" href="../nuxel-common/theme.css?v=p85000">
     <link rel="stylesheet" href="css/edge-lighting.css?v=p103000">
     <link rel="stylesheet" href="css/style.css?v=perf01-nav">
+    <link rel="stylesheet" href="../nuxel-common/fingerprint-blue-pulse.css?v=bp-20261216">
     <link rel="stylesheet" href="css/launcher.css?v=0.8.7-beta">
     <link rel="stylesheet" href="css/search.css">
     <link rel="stylesheet" href="css/status-bar.css?v=tether1201">
@@ -439,7 +440,8 @@
             </div>
 
             <div id="lockscreen-fingerprint" class="lockscreen-fingerprint" hidden>
-                <div id="lockscreen-fingerprint-ring" class="lockscreen-fingerprint-ring">
+                <div id="lockscreen-fingerprint-ring" class="lockscreen-fingerprint-ring nuxel-fp-pulse"
+                     data-fp-visual="unavailable" data-fp-visible="false">
                     <img id="lockscreen-fingerprint-art" class="lockscreen-fingerprint-art"
                          src="/assets/nuxel-fingerprint.png?v=a81" alt=""
                          draggable="false">
@@ -507,6 +509,29 @@
         document.addEventListener('dblclick', function (event) { event.preventDefault(); }, {passive:false});
     })();
     </script>
+    <!-- T1: device-glass fingerprint enrollment mirror.  The Settings iframe
+         owns the masked credential form, broker job polling and cancellation;
+         this top-level layer is what places the scanner guide on the physical
+         S10+ QBT2000 sensor at the real full-screen viewport coordinates,
+         above the launcher chrome. -->
+    <div id="fp-glass-overlay" class="fp-glass-overlay" hidden aria-hidden="true">
+      <div class="fp-glass-copy">
+        <p id="fp-glass-step" class="fp-glass-step">Secure sensor session</p>
+        <h2 id="fp-glass-instruction">Touch and hold the scanner</h2>
+        <p id="fp-glass-detail" class="fp-glass-detail">Follow the physical QBT2000 scanner.</p>
+        <div id="fp-glass-progress" class="fp-glass-progress" hidden>
+          <div class="fp-glass-progress-track"><i id="fp-glass-progress-fill"></i></div>
+          <span id="fp-glass-progress-label"></span>
+        </div>
+        <p id="fp-glass-terminal" class="fp-glass-terminal" hidden></p>
+      </div>
+      <div id="fp-glass-sensor" class="fp-glass-sensor nuxel-fp-pulse"
+           data-fp-visual="unavailable" data-fp-visible="false" aria-hidden="true">
+        <img src="/assets/nuxel-fingerprint.png?v=fp-overlay-20261215" alt="" draggable="false">
+        <i class="fp-glass-ring"></i>
+      </div>
+    </div>
+
     <script src="../nuxel-common/theme.js?v=p85000"></script>
     <script src="js/edge-panel-gesture.js?v=p103000"></script>
     <script src="js/edge-lighting.js?v=endgame1"></script>
@@ -538,7 +563,7 @@
     <script src="js/security-lock.js?v=perf03-mode"></script>
     <script src="js/lockscreen-indicators.js?v=p85000"></script>
     <script src="js/lockscreen-clock.js?v=p91000"></script>
-    <script src="js/lockscreen-auth.js?v=perf03-mode"></script>
+    <script src="js/lockscreen-auth.js?v=fp-one-shot-20261216"></script>
     <script src="js/lockscreen.js?v=perf03-mode"></script>
     <script src="js/navigation.js?v=perf01-nav"></script>
     <script src="js/gestures.js?v=p80000"></script>
@@ -548,6 +573,6 @@
     <script src="js/scroll-indicators.js"></script>
     <script src="js/immersive.js?v=endgame1"></script>
     <!-- A44: one-shot in-engine icon/WebKit/cache health report to nuxelDiag. -->
-    <script src="js/app.js?v=endgame1"></script>
+    <script src="js/app.js?v=fp-one-shot-20261216"></script>
 </body>
 </html>

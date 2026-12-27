@@ -19,6 +19,18 @@
     try { return Promise.resolve(b.call(ns, verb, params || {})); }
     catch (e) { return Promise.resolve({ success: false, error: String(e && e.message || e) }); }
   }
+  function authorityCall(ns, verb, params) {
+    var b = bridge();
+    if (!b) return Promise.resolve({ success: false, error: 'Nuxel bridge unavailable' });
+    try {
+      if (typeof b.authorityCall === 'function') return Promise.resolve(b.authorityCall(ns, verb, params || {}));
+      return Promise.resolve(b.call(ns, verb, params || {}));
+    } catch (e) { return Promise.resolve({ success: false, error: String(e && e.message || e) }); }
+  }
+  function settingsBridgeIdentityOk() {
+    var b = bridge();
+    return !!(b && String(b.appId || '') === 'nuxel-settings');
+  }
   function json(obj) { try { return JSON.stringify(obj, null, 2); } catch (e) { return String(obj); } }
 
   var loadToken = {};
@@ -242,9 +254,28 @@
     });
   }
 
-  // ---- fingerprint --------------------------------------------------------
+  // ---- fingerprint enrollment lifecycle -----------------------------------
+  // Explicit state machine.  Completion and cancellation are mutually
+  // exclusive terminal outcomes: once `fpPhase` is "complete" (or "cancelled",
+  // "failed", "timed_out"), no poll response, stale callback, late backend
+  // event, Back press or Cancel click may change it.  Closing a completed
+  // screen NEVER calls the backend cancel verb and NEVER deletes the template.
   var fpState = null;
-  var fpCeremony = null;
+  var fpJobId = null;
+  var fpPollTimer = null;
+  var fpJobSeq = 0;
+  var fpPhase = 'idle';
+  // idle -> authorizing -> starting_sensor -> awaiting_touch -> acquiring
+  //      -> reposition -> finalizing -> complete
+  // terminal: complete | cancelled | failed | timed_out
+  var fpJobTerminal = false;
+  var fpLastBackendAt = 0;
+  var fpLastJobUpdatedAt = 0;
+  var fpJobStartedAt = 0;
+  var fpSlowNoticeShown = false;
+  var FP_STALL_NOTICE_MS = 25000;
+  var FP_JOB_HARD_TIMEOUT_MS = 300000;
+  var FP_PHASE_AWAIT = 'awaiting_touch';
   function renderFp(st) {
     if (!st || st.success === false) {
       setText('fp-state', 'Fingerprint provider unavailable' + (st && st.error ? ': ' + st.error : ''));
@@ -253,39 +284,51 @@
     fpState = st;
     setText('fp-state', json({
       state: st.state, ready: st.ready, sensor: st.sensor && st.sensor.name,
-      sensor_type: st.sensor && st.sensor.sensor_type, enrollment_record: st.enrollment_record,
-      vault_state: st.vault_state, provider: st.provider, blocker: st.blocker
+      sensor_type: st.sensor && st.sensor.sensor_type, sensor_geometry: st.sensor_geometry,
+      enrollment_record: st.enrollment_record, vault_state: st.vault_state,
+      provider: st.provider, blocker: st.blocker,
+      production_unlock_qualified: st.unlock_supported === true
     }));
-    setText('fp-detail', st.blocker || (st.vault_state === 'ready'
-      ? 'Vault ready. Enrollment can be completed.'
-      : 'Set the Vault password before enrolling a fingerprint.'));
+    setText('fp-detail', st.blocker || (st.ready && st.enrollment_supported === true
+      ? 'Secure enrollment is available. Confirm your identity to begin.'
+      : 'Secure enrollment is unavailable. PIN remains available.'));
     renderFpSecurity(st);
+    // Refresh the static Blue Pulse oval (Ready/unavailable) from live status.
+    var oval = $('sec-fp-oval');
+    if (oval) {
+      oval.dataset.fpVisual = (st.ready === true) ? 'ready' : 'unavailable';
+      oval.dataset.fpVisible = 'true';
+    }
   }
   function renderFpSecurity(st) {
     st = st || fpState;
     if (!st) return;
-    var record = (st.enrollment_record_verified === true) ? 'verified in Vault'
-      : (st.enrollment_record === true ? 'record present (Vault locked)'
-        : (st.vault_state === 'ready' ? 'none' : 'not verifiable until the Vault is unlocked'));
     var state = {
       state: st.state, eligible: st.enrollment_supported, enrolled: st.enrolled,
-      record: record, vault: st.vault_state, scanner_ready: st.ready,
-      unlock_supported: st.unlock_supported, blocker: st.blocker
+      slots: st.slots || [], scanner_ready: st.ready,
+      fingerprint_enrollment_ready: st.ready === true && st.enrollment_supported === true,
+      production_unlock_qualified: st.unlock_supported === true,
+      blocker: st.blocker
     };
     setText('sec-fp-state', json(state));
     var start = $('sec-fp-start');
-    /* Setup stays disabled unless a real secure matcher is present: recording
+    /* Setup stays disabled unless a real secure provider is present: recording
        an "enrolled" flag without a scanner would be a lie the owner would only
        discover at the lock screen. */
     if (start) {
       start.textContent = st.enrolled ? 'Re-enroll fingerprint' : 'Set up fingerprint';
-      start.disabled = !(st.ready && st.vault_state === 'ready');
+      start.disabled = !(st.ready && st.enrollment_supported === true);
       start.title = st.ready ? '' : 'No secure fingerprint provider is available on this build';
+      if (st.unlock_supported !== true) {
+        start.title = 'Enrollment window only; production fingerprint unlock remains disabled';
+      }
     }
+    var verify = $('sec-fp-verify');
+    if (verify) verify.disabled = !(st.ready && st.enrolled && st.ready === true);
     var enable = $('sec-fp-unlock-enable');
-    if (enable) enable.disabled = !(st.ready && st.enrolled && st.vault_state === 'ready');
+    if (enable) enable.disabled = !(st.ready && st.enrolled && st.unlock_supported === true);
     var del = $('sec-fp-delete');
-    if (del) del.disabled = !st.enrolled;
+    if (del) del.disabled = !(st.enrolled && st.deletion_supported === true);
   }
   function loadFp() {
     var t = loadToken.fp = Date.now();
@@ -295,102 +338,686 @@
       if (loadToken.fp === t) renderFp({ success: false, error: String(err && err.message || err) });
     });
   }
-  /* Open the Vault from Settings.  A refusal is shown, never swallowed: the
-     owner must know the Vault did not open and why. */
-  function openVaultForFp(target) {
-    var id = target || 'org.nuxel.Vault';
+
+  function fpOverlay() { return $('fp-enroll-overlay'); }
+  function fpOverlayOpen() { var o = fpOverlay(); return !!(o && !o.hidden); }
+  function setFpOverlayLock(on) {
+    try { document.documentElement.classList.toggle('fp-enroll-locked', !!on); } catch (e) {}
+  }
+  function clearFpCredential() {
+    var input = $('sec-fp-cred');
+    if (input) input.value = '';
+  }
+  function setFpAuthVisible(visible) {
+    var auth = $('fp-enroll-auth'), view = $('fp-enroll-sensor-view');
+    if (auth) auth.hidden = !visible;
+    if (view) view.hidden = visible;
+    if (!visible) {
+      /* The credential must never remain in the DOM after authorization. */
+      clearFpCredential();
+    }
+  }
+  function setFpAnchorState(state) {
+    var anchor = $('fp-enroll-sensor-anchor');
+    if (!anchor) return;
+    anchor.dataset.state = state || '';
+    setFpBluePulse(state || '');
+  }
+  /* Blue Pulse (presentation only): maps the SAME genuine backend-derived
+   * enrollment state (data-state) onto the .nuxel-fp-pulse visual lifecycle.
+   * It never manufactures contact, acquisition, or match; only backend driver
+   * events drive these values. */
+  function setFpBluePulse(state) {
+    var anchor = $('fp-enroll-sensor-anchor');
+    var oval = $('sec-fp-oval');
+    var visual = 'unavailable';
+    var visible = false;
+    // The overlay anchor is hidden until the backend actually starts the
+    // sensor session; the settings card oval shows the static Ready/unavail.
+    if (anchor) {
+      if (!fpState || fpState.ready !== true) visual = 'unavailable';
+      else if (state === 'touch') visual = 'acquiring';
+      else if (state === 'lift') visual = 'processing';
+      else if (state === 'success') visual = 'matched';
+      else if (state === 'error') visual = 'rejected';
+      else if (state === 'cancelled') visual = 'cancelled';
+      else if (state === 'timeout') visual = 'timeout';
+      else visual = 'ready';
+      visible = !anchor.hidden;
+      anchor.dataset.fpVisual = visual;
+      anchor.dataset.fpVisible = visible ? 'true' : 'false';
+    }
+    if (oval) {
+      var ov = (!fpState || fpState.ready !== true) ? 'unavailable' : 'ready';
+      oval.dataset.fpVisual = ov;
+      oval.dataset.fpVisible = 'true';
+    }
+    return visual;
+  }
+  function fpEmbedded() {
+    try { return !!(window.parent && window.parent !== window); } catch (e) { return false; }
+  }
+  function fpSensorRect() {
+    var o = fpOverlay();
+    /* The verified sensor fractions are relative to the PHYSICAL viewport,
+       not to the app iframe (whose box starts below the status bar and ends
+       above the nav strip).  When embedded in the launcher, measure the
+       launcher viewport so the guide lands on the real QBT2000 sensor. */
+    var host = fpEmbedded() ? window.parent : window;
+    var vw = Math.max(1, Number(host.innerWidth) || window.innerWidth || (o && o.clientWidth) || document.documentElement.clientWidth || 360);
+    var vh = Math.max(1, Number(host.innerHeight) || window.innerHeight || (o && o.clientHeight) || document.documentElement.clientHeight || 760);
+    var dpr = Math.max(1, Number(window.devicePixelRatio || 1));
+    var geom = fpState && fpState.sensor_geometry;
+    var verified = geometryVerified(geom);
+    // Verified S10+ lockscreen/QBT2000 under-display geometry: the sensor oval
+    // is horizontally centred, top anchored at 78%, 60% of display width and
+    // 20% of display height.  These fractions come from the live driver's
+    // QBT2000 position tuple and the existing lockscreen alignment.
+    var leftFraction = verified && Number.isFinite(Number(geom.center_x_fraction)) ? Number(geom.center_x_fraction) : 0.5;
+    var topFraction = verified && Number.isFinite(Number(geom.top_fraction)) ? Number(geom.top_fraction) : 0.78;
+    var widthFraction = verified && Number.isFinite(Number(geom.width_fraction)) ? Number(geom.width_fraction) : 0.60;
+    var heightFraction = verified && Number.isFinite(Number(geom.height_fraction)) ? Number(geom.height_fraction) : 0.20;
+    var centerX = leftFraction * vw;
+    var boxH = heightFraction * vh;
+    var centerY = topFraction * vh + boxH / 2;
+    var diameter = Math.max(104, Math.min(vw * widthFraction, vh * heightFraction, vw * 0.64));
+    return {
+      vw: vw, vh: vh, dpr: dpr, scale: dpr,
+      css_px: { width: vw, height: vh },
+      center_x: centerX, center_y: centerY,
+      left_fraction: leftFraction, top_fraction: centerY / vh,
+      top_anchor_fraction: topFraction,
+      width_fraction: widthFraction,
+      height_fraction: heightFraction,
+      diameter: diameter,
+      panel_px: verified && geom.panel_px ? geom.panel_px : { width: 1440, height: 3040 },
+      artwork: 'nuxel-fingerprint.png'
+    };
+  }
+  function geometryVerified(g) {
+    return !!(g && g.verified === true && Number.isFinite(Number(g.top_fraction))
+              && Number.isFinite(Number(g.width_fraction))
+              && Number.isFinite(Number(g.height_fraction)));
+  }
+  function positionFpSensorOverlay() {
+    if (!fpOverlayOpen()) return null;
+    var anchor = $('fp-enroll-sensor-anchor');
+    if (!anchor) return null;
+    var r = fpSensorRect();
+    if (!r) return null;
+    /* Anchor is positioned by its CENTER (translate(-50%,-50%)), so the CSS
+       top is the sensor centre fraction, not the oval's top edge. */
+    anchor.style.left = (r.left_fraction * 100).toFixed(4) + '%';
+    anchor.style.top = (r.top_fraction * 100).toFixed(4) + '%';
+    anchor.style.width = Math.round(r.diameter) + 'px';
+    anchor.style.height = Math.round(r.diameter) + 'px';
+    anchor.dataset.geometry = json(r);
+    /* Embedded: the launcher glass mirror draws the single, viewport-exact
+       penguin over the sensor.  A second in-iframe penguin would be offset by
+       the iframe insets and double-drawn, so keep only the mirrored one. */
+    anchor.style.display = fpEmbedded() ? 'none' : '';
     try {
-      if (window.NuxelBridge && typeof window.NuxelBridge.activateApp === 'function') {
-        Promise.resolve(window.NuxelBridge.activateApp(id, 'fingerprint-setup'))
-          .then(function (r) {
-            if (r && r.success === false) setText('sec-fp-result', 'Could not open ' + id + ': ' + (r.error || 'refused'));
-          }, function (e) {
-            setText('sec-fp-result', 'Could not open ' + id + ': ' + ((e && (e.detail || e.message)) || e));
-          });
-      } else {
-        setText('sec-fp-result', 'Open the Vault app from Home to set/unlock the master password.');
+      document.dispatchEvent(new CustomEvent('nuxel:fp-overlay-geometry', { detail: r }));
+    } catch (e) {}
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'nuxel-fp-overlay-geometry', geometry: r }, window.location.origin);
       }
-    } catch (e) {
-      setText('sec-fp-result', 'Could not open the Vault: ' + e);
-    }
+    } catch (e) {}
+    return r;
   }
-  function startFpEnrollment() {
-    /* The Vault requirement is checked FIRST and stated explicitly: no master
-       password -> say so and offer the Vault; locked -> say so and unlock it. */
-    var vaultErr = fpState && fpState.vault_state && fpState.vault_state !== 'ready'
-      ? fpState.vault_state : null;
-    if (vaultErr) {
-      var vmsg = vaultErr === 'set_vault_password'
-        ? 'Set a Vault master password first: enrollments are stored in the Vault.'
-        : 'Unlock the Vault first: enrollments are stored in the Vault.';
-      setText('sec-fp-result', vmsg + ' Hint: your lockscreen PIN entered twice also works (e.g. 3838 → 38383838).');
-      openVaultForFp();
+  function fpSetPhase(phase) {
+    fpPhase = phase || 'idle';
+    var o = fpOverlay();
+    if (o) o.dataset.phase = fpPhase;
+    var cancelBtn = $('fp-enroll-cancel');
+    var doneBtn = $('fp-enroll-done');
+    var closeBtn = $('fp-enroll-close');
+    var done = fpPhase === 'complete';
+    var terminal = done || fpPhase === 'cancelled' || fpPhase === 'failed' || fpPhase === 'timed_out';
+    if (cancelBtn) { cancelBtn.hidden = terminal; cancelBtn.disabled = terminal; }
+    if (closeBtn) {
+      /* During acquisition the upper-right control is the single Cancel
+         button; after success it becomes Done and never cancels. */
+      closeBtn.hidden = done;
+      closeBtn.disabled = done;
+      closeBtn.textContent = 'Cancel';
+    }
+    if (doneBtn) {
+      doneBtn.hidden = !done;
+      doneBtn.disabled = !done;
+    }
+    var badge = $('fp-enroll-success-badge');
+    if (badge) badge.hidden = !done;
+    var anchor = $('fp-enroll-sensor-anchor');
+    if (anchor) {
+      /* Completed: fade the scanner guide so the 100% confirmation message is
+         never overlapped and the sensor is no longer an interactive target. */
+      anchor.classList.toggle('fp-enroll-sensor-anchor--done', done);
+    }
+    var view = $('fp-enroll-sensor-view');
+    if (view) view.dataset.phase = fpPhase;
+  }
+  function openFpOverlay() {
+    var o = fpOverlay();
+    if (!o) {
+      setText('sec-fp-result', 'Fingerprint enrollment overlay unavailable on this build. Use PIN.');
       return;
     }
-    if (fpState && fpState.ready !== true) {
-      setText('sec-fp-result', 'Enrollment needs a working scanner: '
-        + ((fpState.blocker) || 'the secure fingerprint provider is unavailable on this build.'));
+    if (!fpState || fpState.ready !== true || fpState.enrollment_supported !== true) {
+      setText('sec-fp-result', 'Secure fingerprint enrollment is unavailable on this build. Use PIN.');
       return;
     }
-    setText('sec-fp-result', 'Starting the secure enrollment ceremony…');
-    call('fingerprint', 'ceremony-start', { label: 'Fingerprint' }).then(function (r) {
-      if (!r || r.success !== true) {
-        var msg = (r && (r.detail || r.error)) || 'unavailable';
-        setText('sec-fp-result', 'Enrollment refused: ' + msg);
-        if (r && (r.error === 'vault_locked' || r.error === 'vault_password_required' || r.error === 'vault_unavailable')) {
-          setText('sec-fp-result', 'Enrollment refused: ' + msg + ' Hint: your lockscreen PIN entered twice also works (e.g. 3838 → 38383838).');
-          if (r.guidance && r.guidance.open_app) openVaultForFp(r.guidance.open_app);
-        }
-        return;
-      }
-      fpCeremony = r;
-      var box = $('sec-fp-ceremony');
-      if (box) box.hidden = false;
-      var commit = $('sec-fp-commit'); if (commit) commit.disabled = true;
-      setText('sec-fp-ceremony-status', '0 / 2 touches — ' + (r.instruction || ''));
-    });
+    if (fpPollTimer) { clearTimeout(fpPollTimer); fpPollTimer = null; }
+    fpJobId = null;
+    fpJobSeq++;
+    fpJobTerminal = false;
+    fpLastBackendAt = 0;
+    fpLastJobUpdatedAt = 0;
+    fpJobStartedAt = 0;
+    fpSlowNoticeShown = false;
+    fpSetPhase('authorizing');
+    setFpAuthVisible(true);
+    setText('fp-enroll-auth-status', 'Enter the owner credential to continue. Nothing is sent until you confirm.');
+    setText('fp-enroll-step', 'Owner authorization');
+    setText('fp-enroll-instruction', 'Authorize enrollment');
+    setText('fp-enroll-detail', 'Your identity is verified in secure storage before the sensor starts.');
+    var term = $('fp-enroll-terminal');
+    if (term) { term.hidden = true; term.textContent = ''; term.className = 'fp-enroll-terminal'; }
+    var prog = $('fp-enroll-progress');
+    if (prog) prog.hidden = true;
+    var badge = $('fp-enroll-success-badge');
+    if (badge) badge.hidden = true;
+    setFpAnchorState('');
+    setFpAnchorVisible(false);
+    o.hidden = false;
+    setFpOverlayLock(true);
+    var start = $('sec-fp-start');
+    if (start) start.disabled = true;
+    /* DO NOT open the launcher glass mirror here: at this stage the visible
+       surface is the masked credential form (and its Cancel button).  The
+       mirror is opened only when the backend actually starts the sensor. */
+    var input = $('sec-fp-cred');
+    if (input) { try { input.focus(); } catch (e) {} }
   }
-  function fpTouch(edge) {
-    if (!fpCeremony) { setText('sec-fp-result', 'Start the enrollment first.'); return; }
-    call('fingerprint', 'ceremony-touch', { edge: edge, token: fpCeremony.token }).then(function (r) {
-      if (!r || r.success !== true) {
-        setText('sec-fp-ceremony-status', 'Touch refused: ' + ((r && (r.detail || r.error)) || 'unknown'));
-        return;
-      }
-      setText('sec-fp-ceremony-status', r.edges + ' / 2 edge-to-edge touches');
-      var commit = $('sec-fp-commit'); if (commit) commit.disabled = !r.enough;
-      var lab = $('sec-fp-edge-label'); if (lab) lab.textContent = 'Touch at an edge';
-    });
+  function setFpAnchorVisible(visible) {
+    var anchor = $('fp-enroll-sensor-anchor');
+    if (anchor) anchor.hidden = !visible;
+    if (!visible) setFpAnchorState('');
   }
-  function fpCommit() {
-    if (!fpCeremony) return;
-    call('fingerprint', 'ceremony-commit', { token: fpCeremony.token }).then(function (r) {
-      if (r && r.success === true) {
-        setText('sec-fp-result', 'Fingerprint registered in the Vault (record only; template stays in the TEE).');
-        fpCeremony = null;
-        var box = $('sec-fp-ceremony'); if (box) box.hidden = true;
-        call('security', 'set-biometric-unlock', { enrolled: true }).then(function (){
-          loadSecurity(); loadFp();
+  function fpMirrorOpen() {
+    /* Ask the launcher to draw the viewport-exact penguin over the physical
+       QBT2000 sensor.  Only called once the backend sensor stage is real. */
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'nuxel-fp-overlay', open: true,
+          geometry: fpSensorRect() }, window.location.origin);
+      }
+    } catch (e) {}
+  }
+  function fpMirrorClose() {
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'nuxel-fp-overlay', open: false }, window.location.origin);
+      }
+    } catch (e) {}
+  }
+  function closeFpOverlay(message, kind) {
+    if (fpPollTimer) { clearTimeout(fpPollTimer); fpPollTimer = null; }
+    fpJobId = null;
+    fpJobSeq++;
+    fpJobTerminal = true;
+    fpJobStartedAt = 0;
+    fpLastBackendAt = 0;
+    fpLastJobUpdatedAt = 0;
+    fpSlowNoticeShown = false;
+    setFpOverlayLock(false);
+    clearFpCredential();
+    var o = fpOverlay();
+    if (o) { o.hidden = true; delete o.dataset.phase; }
+    var start = $('sec-fp-start');
+    if (start) start.disabled = !(fpState && fpState.ready === true && fpState.enrollment_supported === true);
+    var term = $('fp-enroll-terminal');
+    if (term) { term.hidden = true; term.textContent = ''; term.className = 'fp-enroll-terminal'; }
+    if (message) setText('sec-fp-result', message);
+    if (kind === 'success') { setText('sec-fp-result', message || 'Fingerprint enrolled in secure storage.'); }
+    fpMirrorClose();
+    fpSetPhase('idle');
+    // Refresh the authoritative backend state after EVERY close, successful or
+    // otherwise, so Settings never shows a stale Enrolled/Not-enrolled line.
+    // The explicit outcome message is re-asserted after the refresh resolves.
+    if (typeof loadFp === 'function') {
+      try {
+        var keep = message || '';
+        Promise.all([loadFp(), loadSecurity()]).then(function () {
+          if (keep) setText('sec-fp-result', keep);
+        }, function () {
+          if (keep) setText('sec-fp-result', keep);
         });
-      } else {
-        setText('sec-fp-ceremony-status', 'Enrollment failed: ' + ((r && (r.detail || r.error)) || 'unknown'));
+      } catch (e) {}
+    }
+  }
+  function fpSetTerminal(text, kind) {
+    var term = $('fp-enroll-terminal');
+    if (!term) return;
+    term.textContent = text || '';
+    term.hidden = !text;
+    term.className = 'fp-enroll-terminal' + (kind ? ' ' + kind : '');
+  }
+  function fpRenderJob(job) {
+    if (!job || !fpOverlayOpen()) return;
+    if (fpJobTerminal) return;  /* stale/late callback must not repaint a terminal state */
+    var type = job.type || (job.event && job.event.type) || 'state';
+    var stage = job.stage || 'acquisition';
+    var msg = job.message || (job.event && job.event.message) || '';
+    var upd = Number(job.updated_at || 0);
+    if (upd && upd !== fpLastJobUpdatedAt) {
+      fpLastJobUpdatedAt = upd;
+      fpLastBackendAt = Date.now();
+    }
+    try {
+      if (window.parent && window.parent !== window) {
+        window.parent.postMessage({ type: 'nuxel-fp-overlay-state',
+          state: { type: type, stage: stage, message: msg,
+                   progress: Number.isFinite(Number(job.progress)) ? Number(job.progress) : null,
+                   terminal: fpJobTerminal } }, window.location.origin);
       }
+    } catch (e) {}
+    var step = $('fp-enroll-step');
+    var inst = $('fp-enroll-instruction');
+    var detail = $('fp-enroll-detail');
+    var progress = Number.isFinite(Number(job.progress)) ? Number(job.progress) : null;
+    if (type === 'touch' || stage === 'starting_sensor') {
+      /* The backend has actually started the QBT2000 sensor session.  Only
+         now does the launcher glass mirror draw the penguin over the real
+         physical sensor position. */
+      setFpAnchorVisible(true);
+      if (type === 'touch' || stage === 'starting_sensor') fpSetPhase('acquiring');
+      fpMirrorOpen();
+    }
+    if (type === 'touch' || stage === 'starting_sensor') {
+      fpSetPhase('acquiring');
+      if (step) setText('fp-enroll-step', 'Touch the scanner');
+      if (inst) setText('fp-enroll-instruction', 'Touch and hold the scanner');
+      if (detail) setText('fp-enroll-detail', 'Keep your finger on the QBT2000 ultrasonic sensor until instructed to lift.');
+      setFpAnchorState('touch');
+    } else if (type === 'lift') {
+      fpSetPhase('reposition');
+      if (step) setText('fp-enroll-step', 'Lift your finger');
+      if (inst) setText('fp-enroll-instruction', 'Lift and reposition');
+      if (detail) setText('fp-enroll-detail', 'The secure sensor accepted this touch. Lift your finger and touch again for the next part of the print.');
+      setFpAnchorState('lift');
+    } else if (type === 'retry') {
+      fpSetPhase('awaiting_touch');
+      if (step) setText('fp-enroll-step', 'Try again');
+      if (inst) setText('fp-enroll-instruction', 'Touch was not accepted');
+      if (detail) setText('fp-enroll-detail', msg || 'Lift your finger and try again using the QBT2000 scanner.');
+      setFpAnchorState('error');
+    } else if (type === 'success') {
+      fpFinishSuccess(job);
+    } else if (type === 'error') {
+      fpFinishFailure(msg || 'The secure service did not complete enrollment.');
+    } else if (type === 'cancelled') {
+      fpFinishFailure('Enrollment cancelled. Nothing was enrolled.', 'cancelled');
+      setText('fp-enroll-step', 'Cancelled');
+      setText('fp-enroll-instruction', 'Enrollment cancelled');
+    } else {
+      if (stage === 'authorization') fpSetPhase('authorizing');
+      else if (stage === 'starting_sensor') fpSetPhase('starting_sensor');
+      else if (stage === 'finalizing') fpSetPhase('finalizing');
+      else if (fpPhase === 'idle' || fpPhase === 'authorizing') fpSetPhase('awaiting_touch');
+      setFpAnchorVisible(true);
+      if (step) setText('fp-enroll-step', stage === 'authorization' ? 'Owner authorization' : (stage === 'finalizing' ? 'Secure completion' : 'Secure sensor session'));
+      if (inst && msg) setText('fp-enroll-instruction', stage === 'authorization' ? 'Authorizing with Gatekeeper' : (stage === 'finalizing' ? 'Finishing enrollment' : msg));
+      if (detail && msg && stage !== 'acquisition') setText('fp-enroll-detail', msg);
+      if (stage === 'starting_sensor') setFpAnchorState('touch');
+    }
+    var prog = $('fp-enroll-progress');
+    if (prog && progress !== null && Number.isFinite(progress) && progress >= 0 && progress <= 100) {
+      prog.hidden = false;
+      var fill = $('fp-enroll-progress-fill');
+      if (fill) fill.style.width = Math.max(0, Math.min(100, Math.round(progress))) + '%';
+      setText('fp-enroll-progress-label', Math.round(progress) + '%');
+    }
+  }
+  function fpShowProgress(pct) {
+    var prog = $('fp-enroll-progress');
+    if (!prog) return;
+    var n = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
+    prog.hidden = false;
+    var fill = $('fp-enroll-progress-fill');
+    if (fill) fill.style.width = n + '%';
+    setText('fp-enroll-progress-label', n + '%');
+  }
+  function fpFinishSuccess(job) {
+    if (fpJobTerminal || fpPhase === 'complete') return;
+    fpJobTerminal = true;
+    fpPhase = 'complete';
+    if (fpPollTimer) { clearTimeout(fpPollTimer); fpPollTimer = null; }
+    fpJobId = null;
+    fpJobSeq++;
+    var step = $('fp-enroll-step');
+    var inst = $('fp-enroll-instruction');
+    var detail = $('fp-enroll-detail');
+    if (step) setText('fp-enroll-step', 'Enrollment complete');
+    if (inst) setText('fp-enroll-instruction', 'Fingerprint enrolled');
+    if (detail) setText('fp-enroll-detail', 'The secure service confirmed genuine enrollment. Press Done to return to Settings.');
+    setFpAnchorState('success');
+    fpShowProgress(100);
+    fpSetTerminal('Fingerprint enrolled in secure storage. Production unlock remains disabled until separately qualified.', 'success');
+    fpSetPhase('complete');
+    fpMirrorClose();
+    var start = $('sec-fp-start');
+    if (start) start.disabled = true;
+    var okMsg = 'Fingerprint enrolled in secure storage. Production unlock remains disabled until separately qualified.';
+    setText('sec-fp-result', okMsg);
+    fpRefreshAfterOutcome(okMsg);
+  }
+  function fpFinishFailure(message, visual) {
+    if (fpJobTerminal || fpPhase === 'complete') return;
+    fpJobTerminal = true;
+    if (fpPollTimer) { clearTimeout(fpPollTimer); fpPollTimer = null; }
+    fpJobId = null;
+    fpJobSeq++;
+    setFpAnchorState(visual || 'error');
+    fpSetTerminal(message || 'Enrollment did not complete. Your existing PIN is unchanged.', 'error');
+    fpSetPhase('failed');
+    fpMirrorClose();
+    var shown = message || 'Enrollment did not complete. Your existing PIN is unchanged.';
+    setText('sec-fp-result', shown);
+    fpRefreshAfterOutcome(shown);
+  }
+  function fpFinishTimeout() {
+    if (fpJobTerminal || fpPhase === 'complete') return;
+    fpJobTerminal = true;
+    fpPhase = 'timed_out';
+    if (fpPollTimer) { clearTimeout(fpPollTimer); fpPollTimer = null; }
+    fpJobId = null;
+    fpJobSeq++;
+    setFpAnchorState('timeout');
+    fpSetTerminal('The secure fingerprint service did not answer in time. Press Close and retry; your PIN is unchanged.', 'error');
+    fpSetPhase('failed');
+    fpMirrorClose();
+    var shown = 'Fingerprint enrollment timed out. Nothing was enrolled. Your existing PIN is unchanged.';
+    setText('sec-fp-result', shown);
+    fpRefreshAfterOutcome(shown);
+  }
+  function fpCheckJobHealth() {
+    /* A stalled or silent backend must never look like a live sensor wait.
+       Report the stall honestly; Cancel/Back stay live the whole time. */
+    if (fpJobTerminal) return;
+    var now = Date.now();
+    if (!fpJobStartedAt) return;
+    if (now - fpJobStartedAt > FP_JOB_HARD_TIMEOUT_MS) {
+      fpFinishTimeout();
+      return;
+    }
+    var last = Math.max(fpLastBackendAt || 0, fpJobStartedAt || 0);
+    if (!fpSlowNoticeShown && now - last > FP_STALL_NOTICE_MS) {
+      fpSlowNoticeShown = true;
+      fpSetTerminal('Waiting for the secure sensor session to report… This can take a moment. Press Cancel or Back to stop.', 'error');
+    }
+  }
+  function fpPollJob(jobId, seq) {
+    if (!fpOverlayOpen() || fpJobId !== jobId || seq !== fpJobSeq || fpJobTerminal) return;
+    fpCheckJobHealth();
+    if (fpJobTerminal) return;
+    authorityCall('fingerprint', 'enrollment-status', { job_id: jobId }).then(function (r) {
+      /* Stale-response guard: a response belonging to an older job, an older
+         poll generation, or a job that already reached a terminal outcome
+         (e.g. a late cancelled/error after success) is dropped. */
+      if (fpJobTerminal || !fpOverlayOpen() || fpJobId !== jobId || seq !== fpJobSeq) return;
+      if (!r || r.success !== true) {
+        fpFinishFailure('Enrollment progress channel was lost. Press Close and retry; your PIN is unchanged.');
+        return;
+      }
+      if (r.status === 'succeeded') {
+        fpFinishSuccess(r);
+        return;
+      }
+      if (r.status === 'failed' || r.status === 'error') {
+        fpFinishFailure((r.event && r.event.message) || r.message) ;
+        return;
+      }
+      if (r.status === 'cancelled') {
+        fpFinishFailure('Enrollment cancelled. Nothing was enrolled.', 'cancelled');
+        return;
+      }
+      fpRenderJob(r);
+      if (fpJobTerminal) return;
+      fpPollTimer = setTimeout(function () { fpPollJob(jobId, seq); }, 280);
+    }, function () {
+      if (fpJobTerminal || !fpOverlayOpen() || fpJobId !== jobId || seq !== fpJobSeq) return;
+      fpPollTimer = setTimeout(function () { fpPollJob(jobId, seq); }, 500);
+    });
+  }
+  function submitFpCredential() {
+    var input = $('sec-fp-cred');
+    var secret = input ? String(input.value || '') : '';
+    if (input) input.value = '';
+    clearFpCredential();
+    input = null;
+    if (!fpOverlayOpen()) return;
+    if (fpPhase !== 'authorizing') return;
+    if (!secret || secret.length < 4 || secret.length > 16) {
+      secret = null;
+      setText('fp-enroll-auth-status', 'A 4 to 16 character owner credential is required. Nothing was changed.');
+      return;
+    }
+    if (!fpState || fpState.ready !== true || fpState.enrollment_supported !== true) {
+      secret = null;
+      setText('fp-enroll-auth-status', 'Secure fingerprint enrollment is unavailable on this build. Use PIN.');
+      return;
+    }
+    if (!settingsBridgeIdentityOk()) {
+      secret = null;
+      setText('fp-enroll-auth-status', 'Fingerprint enrollment requires the authenticated Settings surface. Refresh Settings and try again.');
+      return;
+    }
+    var cont = $('sec-fp-cred-continue'), cancel = $('sec-fp-cred-cancel');
+    if (cont) cont.disabled = true;
+    if (cancel) cancel.disabled = true;
+    /* Obtain a fresh launcher-minted token before the credential leaves the
+       page. This is the owner-authority exchange, not a self-bootstrap token. */
+    setText('fp-enroll-auth-status', 'Authorizing with the authenticated Settings launcher…');
+    authorityCall('fingerprint', 'start-enrollment', { credential: secret })
+      .then(function (r) {
+        secret = null;
+        if (cont) cont.disabled = false;
+        if (cancel) cancel.disabled = false;
+        if (!r || r.success !== true) {
+          setText('fp-enroll-auth-status', 'Enrollment did not start: ' +
+            ((r && (r.error || r.detail)) || 'authorization failed') +
+            '. Your existing PIN is unchanged.');
+          return;
+        }
+        fpJobId = (r.job_id || (r.job && r.job.job_id) || '');
+        if (!fpJobId) {
+          setText('fp-enroll-auth-status', 'The bridge did not return an enrollment job. Nothing was enrolled.');
+          return;
+        }
+        /* Do not restart a job that already reached a terminal outcome. */
+        if (fpJobTerminal || fpPhase === 'complete') return;
+        fpJobStartedAt = Date.now();
+        fpLastBackendAt = 0;
+        fpLastJobUpdatedAt = 0;
+        fpSlowNoticeShown = false;
+        var seq = ++fpJobSeq;
+        setFpAuthVisible(false);
+        fpSetPhase('starting_sensor');
+        setFpAnchorVisible(true);
+        setFpAnchorState('');
+        setText('fp-enroll-step', 'Secure sensor session');
+        setText('fp-enroll-instruction', 'Starting the QBT2000 sensor…');
+        setText('fp-enroll-detail', 'Waiting for the secure fingerprint service to confirm the sensor session.');
+        positionFpSensorOverlay();
+        /* The job is already running on the bridge; poll real backend state.
+           The touch instruction is shown by fpRenderJob only when the TA
+           actually reports a live touch round-trip (ENROLL_TOUCH). */
+        fpPollJob(fpJobId, seq);
+      }, function (err) {
+        secret = null;
+        if (cont) cont.disabled = false;
+        if (cancel) cancel.disabled = false;
+        setText('fp-enroll-auth-status', 'Enrollment request failed: ' + (err && err.message || err));
+      });
+  }
+  function fpCloseCompleted() {
+    /* Closing a SUCCESSFUL screen is never a cancellation: no cancel RPC,
+       no template deletion, just return to Settings and refresh status. */
+    var msg = 'Fingerprint enrolled in secure storage. Production unlock remains disabled until separately qualified.';
+    fpMirrorClose();
+    closeFpOverlay(msg, 'success');
+    fpRefreshAfterOutcome(msg);
+  }
+  function fpRefreshAfterOutcome(message) {
+    /* Refresh the authoritative backend status, then re-assert the explicit
+       outcome line so a status refresh never erases a cancel/failure/success
+       message with the generic "No fingerprint registered yet". */
+    var keep = message || '';
+    try {
+      Promise.all([loadFp(), loadSecurity()]).then(function () {
+        if (keep) setText('sec-fp-result', keep);
+      }, function () {
+        if (keep) setText('sec-fp-result', keep);
+      });
+    } catch (e) {
+      if (keep) setText('sec-fp-result', keep);
+    }
+  }
+  function fpCancelEnrollment() {
+    /* Completion and cancellation are mutually exclusive: once complete,
+       every cancel/close/back path becomes a normal Done close. */
+    if (fpPhase === 'complete') { fpCloseCompleted(); return; }
+    if (fpJobTerminal) { closeFpOverlay('', ''); return; }
+    if (fpPollTimer) { clearTimeout(fpPollTimer); fpPollTimer = null; }
+    fpJobSeq++;
+    var jobId = fpJobId;
+    fpJobId = null;
+    clearFpCredential();
+    fpJobTerminal = true;
+    fpPhase = 'cancelled';
+    var consumed = false;
+    var finish = function () {
+      if (consumed) return;
+      consumed = true;
+      closeFpOverlay('Enrollment cancelled. Nothing was enrolled.', '');
+    };
+    if (!jobId) { finish(); return; }
+    /* Cancel via the backend: BAuth_Cancel (cmd 10) is invoked by the
+       qualified native path. No credential was stored by this RPC. */
+    authorityCall('fingerprint', 'cancel', { job_id: jobId }).then(finish, finish);
+  }
+  var fpVerifyBusy = false;
+  var fpVerifyStopped = false;
+  var fpVerifyCancelled = false;
+  var fpVerifyPollTimer = null;
+  function fpVerifyProgress() {
+    if (!fpVerifyBusy || fpVerifyCancelled) return;
+    authorityCall('fingerprint', 'recognition-status', {}).then(function (st) {
+      if (!fpVerifyBusy || fpVerifyCancelled || document.hidden) return;
+      if (st && st.active && (st.stage === 'waiting' || st.stage === 'acquisition')) {
+        fpMirrorOpen();
+        var message = st.stage === 'acquisition' ? 'Touch the physical QBT2000 scanner. Recognition does not unlock.' : 'Scanner authorized. Waiting for acquisition.';
+        setText('sec-fp-result', message);
+        var oval = $('sec-fp-oval');
+        if (oval) { oval.dataset.fpVisual = st.visual; oval.dataset.fpVisible = 'true'; }
+        if (fpEmbedded()) window.parent.postMessage({ type: 'nuxel-fp-overlay-state',
+          state: { operation: 'recognition', visual: st.visual, message: message } }, window.location.origin);
+      }
+      fpVerifyPollTimer = setTimeout(fpVerifyProgress, 300);
+    }, function () {
+      fpVerifyCancel();
+    });
+  }
+  function fpVerifyOpen() {
+    if (fpVerifyBusy || fpVerifyStopped) return;
+    if (!fpState || fpState.ready !== true || fpState.enrolled !== true) {
+      setText('sec-fp-result', 'No verified enrolled fingerprint is available to recognize.');
+      return;
+    }
+    var box = $('sec-fp-verify-box');
+    var input = $('sec-fp-verify-cred');
+    if (box) box.hidden = false;
+    setText('sec-fp-result', 'Authorize recognition privately. The finger is not read until owner authorization succeeds. Production unlock remains disabled.');
+    if (input) { try { input.focus(); } catch (e) {} }
+  }
+  function fpVerifyCancel() {
+    fpVerifyCancelled = true;
+    fpVerifyStopped = fpVerifyBusy || fpVerifyStopped;
+    var abort = $('sec-fp-verify-abort'); if (abort) abort.hidden = true;
+    if (fpVerifyPollTimer) clearTimeout(fpVerifyPollTimer);
+    fpMirrorClose();
+    if (fpVerifyBusy) authorityCall('fingerprint', 'cancel', {});
+    var box = $('sec-fp-verify-box');
+    var input = $('sec-fp-verify-cred');
+    if (input) input.value = '';
+    if (box) box.hidden = true;
+    setText('sec-fp-result', 'Recognition cancelled. Nothing was authenticated.');
+  }
+  function fpVerifyRun() {
+    var input = $('sec-fp-verify-cred');
+    if (fpVerifyBusy || fpVerifyStopped) {
+      if (input) input.value = '';
+      return;
+    }
+    var secret = input ? String(input.value || '') : '';
+    if (input) input.value = '';
+    if (!secret || secret.length < 4 || secret.length > 16) {
+      setText('sec-fp-result', 'Enter the owner credential to authorize recognition.');
+      return;
+    }
+    var box = $('sec-fp-verify-box');
+    fpVerifyBusy = true;
+    var abort = $('sec-fp-verify-abort'); if (abort) abort.hidden = false;
+    fpVerifyCancelled = false;
+    var run = $('sec-fp-verify-run');
+    if (run) run.disabled = true;
+    if (box) box.hidden = true;
+    setText('sec-fp-result', 'Owner authorization in progress. Touch the QBT2000 scanner only when prompted.');
+    var pending = authorityCall('fingerprint', 'verify', { unlock: false, credential: secret });
+    secret = '';
+    fpVerifyPollTimer = setTimeout(fpVerifyProgress, 300);
+    pending.then(function (r) {
+      secret = '';
+      fpVerifyBusy = false;
+      if (abort) abort.hidden = true;
+      if (fpVerifyPollTimer) clearTimeout(fpVerifyPollTimer);
+      fpMirrorClose();
+      if (fpVerifyCancelled) { if (run) run.disabled = true; return; }
+      if (r && r.success === true && r.matched === true && r.authenticated === false) {
+        setText('sec-fp-result', 'Fingerprint recognized (non-unlocking security check). Production unlock remains disabled.');
+      } else {
+        fpVerifyStopped = true;
+        setText('sec-fp-result', 'Recognition stopped: ' + ((r && r.error) || 'unconfirmed_result') + '. No authentication was granted. Do not retry.');
+      }
+      if (run) run.disabled = fpVerifyStopped;
+    }, function () {
+      secret = '';
+      fpVerifyBusy = false;
+      if (abort) abort.hidden = true;
+      fpVerifyStopped = true;
+      if (fpVerifyPollTimer) clearTimeout(fpVerifyPollTimer);
+      fpMirrorClose();
+      setText('sec-fp-result', 'Recognition could not be completed. No authentication was granted. Do not retry.');
     });
   }
   function fpDelete() {
-    call('fingerprint', 'delete', {}).then(function () {
-      call('security', 'set-biometric-unlock', { enrolled: false }).then(function () {
-        setText('sec-fp-result', 'Fingerprint record removed from the Vault.');
-        loadSecurity(); loadFp();
-      });
+    call('fingerprint', 'delete', {}).then(function (r) {
+      if (!r || r.success !== true || r.deleted !== true) {
+        setText('sec-fp-result', 'Secure deletion unavailable: ' + ((r && (r.detail || r.error)) || 'unknown'));
+        return;
+      }
+      setText('sec-fp-result', 'Secure fingerprint deleted.');
+      loadSecurity(); loadFp();
     });
   }
   function fpEnableUnlock() {
     call('security', 'set-biometric-unlock', { enabled: true }).then(function (r) {
-      if (r && r.success === false) {
+      if (!r || r.success !== true) {
         setText('sec-fp-result', 'Refused: ' + ((r && (r.detail || r.error)) || 'unknown'));
       } else {
-        setText('sec-fp-result', 'Fingerprint is now set. When the scanner provider is available the lockscreen shows it; the PIN button stays below it.');
+        setText('sec-fp-result', 'Fingerprint is set. Production fingerprint unlock remains disabled until separately qualified; the PIN button stays available.');
         loadSecurity();
       }
       loadFp();
@@ -574,7 +1201,7 @@
   var patternPin = null;
   function presetValue(kind) {
     var pin = $('sec-pin'), p2 = $('sec-pin2');
-    var def = (kind === 'pattern' || kind === 'fingerprint') ? '3838' : '';
+    var def = '';
     var v = pin && pin.value ? pin.value : def;
     var v2 = p2 && p2.value ? p2.value : v;
     return { v: v, v2: v2 };
@@ -786,20 +1413,91 @@
   wire('sec-pattern-clear', function () { patternReset(true); });
   wire('sec-policy-unlimited', function () { setPolicy('unlimited'); });
   wire('sec-policy-limited', function () { setPolicy('limited'); });
-  wire('sec-fp-start', startFpEnrollment);
-  wire('sec-fp-commit', fpCommit);
+  wire('sec-fp-start', openFpOverlay);
+  wire('sec-fp-cred-continue', submitFpCredential);
+  wire('sec-fp-cred-cancel', fpCancelEnrollment);
+  /* Upper-right corner control: Cancel while acquiring, Done once complete.
+     The Done click path goes through fpCloseCompleted, never the cancel RPC. */
+  wire('fp-enroll-close', function () {
+    if (fpPhase === 'complete') fpCloseCompleted();
+    else fpCancelEnrollment();
+  });
+  wire('fp-enroll-done', fpCloseCompleted);
+  wire('fp-enroll-cancel', fpCancelEnrollment);
+  (function () {
+    var fpCred = $('sec-fp-cred');
+    if (fpCred) {
+      fpCred.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { ev.preventDefault(); submitFpCredential(); }
+      });
+    }
+    var o = $('fp-enroll-overlay');
+    if (o) {
+      o.addEventListener('click', function (ev) {
+        /* Tapping the dimmed backdrop closes a completed screen normally; while
+           acquiring it is treated like Cancel (as before). */
+        if (ev.target === o) {
+          if (fpPhase === 'complete') fpCloseCompleted();
+          else fpCancelEnrollment();
+        }
+      });
+    }
+    window.addEventListener('resize', function () {
+      if (fpOverlayOpen()) positionFpSensorOverlay();
+    });
+    window.addEventListener('orientationchange', function () {
+      if (fpOverlayOpen()) setTimeout(positionFpSensorOverlay, 180);
+    });
+    window.addEventListener('message', function (ev) {
+      if (ev.origin !== window.location.origin || !ev.data) return;
+      if (ev.data.type === 'nuxel-fp-overlay-redraw' && fpOverlayOpen()) positionFpSensorOverlay();
+    });
+    document.addEventListener('visibilitychange', function () {
+      if (document.hidden && fpVerifyBusy) fpVerifyCancel();
+      if (document.hidden && fpOverlayOpen() && fpJobId && !fpJobTerminal) fpCancelEnrollment();
+    });
+    /* Back (hardware/nav) must cancel the enrollment and return to Settings,
+       never trap the owner in the fullscreen overlay.  The launcher calls
+       this same-origin API first for PWA Back (see Nuxel Home _pwaBack). */
+    try {
+      window.NuxelBack = {
+        canGoBack: function () { return fpOverlayOpen(); },
+        back: function () {
+          if (!fpOverlayOpen()) return false;
+          /* Completed screen: Back is a normal Done close, never cancel/delete. */
+          if (fpPhase === 'complete') fpCloseCompleted();
+          else fpCancelEnrollment();
+          return true;
+        },
+        status: function () { return fpOverlayOpen() ? 'handled' : 'at_root'; }
+      };
+    } catch (e) {}
+    document.addEventListener('keydown', function (ev) {
+      if ((ev.key === 'Escape' || ev.key === 'BrowserBack') && fpOverlayOpen()) {
+        ev.preventDefault();
+        if (fpPhase === 'complete') fpCloseCompleted();
+        else fpCancelEnrollment();
+      }
+    });
+    window.addEventListener('message', function (ev) {
+      if (ev.origin !== window.location.origin || !ev.data) return;
+      if (ev.data.type === 'nuxel-fp-overlay-cancel') {
+        if (fpVerifyBusy) { fpVerifyCancel(); return; }
+        /* A cancel from the launcher must never rewrite a completed screen. */
+        if (fpOverlayOpen() && fpPhase !== 'complete') fpCancelEnrollment();
+      }
+    });
+  })();
   wire('sec-fp-delete', fpDelete);
   wire('sec-fp-unlock-enable', fpEnableUnlock);
-  wire('sec-fp-vault', function () { if (window.NuxelBridge && window.NuxelBridge.activateApp) window.NuxelBridge.activateApp('org.nuxel.Vault', 'fingerprint'); });
+  wire('sec-fp-verify', fpVerifyOpen);
+  wire('sec-fp-verify-cancel', fpVerifyCancel);
+  wire('sec-fp-verify-abort', fpVerifyCancel);
+  wire('sec-fp-verify-run', fpVerifyRun);
   wire('fp-security-tab', function () {
     var tab = document.querySelector('.tab[data-tab="security"]');
     if (tab) tab.click();
   });
-  document.querySelectorAll('#sec-fp-ceremony [data-edge]').forEach(function (b) {
-    b.addEventListener('click', function () { fpTouch(b.dataset.edge); });
-  });
-  var oval = $('sec-fp-oval');
-  if (oval) oval.addEventListener('click', function () { fpTouch(oval.dataset.edge || 'left'); });
   wire('software-refresh', loadSoftware);
   wire('software-open', openSoftware);
 })();

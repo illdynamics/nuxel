@@ -285,7 +285,7 @@ def test_capability_registry():
     print('[P1] one canonical capability registry')
     ids, _ = _canonical_ids()
     check(bool(ids), 'canonical capabilities.json is readable')
-    for required in ('system_inspect', 'network', 'microphone'):
+    for required in ('system_inspect', 'network', 'microphone', 'fingerprint_enroll'):
         check(required in ids, 'canonical registry declares %s' % required)
     api = open(os.path.join(SRC, 'api.py')).read()
     bridge_src = open(os.path.join(SRC, 'bridge.py')).read()
@@ -443,11 +443,43 @@ def test_live_http_identity():
         os.unlink(secret_file.name)
 
 
+def test_fingerprint_enroll_grant_gate_is_settings_only():
+    print('[P1] fingerprint enrollment uses the persisted permission grant')
+    api = load_module('g0_api_fp', 'api.py')
+    handler = api.BridgeAPIHandler.__new__(api.BridgeAPIHandler)
+
+    # Settings identity alone is insufficient without the persisted grant.
+    handler._permd = lambda args: {'success': False, 'denied': True, 'rc': 1}
+    check(handler._fingerprint_enroll_granted('nuxel-settings') is False,
+          'Settings without fingerprint_enroll is denied')
+    check(handler._fingerprint_enroll_granted('org.nuxel.Files') is False,
+          'unrelated app is denied before any grant query')
+
+    # The narrow permission decision suffices only for the two exact
+    # Settings identities; no wildcard or other owner app participates.
+    calls = []
+    def granted(args):
+        calls.append(args)
+        return {'success': True, 'denied': False, 'rc': 0}
+    handler._permd = granted
+    check(handler._fingerprint_enroll_granted('nuxel-settings') is True,
+          'exact Settings identity with fingerprint_enroll passes')
+    check(handler._fingerprint_enroll_granted('org.nuxel.Settings') is True,
+          'legacy Settings alias with fingerprint_enroll passes')
+    check(handler._fingerprint_enroll_granted('org.nuxel.Home') is False,
+          'Home is not authorized for fingerprint enrollment')
+    check(handler._fingerprint_enroll_granted('org.nuxel.Permissions') is False,
+          'Permissions app is not authorized for fingerprint enrollment')
+    check(all(c[0] == 'check' and c[2] == 'fingerprint_enroll' for c in calls),
+          'only a read-only exact-capability check is issued')
+
+
 if __name__ == '__main__':
     test_identity_boundary()
     test_http_auth_defaults()
     test_grant_semantics()
     test_capability_registry()
+    test_fingerprint_enroll_grant_gate_is_settings_only()
     test_live_http_identity()
     print('\nALL PASS' if not FAILURES else '\n%d FAILURES' % len(FAILURES))
     raise SystemExit(1 if FAILURES else 0)

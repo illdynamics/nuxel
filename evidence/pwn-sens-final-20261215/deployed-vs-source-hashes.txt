@@ -1,0 +1,51 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+captured_at=2026-12-15T11:14:20Z
+=== source checkout (host repo is on workstation; handset /nuxel is not a git clone) ===
+388831a54b031b32b233909ddef8612e70387860196e6be26c3832e0aaa39dd5  /nuxel/services/nuxel-orientation/nuxel-orientationd
+cff4e988181d9b14f17960e7c39952d7f9e5207374160546bab896cb41a9d1e8  /nuxel/services/nuxel-orientation/nuxel_orientation/__init__.py
+69f376b389678d1f350939af4c5c96b22584d4eb9923be2ea61a5af515b7691c  /nuxel/services/nuxel-orientation/nuxel_orientation/apply.py
+7176c63b8b28e4807ec3830afc06f7e8d1e1f10d95e3c38ea7faab14cbce8efa  /nuxel/services/nuxel-orientation/nuxel_orientation/policy.py
+6486fbe101aa968a11a26940a236c07431b6377f045be1bce674a8a0c91d2499  /nuxel/services/nuxel-orientation/nuxel_orientation/sensors.py
+6161610b5c6d509c30622d03a8f2edf5bbca5eb68b6d1edf56b715a8d44e7f56  /nuxel/configs/nuxel/orientation/orientation.json
+9ff70d24f7e809821b3bd9d9ac593bf93d6ce0f92a4eeb009a761a881db04d20  /nuxel/services/nuxel-orientation/systemd/nuxel-orientationd.service
+=== deployed ===
+dbd66b92fecbaa901317743fd4695288b55ebef57063233b40fff8a3eeb9bf88  /usr/libexec/nuxel/nuxel-orientationd
+cff4e988181d9b14f17960e7c39952d7f9e5207374160546bab896cb41a9d1e8  /usr/libexec/nuxel/nuxel_orientation/__init__.py
+69f376b389678d1f350939af4c5c96b22584d4eb9923be2ea61a5af515b7691c  /usr/libexec/nuxel/nuxel_orientation/apply.py
+7176c63b8b28e4807ec3830afc06f7e8d1e1f10d95e3c38ea7faab14cbce8efa  /usr/libexec/nuxel/nuxel_orientation/policy.py
+3df9e3e67bf0d8dc70b9517f63925279c16c92ac8485abe18f499a5496ac6f6a  /usr/libexec/nuxel/nuxel_orientation/scopes.py
+83053b4822802570c347ac260cc3a9e9c11cb44231b0491247f4ccd6e289f6cc  /usr/libexec/nuxel/nuxel_orientation/sensors.py
+6161610b5c6d509c30622d03a8f2edf5bbca5eb68b6d1edf56b715a8d44e7f56  /etc/nuxel/orientation/orientation.json
+9ff70d24f7e809821b3bd9d9ac593bf93d6ce0f92a4eeb009a761a881db04d20  /etc/systemd/system/nuxel-orientationd.service
+=== installed bridge (if any) ===
+lrwxrwxrwx. 1 root root     9 Nov 13 13:13 /etc/systemd/system/nuxel-ssp-bridge.service -> /dev/null
+-rwxr-xr-x. 1 root root 13585 Nov 13 12:15 /usr/libexec/nuxel/nuxel-ssp-bridge
+=== rootfs version ===
+v0.9.69-beta
+=== boot/root hashes (read-only) ===
+c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3  /dev/sda14
+4cc71d6277e020cdec729b85934cfb6111e9abee8db2fbcc344aad3173335d87  /dev/sda15
+9ffa1426a4ef7d1187779a14f22ec4b8cb4c2ab473b6626304a77030d9966fc7  /dev/sda16
+=== kernel tree and built artifact ===
+73727632c8637ddd5027598e78dc0472e2dd27d7
+CONFIG_SENSORS_SSP=y
+CONFIG_SENSORS_SSP_BBD=y
+CONFIG_SENSORS_SSP_LSM6DSO=y
+30428ceb3626e358f8368c4509f49392a707d22bab9c4fbc147e9fd26735693e  drivers/sensorhub/brcm/ssp_bbd.c
+ecf8ad50f94f924cc54fea8ca38008bdcec8137f0221c4340c759f4e1612e0cd  drivers/sensorhub/brcm/ssp_sysfs.c
+1bb14bd2f074d51dc77c3691a459254914d0633283de3fd15106214b33b8930f  drivers/sensorhub/brcm/ssp_dev.c
+0f2fc0d6270264a82617656d485fbfd59d9da1a9e009c484d789e9b15ee9588a  drivers/sensorhub/brcm/bbdpl/bcm_gps_spi.c
+33bb3ee6fd67e8a98a2592f62ec323b8b341b9b0727150ce326b6c7ed5bfcebe  drivers/sensorhub/brcm/bbdpl/bbd.c
+2635f24b226d8da19c37acc80db507a614b27ae3a21fff5628451c5e06f9a37a  drivers/spi/spi-s3c64xx.c
+53a866a3099cb7d45c8cca90fc97f5da51a970c3a1999d60b758f3cf92824424  arch/arm64/boot/Image.gz
+7e5ca54a59fdbac53b671fc59ec46639f1e77181793e9487fc5cf153b039ed08  vmlinux
+=== running ===
+Linux WIN-CLIENT 4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026 aarch64 GNU/Linux

@@ -1,0 +1,40 @@
+{
+  "schema": "nuxel.fingerprint-tests/1",
+  "recorded_utc": "2026-12-14",
+  "scope": "offline tests only; no hardware result is claimed by any passing test",
+  "commands": [
+    {
+      "id": "fingerprint_fail_closed",
+      "cmd": "python3 -m pytest -q tests/pwn-finger/",
+      "purpose": "fail-closed provider + vendor-input allowlist"
+    },
+    {
+      "id": "pin_fallback",
+      "cmd": "python3 -m pytest -q tests/pwnage110000/test_security_provider_pin_fallback.py",
+      "purpose": "independent PIN fallback regression"
+    },
+    {
+      "id": "lock_security",
+      "cmd": "python3 -m pytest -q tests/v086/test_lock_security.py",
+      "purpose": "lock security regression"
+    },
+    {
+      "id": "git_diff_check",
+      "cmd": "git diff --check",
+      "purpose": "whitespace sanity"
+    }
+  ],
+  "results_at_time_of_record": {
+    "tests_pwn_finger": "14 passed",
+    "pin_fallback": "8 passed",
+    "lock_security": "6 passed",
+    "git_diff_check": "clean (no output)",
+    "total": "28 passed across three offline suites",
+    "a80_a84": "not affected by this change (compare tool allowlist + test only); not re-run",
+    "note": "mock/fixture results only; no hardware result claimed"
+  },
+  "separation": {
+    "mock_or_fixture": "clearly separated from hardware results",
+    "hardware_results": "NONE claimed; hardware enrollment/match/unlock remain BLOCKED"
+  }
+}

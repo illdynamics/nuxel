@@ -95,9 +95,20 @@ fi
 # boot) WirePlumber exits and must reconnect, otherwise the default sink and
 # source remain unpublished for the rest of the boot.
 start_wireplumber() {
+  # This supervisor must survive a WirePlumber crash: the script runs under
+  # `set -e`, and a non-zero `wireplumber` exit inside the loop body would
+  # otherwise kill the whole subshell after the first crash (the BlueZ SPA
+  # teardown can abort libc on some exits), leaving the session with no
+  # WirePlumber and therefore no default sink / no BlueZ A2DP endpoints.
   while :; do
-    wireplumber >>/run/nuxel-wireplumber.out 2>&1
-    rc=$?
+    # Nuxel runs PipeWire/WirePlumber as a root systemwide session without a
+    # graphical logind seat.  WirePlumber 0.5's default "main" profile enables
+    # logind seat monitoring for the BlueZ monitor, which leaves the BlueZ SPA
+    # monitor offline (seat0 is offline) and suppresses A2DP endpoint
+    # registration.  The upstream main-systemwide profile disables only that
+    # user-session dependency and keeps hardware.audio/hardware.bluetooth.
+    rc=0
+    wireplumber -p main-systemwide >>/run/nuxel-wireplumber.out 2>&1 || rc=$?
     log "wireplumber exited rc=$rc; restarting in 1s"
     sleep 1
   done
