@@ -349,6 +349,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._staged = None            # (final_path, work_path, staged_name)
         self._rec_started = 0.0         # recording start (not preview start)
         self._unverified_wake = False
+        self._reconnects = 0           # bounded preview reconnect budget
         self._status_id = GLib.timeout_add_seconds(15, self._refresh_status_line)
         self.connect("close-request", self._on_close)
         self.connect("notify::is-active", self._focus_changed)
@@ -596,6 +597,18 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         gst = self._gst
         msg = self._stream.get_bus().pop_filtered(gst.MessageType.ERROR | gst.MessageType.EOS)
         if msg:
+            if (not self._recording and self._reconnects < 3):
+                # A provider generation can end on its own; the supervisor
+                # restarts it within two seconds.  Re-open the preview a
+                # bounded number of times instead of leaving the window
+                # silently dead.  Recording keeps honest failure semantics.
+                detail = (msg.parse_error()[0].message
+                          if msg.type == gst.MessageType.ERROR else "stream ended")
+                self._reconnects += 1
+                self._stop_stream()
+                self._message.set_text("Camera stream ended (%s); reconnecting..." % detail)
+                GLib.idle_add(lambda: (self._request(False), False)[1])
+                return False
             if msg.type == gst.MessageType.ERROR:
                 raise RuntimeError(msg.parse_error()[0].message)
             if not self._finishing or self._frame is None:
@@ -702,6 +715,8 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._unverified_wake = False
             self._verified = True
             self._expected_ns = 0
+        if verified and self._frame is not None:
+            self._reconnects = 0
         self._checking = False
         self._checked = time.monotonic()
 

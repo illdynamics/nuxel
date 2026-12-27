@@ -2048,6 +2048,8 @@ int main(int argc, char **argv) {
      * more than 5 consecutive recoveries without frame progress ends the
      * generation for the provider's fresh-engine restart. */
     int starve_recycles = 0;
+    /* MemFd compatibility cadence guard state (see the capture-loop guard). */
+    int memfd_decimate_flip = 0, memfd_decimate_logged = 0;
     uint64_t src_at_recycle = 0;
     /* Consumer-aware hardware gating (Mission 13): the published node stays
      * alive for portal discovery, but the physical sensor only streams while a
@@ -2070,7 +2072,11 @@ int main(int argc, char **argv) {
                 if (!streaming) {
                     if (gpu_raw_dmabuf) {
                         int nfd = v4l2_recycle_raw_idle(fd, dev, m, l, queued, &r, iw, ih);
-                        if (nfd < 0) break;
+                        if (nfd < 0) {
+                            fprintf(stderr, "isp: in-generation V4L2 recycle failed after %llu frames; ending generation\n",
+                                    (unsigned long long)frames);
+                            break;
+                        }
                         fd = nfd; p.fd = fd; streaming = 1;
                         fprintf(stderr, "isp: consumer linked; RAW capture generation renewed (%u bufs)\n", r.count);
                         continue;
@@ -2130,7 +2136,12 @@ int main(int argc, char **argv) {
         if (!raw_inflight) raw_fence_wait_ticks = 0;
         int poll_ms = raw_inflight ? 100 : 3000;
         int pr = poll(&p, 1, poll_ms);
-        if (pr < 0) { if (errno == EINTR) continue; break; }
+        if (pr < 0) {
+            if (errno == EINTR) continue;
+            fprintf(stderr, "isp: capture poll failed errno=%d (%s) after %llu frames; ending generation\n",
+                    errno, strerror(errno), (unsigned long long)frames);
+            break;
+        }
         if (stop) break;
         if (pr == 0 && raw_inflight) {
             pw_stream_trigger_process(pw_stream);
@@ -2150,10 +2161,18 @@ int main(int argc, char **argv) {
                 int nfd = gpu_raw_dmabuf
                     ? v4l2_recycle_raw_idle(fd, dev, m, l, queued, &r, iw, ih)
                     : v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
-                if (nfd < 0) break;
+                if (nfd < 0) {
+                    fprintf(stderr, "isp: in-generation V4L2 recycle failed after %llu frames; ending generation\n",
+                            (unsigned long long)frames);
+                    break;
+                }
                 fd = nfd; p.fd = fd; timeouts = 0; eagain = 0;
                 starve_recycles++; src_at_recycle = src_frames;
-                if (starve_recycles > 5) break;
+                if (starve_recycles > 5) {
+                    fprintf(stderr, "isp: starvation recycle budget exhausted (%d recycles without frame progress, src_frames=%llu); ending generation\n",
+                            starve_recycles, (unsigned long long)src_frames);
+                    break;
+                }
                 continue;
             }
             if (pr > 0) {
@@ -2168,10 +2187,18 @@ int main(int argc, char **argv) {
                             ? v4l2_recycle_raw_idle(fd, dev, m, l, queued, &r, iw, ih)
                             : v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
                         timeouts = 0;
-                        if (nfd < 0) break;
+                        if (nfd < 0) {
+                            fprintf(stderr, "isp: in-generation V4L2 recycle failed after %llu frames; ending generation\n",
+                                    (unsigned long long)frames);
+                            break;
+                        }
                         fd = nfd; p.fd = fd;
                         starve_recycles++; src_at_recycle = src_frames;
-                        if (starve_recycles > 5) break;
+                        if (starve_recycles > 5) {
+                            fprintf(stderr, "isp: starvation recycle budget exhausted (%d recycles without frame progress, src_frames=%llu); ending generation\n",
+                                    starve_recycles, (unsigned long long)src_frames);
+                            break;
+                        }
                     }
                 }
             } else {
@@ -2182,10 +2209,18 @@ int main(int argc, char **argv) {
                         ? v4l2_recycle_raw_idle(fd, dev, m, l, queued, &r, iw, ih)
                         : v4l2_recycle(fd, dev, m, l, queued, &r, iw, ih);
                     timeouts = 0;
-                    if (nfd < 0) break;
+                    if (nfd < 0) {
+                        fprintf(stderr, "isp: in-generation V4L2 recycle failed after %llu frames; ending generation\n",
+                                (unsigned long long)frames);
+                        break;
+                    }
                     fd = nfd; p.fd = fd;
                     starve_recycles++; src_at_recycle = src_frames;
-                    if (starve_recycles > 5) break;
+                    if (starve_recycles > 5) {
+                        fprintf(stderr, "isp: starvation recycle budget exhausted (%d recycles without frame progress, src_frames=%llu); ending generation\n",
+                                starve_recycles, (unsigned long long)src_frames);
+                        break;
+                    }
                 }
             }
             continue;
@@ -2205,11 +2240,39 @@ int main(int argc, char **argv) {
         if (slot_cnt < step) {
             /* intentional source frame: requeue immediately, do not demosaic */
             converted++;
-            if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; else break;
+            if (ioctl(fd, VIDIOC_QBUF, &b) == 0) { queued[b.index] = 1; } else { fprintf(stderr, "isp: V4L2 QBUF failed errno=%d (%s) after %llu frames; ending generation\n", errno, strerror(errno), (unsigned long long)frames); break; }
             continue;
         }
         slot_cnt = 0;
         if (b.bytesused == raw_sz && !(b.flags & V4L2_BUF_FLAG_ERROR)) {
+            /* MemFd compatibility cadence guard: a consumer that negotiated
+             * plain NV12 MemFd on a source faster than the 30 fps preview
+             * cadence (GPU full-rate default passes no --src-fps decimation)
+             * gets per-frame CPU demosaic at ~31 fps against a 60 fps sensor.
+             * The capture ring fills, the driver drops source frames, and the
+             * wedge silently ends the generation (observed live: gaps=1386 in
+             * 47.8 s of GTK engagement, then rc=0 with every consumer dead).
+             * Decimate to the qualified 30 fps cadence by requeueing every
+             * other selected source frame as an intentional conversion;
+             * DMA-BUF consumers keep the full-rate GPU path untouched. */
+            /* out_fps is the published cadence: GPU full-rate mode passes no
+             * --src-fps decimation for a 60 fps source (src_fps stays 0 and
+             * step stays 1), so key the guard on the configured output
+             * cadence.  front_aux (--out-fps 24) never engages it. */
+            if (out_fps > 30 && step == 1 &&
+                !__atomic_load_n(&gpu_dmabuf_negotiated, __ATOMIC_ACQUIRE) &&
+                (gpu_raw_dmabuf || !gpu_enabled)) {
+                memfd_decimate_flip ^= 1;
+                if (memfd_decimate_flip) {
+                    converted++;
+                    if (!memfd_decimate_logged) {
+                        memfd_decimate_logged = 1;
+                        fprintf(stderr, "isp: MemFd consumer at %d fps output cadence with CPU demosaic; decimating to the 30 fps preview cadence\n", out_fps);
+                    }
+                    if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; else { fprintf(stderr, "isp: V4L2 QBUF failed errno=%d (%s) after %llu frames; ending generation\n", errno, strerror(errno), (unsigned long long)frames); break; }
+                    continue;
+                }
+            }
             uint8_t *rawcur = scratch;
             uint8_t *gs = NULL;
             if (gpu_raw_dmabuf) {
@@ -2317,7 +2380,7 @@ int main(int argc, char **argv) {
             }
         }
         if (!held_for_gpu) {
-            if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; else break;
+            if (ioctl(fd, VIDIOC_QBUF, &b) == 0) { queued[b.index] = 1; } else { fprintf(stderr, "isp: V4L2 QBUF failed errno=%d (%s) after %llu frames; ending generation\n", errno, strerror(errno), (unsigned long long)frames); break; }
         }
     }
     /* The marker worker may still be reading a captured RAW mapping.  Join
