@@ -49,6 +49,13 @@
 #define DRV_NAME "exynos9820-csis"
 
 #define CSIS_BUS_HZ 400000000UL
+/* Next source-supported ISPPRE bus parent (PLL_SHARED0_DIV4). The 400 MHz
+ * parent cannot drain a 4032/4608-pixel line in time: the receiver raises
+ * ERR_OVER (bit 4) and aborts after 16 receiver errors. Raising the bus to
+ * this parent removes the overflow for those wide lines without touching
+ * any other register contract. */
+#define CSIS_BUS_HZ_WIDE 533000000UL
+#define CSIS_WIDE_LINE_PX 3024
 
 /* The downstream clk-exynos9820 omits the ISPPRE bus divider (CLKCMU_ISPPRE_BUS)
  * and drives "UMUX_CLKCMU_ISPPRE_BUS" (clock 380) through a user mux whose only
@@ -65,7 +72,19 @@ extern unsigned int ra_recalc_rate(unsigned int id);
 
 #define CAL_ISPPRE_BUS_DIV    0x05000033 /* CLKCMU_ISPPRE_BUS divider */
 #define CAL_ISPPRE_BUS_USER   0x040100ce /* MUX_CLKCMU_ISPPRE_BUS_USER */
+#define CAL_ISPPRE_BUS_PARENT 0x0400001c /* MUX_CLKCMU_ISPPRE_BUS (parent select) */
 #define CAL_ISPPRE_OSC_HZ     26000000UL
+/* ISPPRE bus rate experiment knob (default: the qualified 400 MHz
+ * PLL_SHARED2_DIV2 parent). The parent mux can also select PLL_SHARED0_DIV4
+ * (533 MHz), PLL_SHARED1_DIV4 (466 MHz) and PLL_SHARED4 (666 MHz) - the
+ * only rates exposed by cmucal_mux_clkcmu_isppre_bus_parents. 0 = default. */
+static unsigned int bus_hz;
+module_param(bus_hz, uint, 0644);
+MODULE_PARM_DESC(bus_hz, "ISPPRE bus rate override in Hz (0: auto by line width)");
+static unsigned long csis_bus_hz_for_width(u32 width)
+{
+	return width > CSIS_WIDE_LINE_PX ? CSIS_BUS_HZ_WIDE : CSIS_BUS_HZ;
+}
 static unsigned int settle;
 module_param(settle, uint, 0644);
 MODULE_PARM_DESC(settle, "D-PHY T_HS_SETTLE override (0: Samsung's table for the lane rate)");
@@ -276,7 +295,8 @@ struct csis {
 	struct clk *clk[C_NUM];
 	unsigned long old_bus_rate;
 	bool rate_set;
-	unsigned long old_div_rate, old_mux_rate;
+	unsigned long old_div_rate, old_mux_rate, old_parent_rate;
+	unsigned long bus_want;
 	int irq_csis, irq_dma;
 
 	struct media_device mdev;
@@ -462,27 +482,38 @@ static const struct csis_format *csis_find_fourcc(u32 fourcc)
 static int csis_runtime_resume(struct device *dev)
 {
 	struct csis *c = dev_get_drvdata(dev);
+	unsigned long want = bus_hz ?: (c->bus_want ?: CSIS_BUS_HZ);
 	int ret, i;
 
 	/* genpd has powered ISPPRE before this callback. Program the ISPPRE
 	 * bus divider then the user mux through the exported CAL RA entry point
-	 * so all ISPPRE ACLKs reach the source-verified 400 MHz. Record the prior
-	 * rates for exact restore on suspend. */
+	 * so all ISPPRE ACLKs reach the qualified 400 MHz (PLL_SHARED2_DIV2).
+	 * When the bus_hz experiment knob asks for another rate, also select
+	 * the matching parent of MUX_CLKCMU_ISPPRE_BUS (PLL_SHARED0_DIV4 =
+	 * 533 MHz, PLL_SHARED1_DIV4 = 466 MHz, PLL_SHARED4 = 666 MHz).
+	 * Record the prior rates for exact restore on suspend. */
 	c->old_bus_rate = clk_get_rate(c->clk[C_BUS]);
 	c->old_div_rate = ra_recalc_rate(CAL_ISPPRE_BUS_DIV);
 	c->old_mux_rate = ra_recalc_rate(CAL_ISPPRE_BUS_USER);
+	c->old_parent_rate = 0;
 	ret = clk_prepare_enable(c->clk[C_BUS]);
 	if (ret)
 		return ret;
 	c->rate_set = true;
-	ret = ra_set_rate(CAL_ISPPRE_BUS_DIV, CSIS_BUS_HZ);
+	if (want != CSIS_BUS_HZ) {
+		c->old_parent_rate = ra_recalc_rate(CAL_ISPPRE_BUS_PARENT);
+		ret = ra_set_rate(CAL_ISPPRE_BUS_PARENT, want);
+	}
 	if (!ret)
-		ret = ra_set_rate(CAL_ISPPRE_BUS_USER, CSIS_BUS_HZ);
-	if (ret || ra_recalc_rate(CAL_ISPPRE_BUS_USER) != CSIS_BUS_HZ ||
-	    clk_get_rate(c->clk[C_BUS]) != CSIS_BUS_HZ) {
-		dev_err(dev, "STREAMON blocked: ISPPRE bus=%lu needs %lu Hz (ra=%d div=%u mux=%u)\n",
-			clk_get_rate(c->clk[C_BUS]), CSIS_BUS_HZ, ret,
-			ra_recalc_rate(CAL_ISPPRE_BUS_DIV), ra_recalc_rate(CAL_ISPPRE_BUS_USER));
+		ret = ra_set_rate(CAL_ISPPRE_BUS_DIV, want);
+	if (!ret)
+		ret = ra_set_rate(CAL_ISPPRE_BUS_USER, want);
+	if (ret || ra_recalc_rate(CAL_ISPPRE_BUS_USER) != want ||
+	    clk_get_rate(c->clk[C_BUS]) != want) {
+		dev_err(dev, "STREAMON blocked: ISPPRE bus=%lu needs %lu Hz (ra=%d div=%u mux=%u parent=%u)\n",
+			clk_get_rate(c->clk[C_BUS]), want, ret,
+			ra_recalc_rate(CAL_ISPPRE_BUS_DIV), ra_recalc_rate(CAL_ISPPRE_BUS_USER),
+			ra_recalc_rate(CAL_ISPPRE_BUS_PARENT));
 		ret = ret ?: -ERANGE;
 		i = C_CSIS;
 		goto err;
@@ -493,7 +524,7 @@ static int csis_runtime_resume(struct device *dev)
 			goto err;
 	}
 	for (i = C_CSIS; i <= C_MMU; i++) {
-		if (clk_get_rate(c->clk[i]) != CSIS_BUS_HZ) {
+		if (clk_get_rate(c->clk[i]) != want) {
 			ret = -ERANGE;
 			i = C_MMU + 1;
 			goto err;
@@ -506,6 +537,8 @@ err:
 	if (c->rate_set) {
 		ra_set_rate(CAL_ISPPRE_BUS_USER, c->old_mux_rate);
 		ra_set_rate(CAL_ISPPRE_BUS_DIV, c->old_div_rate);
+		if (c->old_parent_rate)
+			ra_set_rate(CAL_ISPPRE_BUS_PARENT, c->old_parent_rate);
 		clk_set_rate(c->clk[C_BUS], c->old_bus_rate);
 	}
 	c->rate_set = false;
@@ -523,6 +556,8 @@ static int csis_runtime_suspend(struct device *dev)
 	if (c->rate_set) {
 		ra_set_rate(CAL_ISPPRE_BUS_USER, c->old_mux_rate);
 		ra_set_rate(CAL_ISPPRE_BUS_DIV, c->old_div_rate);
+		if (c->old_parent_rate)
+			ra_set_rate(CAL_ISPPRE_BUS_PARENT, c->old_parent_rate);
 		clk_set_rate(c->clk[C_BUS], c->old_bus_rate);
 	}
 	c->rate_set = false;
@@ -1338,6 +1373,10 @@ static int csis_start_streaming(struct csis *c)
 		c->pd_tail = false;
 		c->tail_w = c->tail_h = 0;
 	}
+	/* The 400 MHz ISPPRE parent is qualified up to a 3024-pixel line.
+	 * Wider lines (2L4 4032-wide, 3P9 4608-wide) need the next source
+	 * ISPPRE parent so the receiver line buffer drains in time. */
+	c->bus_want = csis_bus_hz_for_width(fmt->width);
 	ret = pm_runtime_resume_and_get(c->dev);
 	if (ret < 0)
 		goto err_unlock;
