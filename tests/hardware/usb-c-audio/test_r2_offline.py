@@ -272,3 +272,13 @@ class KernelGateTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+
+class RouteScriptTests(unittest.TestCase):
+    def test_external_media_sink_covers_usb_bluetooth_and_hdmi(self):
+        script = (ROOT / 'services/nuxel-s10/bin/nuxel-audio-route.sh').read_text()
+        block = script[script.index('external_media_sink()'):]
+        block = block[:block.index('}') + 1]
+        for token in ('alsa_output.usb-*', 'bluez_output.*', 'alsa_output.nuxel_hdmi'):
+            self.assertIn(token, block)
+        subprocess.run(['sh', '-n', str(ROOT / 'services/nuxel-s10/bin/nuxel-audio-route.sh')], check=True)

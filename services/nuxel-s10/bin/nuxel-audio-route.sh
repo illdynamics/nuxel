@@ -209,8 +209,11 @@ sink_present() {
     pw_env timeout 4 pactl list short sinks 2>/dev/null | awk -v s="$SINK" '$2 == s {found=1} END {exit !found}'
 }
 external_media_sink() {
+    # Any non-speaker default that nuxel-soundd legitimately owns (USB, Bluetooth
+    # A2DP, or the verified HDMI/DP module) must not be stolen by the speaker
+    # route or its health loop.
     case "$(pw_env timeout 4 pactl get-default-sink 2>/dev/null)" in
-        alsa_output.usb-*|bluez_output.*|bluez_sink.*) return 0 ;;
+        alsa_output.usb-*|bluez_output.*|bluez_sink.*|alsa_output.nuxel_hdmi) return 0 ;;
         *) return 1 ;;
     esac
 }
