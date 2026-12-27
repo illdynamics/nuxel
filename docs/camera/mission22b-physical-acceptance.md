@@ -547,3 +547,15 @@ R3 symbol-version tables (84 / 128 imports) and were physically exercised
 in this session (see 10.4/10.7/10.8) with the params
 `rear_only=1 rear_extra=1 rear_tele=1 front_main=1 front_aux=1
 rear_main_60=1 maximum_modes=1`.
+
+### 10.11 R4 60 FPS extra lifecycle (2L4-A01 4032×2268@60)
+
+- 10 immediate restarts (6 frames each, no pause between close/open):
+  10/10 PASS, 0 gaps.
+- 600 s high-load qualification: 36000 frames requested, 600.0 s wall,
+  steady 60.04 fps, 36004 done, 8 dropped (buffer starvation, 0.02 %),
+  0 fatal, dma_errors=0, receiver_errors=0; thermal zones max 42 °C during
+  the run (no throttling).
+- 20 consecutive start/stop cycles and 30↔60 fps transitions: §10.4/10.7.
+Remaining 60 fps extras: 10 application close/reopen and 10 recording
+start/stop cycles (application/recording gates, not yet exercised).
