@@ -147,8 +147,10 @@ Resolved conflicts while preserving both sides:
 Combined candidate checks passed: `test_ims_voice`, focused call scenarios
 including `ack-identity` and `duplicate-answered`, `test_receiver.sh`,
 `test_abox_diag.py`, `test_abox_topology.py`, `test_build_radiod.sh`, lock
-controls and incoming presentation. This validates the isolated candidate;
-the actual PR branches remain untouched.
+controls and incoming presentation. The combined candidate `/tmp` commit
+`317ee779` also cross-built with the strict ARM64 builder: AArch64 ELF, SHA256
+`b80318144cfceb8c9cd6ed47440824c23c4322b1f20c514a5a7a96945b7eaf70`. This
+validates the isolated candidate; the actual PR branches remain untouched.
 
 ## 5. Remaining gates and classification
 
