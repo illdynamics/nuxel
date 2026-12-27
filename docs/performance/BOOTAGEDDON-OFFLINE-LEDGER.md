@@ -318,7 +318,7 @@ and `net/nfc/nci/ntf.c`.
 | NATIVE_BUILDS | PASS (harness + unit verify); kernel build BLOCKED (no pinned tree in worktree) |
 | KERNEL_BUILD | BLOCKED (candidate patch prepared; ARM64 build not run here) |
 | PHYSICAL_FINISHER_READY | YES |
-| REMOTE_BRANCH_VERIFIED | YES (`a0777552ee712f8b58f739a67661df8a2f09df38` on `origin/cs/daily-driver-boot-optimize`) |
+| REMOTE_BRANCH_VERIFIED | YES (`48a0bd6a` head on `origin/cs/daily-driver-boot-optimize`) |
 | DRAFT_PR_CREATED | YES — draft PR #147 targeting `main` (`https://github.com/illdynamics/nuxel/pull/147`) |
 | HANDSET_ACCESSED | NO |
 | PHYSICAL_BOOT_QUALIFICATION | PENDING |
