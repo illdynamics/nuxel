@@ -524,3 +524,26 @@ DMA-BUF/MemFd stage measurements, app integration (V4L2/PipeWire/portal/
 GTK/PWA), 600 s high-load and the 60 fps extra lifecycle items beyond
 the 20 cycles / 30↔60 transitions done for 2L4-A01. 3M3-A06 stays FAIL.
 `MISSION_22_BLOCKED`; no reboot/TWRP/flash this session.
+
+### 10.10 R4 deployment state at exit (2026-12-27 22:59 CET)
+
+Same boot (`7e55a02b-a982-493d-a48b-a32976b4ed99`, uptime 5:08), no reboot,
+no TWRP flash.
+
+Restored the latest verified safe (legacy baseline) stack, as R3 did, since
+M22B remains blocked: `s5k-cis.ko 55c3b031…`, `exynos9820-csis.ko
+854db7db…`, `ak7374.ko f32f09bc…`, firmware 2L4 `b9a47b96…`, 3J1
+`ef8decfa…`, 3M3 `d7241d42…`, 3P9 `23632888…`, 4HA `07cb8b88…` (all from
+`/root/m22b-r3-rollback-20261227T175701/`); modules reloaded with the
+ordinary params (`rear_only=1 rear_extra=1 rear_tele=1 front_main=1
+front_aux=1`), `nuxel-camera-provider.service` active again: it streamed
+rear_main (GPU/dmabuf path) and logged the idle STREAMOFF after 5 s with no
+consumers. `owner.json` holds rear_main (PID 509389), as at the R3 exit.
+
+R4 candidate artifacts (committed source, NOT deployed at exit):
+`exynos9820-csis.ko 29bd4fcd…` (533 MHz wide-line fix + IRQ coalescing
+recovery), `s5k-cis.ko c329e07d…` (R3 CID fix rebuilt). They reproduce the
+R3 symbol-version tables (84 / 128 imports) and were physically exercised
+in this session (see 10.4/10.7/10.8) with the params
+`rear_only=1 rear_extra=1 rear_tele=1 front_main=1 front_aux=1
+rear_main_60=1 maximum_modes=1`.
