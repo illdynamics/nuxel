@@ -1320,7 +1320,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self._send_json({'success': False, 'error': 'camera media unavailable'}, 503)
 
     def _send_gallery_camera_thumbnail(self, capture_id):
-        """Bound JPEG thumbnail of a finalized Camera-store video."""
+        """Bound 320px JPEG thumbnail of a finalized Camera-store photo or video."""
         if not capture_id or '/' in capture_id or '\\' in capture_id or '..' in capture_id:
             self._send_json({'success': False, 'error': 'invalid capture id'}, 400)
             return
@@ -1332,26 +1332,32 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self._send_json({'success': False, 'error': 'capture not found'}, 404)
             return
         rec, _data = got
-        if rec.get('kind') != 'video':
-            self._send_json({'success': False, 'error': 'video required'}, 400)
+        kind = rec.get('kind')
+        if kind not in ('video', 'photo'):
+            self._send_json({'success': False, 'error': 'video or photo required'}, 400)
             return
         try:
             # The thumbnail helper only accepts files inside the session
             # Files root; camera media lives under /var/lib/nuxel/media.  Use
-            # an ffmpeg first-frame extraction against the exact already-
-            # resolved path, bounded and result-cached, rather than widening
-            # the Files-root path contract.
+            # an ffmpeg extraction against the exact already-resolved path,
+            # bounded and result-cached, rather than widening the Files-root
+            # path contract.  Photos skip the "-ss 1" seek (a still has no
+            # timeline); both produce a bounded 320px JPEG so a Gallery grid
+            # never decodes a full-resolution capture per cell.
             import hashlib, tempfile
             st = os.stat(rec['path'])
             key = hashlib.sha256(("%s|%s|%s" % (rec['path'], st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:32]
-            cache_dir = os.path.join(os.environ.get('NUXEL_THUMBNAIL_DIR', '/var/cache/nuxel/thumbnails'), 'camera-video')
+            cache_dir = os.path.join(os.environ.get('NUXEL_THUMBNAIL_DIR', '/var/cache/nuxel/thumbnails'),
+                                     'camera-video' if kind == 'video' else 'camera-photo')
             os.makedirs(cache_dir, mode=0o700, exist_ok=True)
             out = os.path.join(cache_dir, key + '.jpg')
             if not os.path.isfile(out) or os.path.getsize(out) <= 0:
                 tmp = out + '.tmp.jpg'
-                cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin',
-                       '-ss', '1', '-i', rec['path'], '-frames:v', '1',
-                       '-vf', 'scale=320:-2', '-y', tmp]
+                cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin']
+                if kind == 'video':
+                    cmd += ['-ss', '1']
+                cmd += ['-i', rec['path'], '-frames:v', '1',
+                        '-vf', 'scale=320:-2', '-y', tmp]
                 r = subprocess.run(cmd, capture_output=True, timeout=20, shell=False)
                 if r.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) <= 0:
                     try: os.unlink(tmp)
@@ -1820,17 +1826,26 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             pass
 
     def _send_storage_thumbnail(self, path):
-        """Serve a bounded, cached JPEG still for Gallery video cells.
+        """Serve a bounded, cached JPEG still for Gallery cells.
 
-        This is the only decoder entry point used by the grid.  Path validation,
-        traversal/symlink rejection and decode timeouts live in PwaStore.
+        Video cells get a decoded poster frame; still cells get a downscaled
+        JPEG so the grid never decodes a full-resolution photo per cell.  If no
+        still decoder is installed, the verified original image is served as
+        the last-resort tile (the grid still shows the photo).  Path
+        validation, traversal/symlink rejection and decode timeouts live in
+        PwaStore, the single decoder entry point.
         """
         if not path:
             self._send_json({'success': False, 'error': 'path required'}, 400)
             return
         try:
             store = self._app_store()
-            thumb, mime = store.thumbnail_file(path)
+            if path.lower().endswith(tuple(store.IMAGE_EXTS)):
+                # Still image: bounded downscale, never the full-res source
+                # unless no decoder is installed (allow_source fallback).
+                thumb, mime = store.still_thumbnail_file(path, allow_source=True)
+            else:
+                thumb, mime = store.thumbnail_file(path)
             data = thumb.read_bytes()
         except StoreError as exc:
             self._send_json({'success': False, 'error': str(exc),

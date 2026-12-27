@@ -307,19 +307,51 @@
     photo.decoding = 'async';
     photo.className = 'media';
     photo.style.imageOrientation = 'from-image';
-    var retried = false;
+    /* Grid cells request the bounded 320px thumbnail, not the full-resolution
+       photo: decoding a 12 MP JPEG per cell (48 MiB RGBA) and letting the
+       compositor scale it to ~100px is the dominant Gallery grid cost.  The
+       thumbnail endpoint serves a cached downscale; a failed/absent thumbnail
+       (or an unsupported still format) falls back to the verified full file
+       so a tile is never permanently dead. */
+    var triedFull = false;
     photo.addEventListener('error', function () {
-      // The thumbnail endpoint serves the same verified rung for stills and
-      // has its own strict path check.  Retry once there before giving up; a
-      // transient full-file read must not leave a permanent "undecodable" tile.
-      if (!retried && item.source === 'storage' && item.path) {
-        retried = true;
-        loadImage(photo, item, true);
+      if (!triedFull && item.source === 'storage' && item.path) {
+        triedFull = true;
+        loadImage(photo, item, false);
         return;
       }
       photo.replaceWith(placeholder('Image could not be decoded (format unsupported)'));
     });
-    loadImage(photo, item, false);
+    if (item.source === 'storage' && item.path && item.kind === 'photo') {
+      loadImage(photo, item, true);
+    } else if (item.source === 'camera' && item.cameraId && item.kind === 'photo') {
+      // Camera-store stills: request the bounded 320px thumbnail through the
+      // authenticated Gallery endpoint; fall back to the full media URL on
+      // failure so a tile is never permanently dead.
+      var tbridge = window.NuxelBridge;
+      if (tbridge && typeof tbridge.bridgeFetch === 'function') {
+        tbridge.bridgeFetch('/gallery/camera-thumbnail?id=' + encodeURIComponent(item.cameraId),
+                            { cache: 'no-store' }).then(function (r) {
+          if (!r.ok) throw new Error('thumbnail HTTP ' + r.status);
+          return r.blob();
+        }).then(function (blob) {
+          if (!photo.isConnected) return;
+          var turl = URL.createObjectURL(blob);
+          photo.addEventListener('load', function () { URL.revokeObjectURL(turl); }, { once: true });
+          photo.src = turl;
+        }).catch(function () {
+          if (!photo.isConnected) return;
+          triedFull = true;
+          loadImage(photo, item, false);
+        });
+      } else {
+        triedFull = true;
+        loadImage(photo, item, false);
+      }
+    } else {
+      triedFull = true;
+      loadImage(photo, item, false);
+    }
     return photo;
   }
 

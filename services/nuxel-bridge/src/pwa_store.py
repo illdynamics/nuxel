@@ -873,9 +873,11 @@ class PwaStore:
         configured = os.environ.get("NUXEL_THUMBNAIL_DIR")
         return Path(configured).expanduser().resolve() if configured else Path("/var/cache/nuxel/thumbnails")
 
-    def _thumbnail_key(self, target: Path) -> str:
+    def _thumbnail_key(self, target: Path, *, tag: str = "") -> str:
         st = target.stat()
         raw = "%s\0%d\0%d\0%d" % (str(target), st.st_size, int(st.st_mtime_ns), 320)
+        if tag:
+            raw += "\0" + tag
         return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
     def _thumbnail_input(self, path: str) -> Path:
@@ -1021,6 +1023,75 @@ class PwaStore:
             if not result.get("success"):
                 raise StoreError(result.get("error", "thumbnail unavailable"))
         return out, "image/jpeg"
+
+    def _generate_still_thumbnail(self, target: Path, out: Path) -> bool:
+        """Downscale a still image to a bounded 320px JPEG with an installed decoder.
+
+        The Gallery grid is a wall of cells; without a cached downscale every
+        cell decodes the full-resolution source (a 12 MP JPEG is ~48 MiB of
+        RGBA) and the compositor scales it again per cell.  A single 320px
+        still keeps the grid's decode + texture size proportional to the cell.
+        No decoder is a soft failure: callers fall back to the source image.
+        """
+        out.parent.mkdir(parents=True, exist_ok=True)
+        # ffmpeg handles stills without a seek; keep the still path explicit so
+        # it never reuses the video helper's "-ss 1" frame extraction.
+        if self._decoder_available("ffmpeg"):
+            cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                   "-i", str(target), "-frames:v", "1",
+                   "-vf", "scale=320:-2", "-y", str(out)]
+            try:
+                r = subprocess.run(cmd, capture_output=True, timeout=20, shell=False)
+                if r.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                pass
+        # GStreamer is installed on the handset; decodebin decodes stills.
+        if self._decoder_available("gst-launch-1.0"):
+            cmd = ["gst-launch-1.0", "-q", "filesrc", "location=" + str(target),
+                   "!", "decodebin", "!", "videoconvert", "!", "videoscale",
+                   "!", "video/x-raw,width=320", "!", "jpegenc", "!",
+                   "filesink", "location=" + str(out)]
+            try:
+                r = subprocess.run(cmd, capture_output=True, timeout=25, shell=False)
+                if r.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+                    return True
+            except (OSError, subprocess.SubprocessError):
+                pass
+        if out.exists() and out.stat().st_size == 0:
+            try: out.unlink()
+            except OSError: pass
+        return False
+
+    def still_thumbnail_file(self, path: str, *, allow_source: bool = False):
+        """Cached bounded JPEG thumbnail for a still image, or raise.
+
+        Never returns a video frame path.  With allow_source=False a missing
+        decoder or failed downscale raises StoreError so the HTTP layer can
+        report THUMBNAIL_UNAVAILABLE; with allow_source=True the original file
+        is returned as the last-resort tile (it is a verified media file).
+        """
+        try:
+            target = self._thumbnail_input(path)
+        except StoreError as exc:
+            raise StoreError(str(exc))
+        if target.suffix.lower() not in IMAGE_EXTS:
+            raise StoreError("not a still image")
+        key = self._thumbnail_key(target, tag="still")
+        out = self.thumbnail_root / (key + ".still.jpg")
+        if out.is_file() and out.stat().st_size > 0:
+            return out, "image/jpeg"
+        tmp = out.with_suffix(".still.jpg.tmp.%d" % os.getpid())
+        if self._generate_still_thumbnail(target, tmp):
+            os.replace(tmp, out)
+            try: os.chmod(out, 0o644)
+            except OSError: pass
+            return out, "image/jpeg"
+        try: tmp.unlink()
+        except OSError: pass
+        if allow_source:
+            return target, mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        raise StoreError("no installed decoder could downscale the still image")
 
     @property
     def haptics_fifo(self) -> Path:
