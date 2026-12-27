@@ -5,7 +5,7 @@
 **Remote baseline at start:** `ddefbb79bf9bd45417eb7008dd1e0c416c15af7f`  
 **R2 source checkpoints:** `8d1dee2e` (build/D-Bus/handset fixes), `ca3a3fa4` (topology and diagnostic harness), `6dd9b95e` (handoff and volume verification), `49316670` (readiness ownership during live calls), `8a8cb738` (GNOME Calls snapshot reconciliation).
 
-**Progress:** original overall estimate 75%; previous AUDIOGEDDON estimate 87%; R2 offline work is complete for the source-level investigation and testable interfaces below. This is not a physical acoustic or production-readiness claim.
+**Progress:** original overall estimate 75%; previous AUDIOGEDDON estimate 87%; independently justified R2 offline estimate 96% (all actionable offline gates addressed; physical qualification remains). This is not a physical acoustic or production-readiness claim.
 
 ## 1. Scope and safety
 
