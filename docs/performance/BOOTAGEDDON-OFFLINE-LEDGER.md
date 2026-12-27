@@ -603,6 +603,12 @@ containing it (60/60 repeat runs, + sanity cases).  Baseline: current main's
 `Release` workflow is also red (unrelated: "unpublished tag v0.9.90-beta
 points to 8a9d0a1a…; bump VERSION") — so main is NOT green as a baseline.
 
+The same flaky substring-on-hex pattern also existed in the Release preflight
+pytest set: `tests/pwn-finger/test_fail_closed.py::test_req6_credentials_never_leaked`
+(`assert pin not in raw`, pin `4829`) hit it on the R2 local run.  Fixed
+forward the same way (parse the doc, no field equals the PIN / no hex blob
+decodes to it).  After the fix: `65 passed`.
+
 A local `tests/pwnage_a80/test_a80_lockscreen.py` run reports `keypad press
 simulation (jsdom) passes` FAIL — a missing-node/jsdom environment issue in
 this host, not exercised by this branch's changes (baseline).
@@ -649,3 +655,24 @@ this host, not exercised by this branch's changes (baseline).
 2. Rebase onto current main (`6929974e`): renumber our 0034 → 0036, take
    main's daemon.py, re-verify gates.  Main's 0035 patch is malformed and
    needs a main-side fix.
+
+
+---
+
+## 19. R2 — remote parity
+
+* Branch pushed: `origin/cs/daily-driver-boot-optimize` head =
+  `4c73d4bba10acdbc72b108e93571e6ef04007d53` (= local HEAD at R2 end).
+* PR #147 (`https://github.com/illdynamics/nuxel/pull/147`) still OPEN and
+  authoritative, `headRefOid` = the pushed head; targets `main`.
+* `mergeable: CONFLICTING` on GitHub: main advanced 332 commits since the
+  branch base (`679daeb3`) and took patch numbers 0034/0035; the pull_request
+  workflow (Release preflight) does not run while the PR is conflicting.
+  The conflicts and exact resolution plan are in §16 (renumber our 0034 →
+  0036, take main's daemon.py).  Per the mission, main/unrelated branches
+  were NOT merged into this feature branch; standalone buildability is
+  preserved (full kernel + candidate boot image built from this branch's own
+  stack).
+* R2 commits on top of `b1774a43`:
+  `bde75e0f` 0034 compile fixes · `5af9a0fa` storm tests + a84 de-flake ·
+  `2dc6e6bd` docs/evidence · `4c73d4bb` fail_closed de-flake.
