@@ -1,8 +1,10 @@
 # SMOOTHAGEDDON — Buffer & Transport Architecture (S10+ / beyond2lte)
 
-**Evaluated revision:** `origin/main` @ `679daeb3ff9a0e03689d1db96f1559c0c3961659`
-(2026-12-27, Merge PR #145). Branch under work:
-`cs/daily-driver-gpu-zerocopy-dmabuf-memfd`.
+**Evaluated revision:** R1 merge base `origin/main` @
+`679daeb3ff9a0e03689d1db96f1559c0c3961659`; R2 revalidated against current
+`origin/main` @ `cc058d93d9925d8e612f193e28e65109ab860a8a` (2026-12-27, PR #150).
+R2 code checkpoint: `3936463531678f7deb39f998a09e8e75149c955c`; branch
+`cs/daily-driver-gpu-zerocopy-dmabuf-memfd`, draft PR #146.
 **Target:** Samsung Galaxy S10+ SM-G975F / beyond2lte / Exynos 9820 / Mali-G76 MP12 /
 native Linux (no Android userspace).
 **Handset accessed:** NO. Everything here is derived from source + existing live
@@ -29,7 +31,7 @@ kernel has no DRM render node and the camera driver still exposes VB2 MMAP only.
 | Renderer (compositor) | wlroots GLES2 on kbase (`WLR_RENDERER=gles2`) | 69 LINEAR formats advertised; gles2-only; pixman is the recovery fallback (`/run/nuxel-gpu-fallback`) |
 | Compositor→panel | native DECON output (`tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c`) | phoc composes into a persistent udmabuf swapchain; the buffer is handed to vendor DPU20 via `S3CFB_WIN_CONFIG` (`fd_idma[0]`, `IDMA_VGF1` DPP 2× scale 720×1520 → 1440×3040, `DECON_PIXEL_FORMAT_BGRX_8888`), retire/release fences, no CPU pixel access, no screencopy |
 | GTK | GTK 3 + GTK 4 (GSK GL `gl` / `cairo` fallback) | GTK3 GL paint on panic: `GDK_GL=gles,always` for a qualified profile; GTK4 `GSK_RENDERER=gl` validated (`nuxel-gtk4-gsk-probe`) |
-| WebKitGTK | 4.1 (GTK3, custom kbase build, 2.54.1) for Home / PWA host; 6.0 (GTK4, 2.52.5) runtime for Flatpak | 4.1 `WebKitWebProcess` renders on Mali, submits **DMA-BUF** to the compositor (Home `8129 DMA-BUF commits / 0 SHM / cpu_readbacks 0` in PERF18W evidence); Flatpak GNOME Platform 50 pinned to WebKitGTK 2.54.1 |
+| WebKitGTK | 4.1 (GTK3, custom kbase build, 2.54.1) for Home / PWA host; 6.0 (GTK4) Flatpak runtime pinned to GNOME Platform 50 commit `ca8d07f0` (WebKitGTK 2.54.1) | 4.1 `WebKitWebProcess` renders on Mali and submits **DMA-BUF** to the compositor (Home `8129 DMA-BUF commits / 0 SHM / cpu_readbacks 0` in PERF18W evidence); pinned 6.0 runtime + persistent `/app/share/stremio-gpu` override delivered prior live evidence `926 DMA-BUF commits / 651 completed draws / 0 import failures`. No custom 2.54.3 vendor override is active. |
 | PWA runtime | `nuxel-pwa-host` (GTK3 + WebKitGTK 4.1 WebView) | Home is the only fully-qualified Level-4 surface; `GDK_GL` / WebKit env are chosen by `nuxel-graphics-profile` |
 | PipeWire | PipeWire + WirePlumber (nuxel-s10 config, 48 kHz, quantum 1024) | `SPA_DATA_DmaBuf`, `SPA_DATA_MemFd`, `SPA_DATA_MemPtr`; camera node `org.nuxel.Camera.main` |
 | GStreamer | GStreamer 1.x (software), GStreamer guard for MFC | software decode (`videoconvert`, `openh264enc`, `fdkaacenc`, `jpegenc`); MFC HW codec is **BLOCKED_GUARDED** (absent `mfc_fw.bin`) — out of scope |
@@ -117,7 +119,7 @@ headless/pixman compositor and `nuxel-wl-fb` (screencopy → NEON 2× → `/dev/
 |---|---|---|---|---|
 | WebKitGTK 4.1 PWA host → phoc `linux-dmabuf v3` | LINEAR XRGB/ARGB/XBGR/ABGR8888 (69 LINEAR formats advertised) | 1 | implicit via wl_surface commit; producer completes GL before unlock (`render/gles2/pass.c` kbase fence: `EGL_SYNC_FENCE` + 200 ms `eglClientWaitSync`) | **ACTIVE** (Home, Level 4) |
 | GTK3/GTK4 native apps → phoc | same | 1 | same | configured; DMA-BUF qualification per-app **UNTESTED** (matrix) |
-| Flatpak WebKit/GTK (Stremio shell) → phoc | same | 1 | same | shell DMA-BUF PARTIAL; WebKit 6.0 WebView `EGL_BAD_PARAMETER` blocked pending native 6.0 patch port |
+| Flatpak WebKit/GTK (Stremio shell) → phoc | same | 1 | same | **ACTIVE under pinned GNOME Platform 50 WebKitGTK 2.54.1** (`ca8d07f0`) with persistent kbase EGL override; prior live evidence 926 DMA-BUF / 651 draws / 0 import failures. The 2.54.3 runtime update broke Stremio WebView IPC; custom 6.0 patch port is not active |
 | phoc (gl `swapchain`) → DECON `S3CFB_WIN_CONFIG` | LINEAR XRGB/ARGB/XBGR/ABGR8888 → UAPI BGRX/RGBX | 1 | acquire fence (`wlr_nuxel_decon_buffer_ready`) + retire/release fences | **ACTIVE** (native-decon) |
 | Camera ISP `nuxel-isp` → PipeWire (DmaBuf) | NV12, LINEAR, 2 plane chunks (`mapoffset` Y=0, UV=pitch*H; pitch 64-B aligned) | 2 (one fd, two chunks) | producer renders only after `pw_stream_dequeue_buffer`; a fielding slot is not reused until the consumer returns it | **ACTIVE** with `--gpu --dmabuf` (M21 R9 18/18) |
 | Camera ISP → PipeWire (MemFd fallback) | NV12 CPU-accessible single block | 1 | same ownership contract | **ACTIVE** fallback (GStreamer/videotools/GTK) — CPU demosaic, **not** zero-copy |
@@ -192,7 +194,7 @@ new device measurement was made this mission.
 | H4 | Camera PWA preview | JPEG (MJPEG over HTTP, base64 on capture) | per-request helper | GStreamer `videoconvert` + `jpegenc` per delivered frame; base64 for one capture | CAMAGEDDON compatibility path; **preserved, not changed** (replacing it risks the working preview) |
 | H5 | Gallery grid stills | **was** full-res original JPEG/PNG per cell | bridge file read | `N_cells` × full decode + compositor downscale | **IMPLEMENTED**: cached 320px still thumbnail (`/storage/thumbnail`, `/gallery/camera-thumbnail`), with honest full-file fallback |
 | H6 | Gallery grid videos | JPEG poster | cached | 0 after first | already implemented |
-| H7 | Audio waveform (Gallery audio cells) | WAV PCM → peak/RMS buckets | Python decode of the whole WAV per request | O(samples) Python loop per request | identified; **not changed** (needs audio decode measurement first; flagged for follow-up) |
+| H7 | Audio waveform (Gallery audio cells) | WAV PCM → peak/RMS buckets | bounded in-process cache keyed by path/inode/size/mtime/buckets | 0 on cache hit; coalesced one decode on miss | **IMPLEMENTED**: bounded 64-entry LRU, concurrent coalescing, Gallery-auth HTTP route, no disk cache |
 | H8 | Native top bar (`nuxel-statusbar`) | cairo → wl_shm | fresh shm pool per paint | re-allocated + repainted + recomposited the **static** bar every 10 s and on every level set | **IMPLEMENTED**: signature skip when nothing changed |
 | H9 | Native nav dock / OSD | cairo → wl_shm | per-state paint | on configure only (OSD already skips unchanged) | no change needed |
 | H10 | Compositor GL pass (native-decon) | GLES2 render to udmabuf | GPU; producer fence wait | 0 CPU pixel copies; `cpu_readbacks == 0` on Home | already optimal; no change |
@@ -203,8 +205,9 @@ new device measurement was made this mission.
 
 The high-value recurring paths that remain CPU copies are all *fallback or
 compatibility* paths (H3, H4, H12) or out-of-scope hardware codecs (MFC,
-FIMG2D). The two that were avoidable without touching a working path
-(H5 Gallery stills, H8 static top bar) are implemented and regression-tested.
+FIMG2D). The three avoidable paths that could be improved without touching a
+working transport (H5 Gallery stills, H7 audio waveforms, H8 static top bar)
+are implemented and regression-tested.
 
 ---
 
@@ -236,14 +239,21 @@ FIMG2D). The two that were avoidable without touching a working path
   (`still_thumbnail_file`, `_generate_still_thumbnail`, `_thumbnail_key` tag),
   `services/nuxel-bridge/src/api.py` (`_send_storage_thumbnail`,
   `_send_gallery_camera_thumbnail`), `pwa/nuxel-apps/photos/js/photos.js`.
+* **R2 cache hardening:** atomic temp names keep `.jpg` so ffmpeg remains the
+  first decoder and honors EXIF orientation; cached files require SOI+EOI;
+  striped locks coalesce identical decodes; caches are bounded by 64 MiB/2048
+  entries; directories are `0700` and files `0600`; corrupt/truncated cache
+  entries are discarded and regenerated. Camera thumbnails now use the same
+  private modes and bounded pruning.
 * **Compatibility:** needs an installed still decoder (ffmpeg is shipped) or
   falls back to the original; path traversal/symlink rejection is the existing
   `_thumbnail_input()` check; cache lives under `NUXEL_THUMBNAIL_DIR`
-  (default `/var/cache/nuxel/thumbnails`), 0644.
-* **Test evidence:** `tests/pwnage44000/test_still_thumbnails.py` (host
-  ffmpeg: real PNG → 320px JPEG, cache hit, key invalidation on change,
-  video refusal, symlink/traversal refusal, no-decoder fallback/raise, JS grid
-  + API static contract). Passes; `test_media_thumbnails.py` still passes.
+  (default `/var/cache/nuxel/thumbnails`), `0700` dirs / `0600` files.
+* **Test evidence:** `tests/pwnage44000/test_still_thumbnails.py` (35 checks:
+  real ffmpeg downscale, cache hit/invalidation, corrupt-cache repair,
+  concurrency coalescing, size/entry bounds, EXIF orientation, malformed media,
+  fallback, symlink/traversal refusal, modes, JS/API privacy contract) and
+  `test_media_thumbnails.py` (15 checks) — PASS.
 * **Remaining physical qualification:** Gallery grid scroll smoothness and
   first-paint on the device (see finisher).
 * **Rollback:** revert the three source hunks + the test; no schema/format
@@ -257,24 +267,65 @@ FIMG2D). The two that were avoidable without touching a working path
   `layer_configure`, `bar_set_level()` (including the "already at this level"
   branch) and every 10 s in the main loop — so a static 720×72 strip was
   re-uploaded and recomposited on a timer.
-* **New architecture:** `render_signature()` builds a compact signature of
-  every draw input (raw `statusbar-model.json`, HH:MM minute, battery/
-  location/wifi sysfs fallbacks, `bar_level`, width/height/scale, landscape).
-  `render()` skips the allocation/paint/commit when the signature matches the
-  last **completed** paint (`last_render_ok`, set only after the commit);
-  `bar_hide()` invalidates it so a new surface always paints. A failed paint
-  leaves `last_render_ok = 0`, so the next call retries.
+* **New architecture:** `render_signature()` captures the complete raw model
+  (so future model/theme keys cannot be missed) plus HH:MM, sysfs fallbacks,
+  `bar_level`, width/height/scale and landscape; the `iw` fallback is skipped
+  when the model supplies `wifi_quality`. `render()` skips allocation/paint/
+  commit only when the signature matches the last **completed** paint. The
+  cache is invalidated on hide, new-surface creation and layer-close recovery;
+  output mode/scale callbacks trigger a signature-checked render. A failed
+  paint leaves `last_render_ok = 0`, so the next call retries.
 * **Expected benefit:** removes a periodic full-bar shm alloc + cairo paint +
   compositor recomposite while the bar is static (idle power, GPU wakeups).
 * **Source evidence:** `nuxel-statusbar.c` (`render_signature`,
-  `last_render_sig`, `last_render_ok`, `render()`, `bar_hide()`).
-* **Compatibility:** none; all inputs the bar draws are in the signature.
+  `invalidate_render_cache`, `last_render_sig`, `last_render_ok`, `render()`,
+  `bar_hide()`, `bar_create()`, `layer_closed()`, output callbacks).
 * **Test evidence:** `tests/smoothageddon/test_statusbar_idle_redraw.py`
-  (static source contract) + existing `pwnage52000`/`pwnage110000`/
-  `pwnage62000`/`pwnage45000` statusbar tests (all pass).
+  compiles and executes the real C signature helper in normal and ASan/UBSan
+  builds; `tests/smoothageddon/smoke_statusbar_arm64.sh` passes against the
+  real aarch64 binary under headless Wayland/pixman (initial paint, static 10 s
+  skip, model change, resize, scale) — protocol/lifecycle evidence only, not a
+  GPU performance claim.
 * **Remaining physical qualification:** visual parity of the bar after a
   minute rollover / state change; idle power check.
 * **Rollback:** revert the single file + test.
+
+### 6.3 Gallery audio waveform cache + authorization (H7)
+
+* **Original architecture:** every Gallery audio cell requested
+  `/api/v1/storage/waveform`; the bridge streamed and decoded PCM samples in
+  Python on every request, and the HTTP route lacked the Gallery identity gate
+  used by media byte endpoints. The frontend issued a bare localhost `fetch`.
+* **New architecture:** successful waveform models are cached only in process
+  memory in a bounded LRU (64 entries by default), keyed by resolved path,
+  device, inode, size, `mtime_ns` and bucket count. Concurrent requests for the
+  same key coalesce to one decode. Results are copied on return; failures and
+  files changed during decode are not cached. The HTTP route now authorizes
+  with `_authorize_gallery_media()` before decoding, and the Gallery UI calls
+  `bridgeFetch('/storage/waveform…')`.
+* **Evidence:** `tests/smoothageddon/test_gallery_waveform_cache.py` (13 checks)
+  exercises a real WAV, hit/miss behavior, mutation isolation, 8-way
+  concurrency, size invalidation, entry bound, malformed input and route/JS
+  authorization. No waveform data is written to disk.
+
+### 6.4 Isolated aarch64 build, smoke and packaging
+
+* `tools/performance/build-smoothageddon-arm64.sh` + inside script execute the
+  canonical Fedora 43 build recipe in an isolated `linux/arm64` container with
+  the source tree mounted read-only. QEMU user emulation runs the real aarch64
+  binary; it is not a device or GPU benchmark.
+* Targets built: `nuxel-statusbar`, `nuxel-navdock`, `nuxel-osd`,
+  `nuxel-foreign-toplevel`. The build verifies ELF64 AArch64, ABI interpreter,
+  NEEDED libraries, absence of RPATH/RUNPATH, resolved `ldd`, dynamic symbols
+  and the statusbar signature marker.
+* The real aarch64 statusbar then runs under headless Wayland with
+  `WLR_RENDERER=pixman`; the smoke verifies initial shm buffer creation,
+  unchanged-repaint skip, model change repaint, portrait→landscape resize,
+  scale change and the 10 s static timer producing zero new commits/pools.
+* `tools/performance/package-smoothageddon-userspace.py` emits the deterministic
+  5-file artifact (`nuxel-statusbar`, `pwa_store.py`, `api.py`, `photos.js`,
+  `nuxel-smooth-sample.py`) with manifest paths/sources/modes/SHA-256s and a
+  detached `.sha256`. Final R2 checksum is recorded in the offline ledger §5–6.
 
 ---
 
@@ -290,21 +341,27 @@ FIMG2D). The two that were avoidable without touching a working path
   privacy require composition.
 * **Universal zero-copy** is not claimed: MemFd fallback, the software camera
   path, the fbdev CPU bridge and the external fb1 bridge remain CPU copies.
+* **Custom WebKitGTK 6.0 port** is not active or claimed: the current policy
+  pins GNOME Platform 50 to WebKitGTK 2.54.1 and injects no vendor WebKit
+  override.
 
 ---
 
 ## 8. Integration constraints with the other daily-driver missions
 
-Read-only cross-check (none of these branches were merged or modified):
+Read-only cross-check against fetched remote refs on 2026-12-27; no other
+branch was merged, checked out, edited or pushed.
 
-| Mission / branch | Touches | Conflict risk with SMOOTHAGEDDON | Note |
+| Mission / branch | Exact revision | Packaging/service overlap | Merge-test vs R2 branch |
 |---|---|---|---|
-| CAMAGEDDON (`cs/camageddon-consolidated`, M21 in main) | `shell/nuxel-camera-portal/nuxel-isp.c`, camera provider, camera PWA | **none** (I changed no camera source) | Camera GPU pipeline preserved verbatim; `nuxel-isp.c` last committed at `2acd3c8f` (M21 R9 source `1e0023de`). |
-| BOOTAGEDDON (`cs/daily-driver-boot-optimize`) | boot units, `nuxel-wayland.service`, `nuxel-session.sh` | low: statusbar/graphql files are separate; no new boot-critical unit added | No new unit or boot ordering introduced by this mission. |
-| USBAGEDDON (`cs/pwn-usbc-final`) | `tools/s10plus/a45/nuxel-statusbar.c` (USB glyph), theme icons | **merge-time textual conflict possible** only in `nuxel-statusbar.c` | My edit adds `render_signature` + 3 lines; it does not touch drawing code. Rebase trivially. |
-| EARAGEDDON (`cs/pwn-ear-final`) | audio units / PipeWire config | none | Shared audio is not restarted; PipeWire config unchanged. |
-| TELEPHONAGEDDON (`cs/mobile-stage06-speaker-endgame`, telephony) | callaudio, PipeWire/ALSA | none | No audio scheduler or telephony change. |
-| PERF18W (`d499292b`, in main) | `nuxel-gpu-status`, graphics profile, Phoc/wlroots patches | none | GLES2 + profile + patches unchanged. |
+| CAMAGEDDON current main | camera source `2acd3c8f4444f3cb79b2ae0f9b561b4368da30e7`; consolidated PR merged in main | no camera file changed by SMOOTHAGEDDON | n/a |
+| CAMAGEDDON M22B continuation (`origin/cs/camageddon-m22b-final`) | `a208eb370e119929a8138caf6a7d6c14cd7b01cb` | camera drivers/docs only; no overlap | clean (`git merge-tree` exit 0) |
+| BOOTAGEDDON (`origin/cs/daily-driver-boot-optimize`) | `b1774a430ab179e77ebf2db6ce64df8b35645257` | touches `nuxel-bridge.service`, NFC units/daemon and runtime; no file overlap with R2; no new boot unit from R2 | clean (exit 0) |
+| USB-C / USBAGEDDON (`origin/cs/pwn-usbc-final`) | `09b2a11af93097bfb10318f8f7bde5d1449d794b` | touches `api.py` (auto-merges), audio route/output, kernel build; kernel `build-kernel.sh` has an independent main-vs-branch conflict | exit 1 only at `kernel/s10plus/build-kernel.sh`; no conflict with R2 files |
+| Earpiece / EARAGEDDON (`origin/cs/pwn-ear-final`) | `3fcca810a065a11da081596de963395184e1606c` | overlaps `api.py` and rootfs builder in different hunks; touches radio/audio services; R2 does not restart PipeWire/WirePlumber or change telephony | clean (exit 0); review service ordering when combining |
+| Mobile Stage 06/07 (`origin/cs/mobile-stage06-speaker-endgame`) | `394f58322f3eb515e9e9471dd2f5e149d73b110e` | already merged into main; no overlap | clean (exit 0) |
+| Telephony audio (`origin/cs/telephony-audio`) | `3aa3defcc5b9acc26b873a94a8f702623f78a786` | already merged into main; no overlap | clean (exit 0) |
+| PERF18W graphics stack | `d499292b` (in main) | profile/Phoc/wlroots/Mesa unchanged by R2 | no R2 conflict |
 
 **Combined regression checklist** (future consolidated main): see
 `SMOOTHAGEDDON-PHYSICAL-FINISHER.md` §5.

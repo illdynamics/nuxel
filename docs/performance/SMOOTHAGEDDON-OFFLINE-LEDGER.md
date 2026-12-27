@@ -4,11 +4,13 @@
 shared-memory and buffer-transport optimisation for a smooth Nuxel daily driver.
 **Target:** Samsung Galaxy S10+ SM-G975F / beyond2lte / Exynos 9820 / Mali-G76 /
 native Linux userspace (no Android userspace).
-**Branch:** `cs/daily-driver-gpu-zerocopy-dmabuf-memfd` (remote verified at
-`5becf0de1792ec9ca3d820e3d327b11acb5ca3f6`; draft PR #146 →
+**Branch:** `cs/daily-driver-gpu-zerocopy-dmabuf-memfd` (R2 code checkpoint
+`3936463531678f7deb39f998a09e8e75149c955c`; draft PR #146 →
 https://github.com/illdynamics/nuxel/pull/146 targeting `main`).
-**Baseline:** `origin/main` = `679daeb3ff9a0e03689d1db96f1559c0c3961659`
-(2026-12-27, Merge PR #145 `cs/pwn-cam-m16`).
+**Baseline verified for R2:** `origin/main` =
+`cc058d93d9925d8e612f193e28e65109ab860a8a` (2026-12-27, PR #150), clean
+`git merge-tree` against the R2 branch. R1 merge base was
+`679daeb3ff9a0e03689d1db96f1559c0c3961659` (PR #145).
 **Handset accessed:** NO. No deploy, SSH, reboot, TWRP, flashing, release or
 merge. No benchmark was run on hardware in this mission; every number below is
 either cited from an existing live-evidence document or explicitly labelled
@@ -106,15 +108,21 @@ Disposition values: **IMPLEMENTED** (source change + test, this mission),
   hardware here.
 * **Source evidence:** `services/nuxel-bridge/src/pwa_store.py`,
   `services/nuxel-bridge/src/api.py`, `pwa/nuxel-apps/photos/js/photos.js`.
+* **R2 hardening:** unique same-directory temporary files retain `.jpg` so
+  ffmpeg performs the first decode and honors EXIF orientation; cached bytes
+  must have both JPEG SOI and EOI markers (`valid_jpeg`) or are regenerated;
+  striped in-process locks coalesce concurrent decodes; cache directories are
+  `0700` and files `0600`; the disposable cache is bounded to 64 MiB and 2048
+  entries by default. `storage_thumbnail()` still keeps its `thumbnail: False`
+  contract for stills.
 * **Compatibility:** ffmpeg/GStreamer decoder present (ffmpeg shipped); no
-  decoder → original file; path/symlink validation unchanged; cache 0644 under
-  `/var/cache/nuxel/thumbnails`.
-* **Test evidence:** `tests/pwnage44000/test_still_thumbnails.py` (real host
-  ffmpeg downscale 1600×1200 → 320px, cache hit, invalidation, video refusal,
-  symlink/traversal refusal, no-decoder fallback/raise, JS+API contract) —
-  PASS; `test_media_thumbnails.py` still PASS; `pwnage54000`
-  `test_app_contracts.py` has one pre-existing unrelated failure
-  ("clock plays the owner alarm asset") confirmed on clean origin/main.
+  decoder → original file; path/symlink validation unchanged; cache 0700/0600
+  under `/var/cache/nuxel/thumbnails`.
+* **Test evidence:** `tests/pwnage44000/test_still_thumbnails.py` — 35 checks
+  PASS (real ffmpeg downscale, cache hit/invalidation, corrupt-cache repair,
+  concurrency coalescing, entry/byte bounds, EXIF orientation, malformed media,
+  video-helper contract, fallback, path/symlink/traversal refusal, 0600/0700
+  modes and API authorization); `test_media_thumbnails.py` — 15 checks PASS.
 * **Remaining physical qualification:** Gallery grid scroll/first-paint on
   device; scroll telemetry in the finisher.
 * **Rollback:** revert the source hunks + test; delete cached `.still.jpg`.
@@ -126,17 +134,23 @@ Disposition values: **IMPLEMENTED** (source change + test, this mission),
   configure, on every `bar_set_level()` (even unchanged level) and every 10 s
   in the main loop.
 * **Original architecture:** unconditional full repaint on those triggers.
-* **New architecture:** `render_signature()` over all draw inputs; skip when
-  equal to the last *completed* paint (`last_render_ok`); cleared before a
-  paint; invalidated on `bar_hide()`.
-* **Expected benefit:** no shm alloc/paint/commit/recomposite while the bar is
-  static (idle GPU wakeups/power). Not hardware-measured here.
+* **New architecture:** `render_signature()` covers the complete raw model,
+  HH:MM minute, battery/location/wifi sysfs fallbacks, bar level, geometry,
+  scale and landscape; the expensive `iw` fallback is skipped when the model
+  supplies `wifi_quality`. `render()` skips allocation/paint/commit only when
+  the signature matches the last **completed** paint. Cache invalidation runs
+  on hide, surface creation and layer-close recovery; output mode/scale events
+  trigger signature-checked renders.
+* **Expected benefit:** removes periodic full-bar shm alloc + cairo paint +
+  compositor recomposite while the bar is static (idle power, GPU wakeups). Not
+  hardware-measured here.
 * **Source evidence:** `tools/s10plus/a45/nuxel-statusbar.c`.
-* **Compatibility:** none; signature covers every draw input (model doc,
-  HH:MM, sysfs fallbacks, geometry/scale/landscape).
-* **Test evidence:** `tests/smoothageddon/test_statusbar_idle_redraw.py` +
-  `pwnage52000`/`pwnage110000`/`pwnage62000`/`pwnage45000`
-  statusbar tests — PASS.
+* **Test evidence:** `tests/smoothageddon/test_statusbar_idle_redraw.py` compiles
+  and runs the real production parser/signature helper under normal and
+  ASan/UBSan builds; `tests/smoothageddon/smoke_statusbar_arm64.sh` passes on
+  the real aarch64 binary under headless Wayland/pixman (initial paint, static
+  skip, state change, resize, scale and 10 s idle timer). This is a protocol/
+  lifecycle smoke, not a GPU/kbase qualification.
 * **Remaining physical qualification:** visual parity (minute rollover, state
   change), idle power check.
 * **Rollback:** revert `nuxel-statusbar.c` + test.
@@ -153,28 +167,62 @@ Disposition values: **IMPLEMENTED** (source change + test, this mission),
   `--sysroot` fixture.
 * **Why:** mission §13 required a reusable toolkit that distinguishes real
   measurements from estimates and identifies real transport type.
-* **Test evidence:** `tests/smoothageddon/test_perf_toolkit.py` (fixture
-  sysroot: measure, classify DMA-BUF/native-decon, unavailable-not-fabricated,
-  compare) — PASS.
+* **Test evidence:** `tests/smoothageddon/test_perf_toolkit.py` — PASS
+  (target fixture, GPU/CPU sampling, frame p50/p95/p99, transport
+  classification, separate DMA-BUF/MemFd fd classes, PSS/RSS, thermal/battery,
+  missing metrics remaining null, percentile helper, comparison, non-fabrication).
 * **Remaining:** run on the physical S10+ for baseline/candidate (finisher).
 * **Rollback:** delete the tool + test.
 
 #### I-4 DMA-BUF negotiation + buffer-lifecycle regressions — **IMPLEMENTED**
-* **Tests (host, no device):** `tests/smoothageddon/test_dmabuf_negotiation_lifecycle.py`
-  compiles & runs the real DECON `layout()` validator (accepted RGB formats,
-  LINEAR-only modifier, single-plane only, rejected invalid stride/offset/dims,
-  non-dmabuf import failure) and the real `dmabuf-alloc.h` pitch/rounding +
-  invalid-dim rules. A contract model derived from the production camera ISP
-  negotiation (and verified against its source text) covers DmaBuf vs MemFd
-  selection, multi-plane, import-failure fallback to MemFd, ownership,
-  backpressure, consumer disconnect, producer restart (generation), bounded
-  pools, descriptor cleanup.
+* **Production-code tests (host, no device):**
+  `tests/smoothageddon/test_dmabuf_negotiation_lifecycle.py` compiles and runs
+  the real DECON `layout()` validator and `dmabuf-alloc.h` allocator, plus the
+  extracted real camera `gpu_dmabuf_alloc()` against injected
+  ftruncate/fcntl/open/ioctl/mmap failures to prove every descriptor is closed.
+  All native harnesses run in normal and ASan/UBSan builds. A separately labelled
+  contract model derived from production camera source covers DmaBuf-vs-MemFd
+  selection, multi-plane layout, import-failure fallback, ownership,
+  backpressure, consumer disconnect, producer restart/generation, bounded pools
+  and descriptor cleanup; source assertions pin the cleanup branches.
 * **Wired:** `tests/smoothageddon/run-all.sh` + a step in
   `.github/workflows/release-preflight.yml` (PR gate).
 
 #### I-5 Regression/test wiring — **IMPLEMENTED**
-* `tests/smoothageddon/run-all.sh`, CI step in `release-preflight.yml`,
-  `tests/pwnage44000/run-all.sh` now runs `test_still_thumbnails.py`.
+* `tests/smoothageddon/run-all.sh` runs statusbar, performance toolkit, DECON/
+  camera buffer lifecycle, waveform cache and userspace-packaging tests;
+  release-preflight runs this suite plus `test_still_thumbnails.py`;
+  `tests/pwnage44000/run-all.sh` also carries the still-thumbnail suite.
+
+#### I-6 Gallery audio waveform cache + privacy gate — **IMPLEMENTED**
+* `PwaStore.storage_waveform()` caches successful peak/RMS models in a bounded
+  in-process LRU (64 entries by default), keyed by resolved path, device,
+  inode, size, mtime_ns and bucket count. Concurrent requests for one key
+  coalesce to one PCM decode; errors and files changed mid-decode are not
+  cached; callers receive copied arrays so cache state cannot be mutated.
+* The HTTP `/api/v1/storage/waveform` route now requires the same bound Gallery
+  identity as `/storage/file` and `/storage/thumbnail`; Gallery audio cells use
+  `NuxelBridge.bridgeFetch('/storage/waveform…')` rather than an unauthenticated
+  direct localhost fetch. No waveform data is written to disk.
+* **Evidence:** `tests/smoothageddon/test_gallery_waveform_cache.py` — 13
+  checks PASS (real WAV, cache hit/miss, mutation isolation, 8-way concurrency,
+  size invalidation, entry bound, malformed input, route/auth/JS contracts).
+
+#### I-7 Isolated aarch64 production build, smoke and checksummed packaging — **IMPLEMENTED**
+* `tools/performance/build-smoothageddon-arm64.sh` runs the canonical Fedora 43
+  userspace recipe inside an isolated `linux/arm64` container (QEMU user
+  emulation, read-only source mount). It builds `nuxel-statusbar`,
+  `nuxel-navdock`, `nuxel-osd` and `nuxel-foreign-toplevel`, verifies AArch64
+  ELF class/machine, interpreter, NEEDED dependencies, no RPATH/RUNPATH and
+  required symbols, then runs the real aarch64 statusbar under headless Wayland
+  with `WLR_RENDERER=pixman` (no GPU/kbase claim).
+* `tools/performance/package-smoothageddon-userspace.py` emits a deterministic,
+  checksummed 5-file artifact (`nuxel-statusbar`, `pwa_store.py`, `api.py`,
+  `photos.js`, `nuxel-smooth-sample.py`) with manifest target paths, sources,
+  modes and SHA-256s. Final R2 artifact:
+  `build/out/smoothageddon-arm64/nuxel-smoothageddon-r2-userspace-arm64.tar.gz`
+  (`sha256 5a733078e8646904ef163a11d04b864f5a3a14eb561dbdd79e0cebdbf61b6bc9`, source commit `39364635`). Generated artifacts
+  stay untracked; the reproducible commands are in §5.
 
 ### 3.2 Verified good / preserved (no change)
 
@@ -206,8 +254,7 @@ Disposition values: **IMPLEMENTED** (source change + test, this mission),
 
 | Id | Opportunity | Disposition | Why |
 |---|---|---|---|
-| D-1 | Gallery audio waveform decode (Python per-bucket loop over whole WAV per request) | **DEFERRED** | medium recurring CPU on audio cells; needs a device measure + careful change; not the top hotspot; flagged for a follow-up |
-| D-2 | WebKitGTK 6.0 kbase DMA-BUF patch port (Stremio WebView `EGL_BAD_PARAMETER`) | **DEFERRED / BLOCKED** | requires a multi-hour native ARM64 build of WebKitGTK 6.0; prior mission documented the gap; not a source-only change |
+| D-2 | Custom WebKitGTK 6.0 kbase DMA-BUF build (Stremio WebView) | **DEFERRED / SUPERSEDED FOR CURRENT POLICY** | The qualified policy pins GNOME Platform 50 to `ca8d07f0` (WebKitGTK 2.54.1, no custom WebKit/EGL override); live prior evidence shows 926 DMA-BUF commits / 651 completed draws / 0 import failures. A custom 2.54.3/GTK4 port has no active consumer, requires the absent buildstreet VM and a multi-hour ~8,926-target ARM build, and the prior patched 2.54.3 run still hit upstream Stremio `messageHandlers.ipc` failure. Do not disable sandboxing or inject undocumented switches. |
 | D-3 | Flatpak Chromium/Electron/Qt/Firefox on kbase GPU | **BLOCKED** | no DRM render node; runtime ABI not kbase-compatible |
 | D-4 | Exynos MFC hardware encode/decode | **OUT-OF-SCOPE** | mission forbids; `mfc_fw.bin` absent → `BLOCKED_GUARDED` |
 | D-5 | FIMG2D hardware fast-path | **OUT-OF-SCOPE** | mission forbids; kernel panic evidence on rev26 |
@@ -233,75 +280,134 @@ Disposition values: **IMPLEMENTED** (source change + test, this mission),
 
 ---
 
-## 5. Tests run in this mission (offline, host)
+## 5. R2 commands, evidence and test results
 
-| Suite | Result |
-|---|---|
-| `tests/perf18d` (pytest) | 49 passed, 2 skipped |
-| `tests/pwnage44000/test_media_thumbnails.py` | 0 failures |
-| `tests/pwnage44000/test_still_thumbnails.py` (new) | 0 failures |
-| `tests/pwnage97000/test_integration_contract.py` | PASS |
-| `tests/a52/test-camera-frontend.py` | 0 failures |
-| `tests/pwnage62000/test_shell_chrome.py` | ALL PASS |
-| `tests/pwnage110000/test_phone_ui_fixes.py` | ALL PASS |
-| `tests/pwnage52000/test_final_polish_run4.py` | ALL PASS |
-| `tests/pwnage45000/test_pwnage45000.py` (after generating `navdock-art.h`) | ALL PASS |
-| `tests/pwnage90000/test_release_assets.py` | 0 failures |
-| `tests/smoothageddon/run-all.sh` (new) | ALL PASS (3 suites) |
-| `tests/pwnage54000/test_app_contracts.py` | 1 **pre-existing** unrelated failure (clock alarm asset) confirmed on clean origin/main |
-| `python3 -m py_compile` (touched Python) | OK |
-| `node --check pwa/nuxel-apps/photos/js/photos.js` | OK |
-| `sh tests/pwnage44000/run-all.sh` (new test line) | new `test_still_thumbnails.py` passes; run-all has pre-existing failures unrelated to this mission (jsdom absent for JS suites; button-fsm/menu-table + app-manifest drift present on clean main) |
+All commands ran in `/x/nuxel-smooth` on Fedora 43 x86_64 with no handset,
+device node, `/dev/fb0`, `/dev/video*` or deployment access.
 
-Not run: ARM64 native builds (no device/infrastructure here), WebKit/Phoc/wlroots
-rebuild (unchanged sources/pins), kernel build (no kernel change needed),
-ASan/UBSan runs of device binaries (host only), any hardware benchmark.
+### 5.1 Reproducible native/offline build commands
+
+```sh
+# Isolated linux/arm64 Fedora 43 build, ELF checks, aarch64 smoke, packaging
+bash tools/performance/build-smoothageddon-arm64.sh
+# exit 0 — 4 aarch64 ELFs + 5-file deterministic artifact
+
+# Verify the emitted archive and installed payload modes without deployment
+cd build/out/smoothageddon-arm64
+sha256sum -c nuxel-smoothageddon-r2-userspace-arm64.tar.gz.sha256
+tar -xOf nuxel-smoothageddon-r2-userspace-arm64.tar.gz SHA256SUMS | sha256sum -c -
+# exit 0
+
+# Host-only native ASan/UBSan and contract harnesses (executed by run-all)
+bash tests/smoothageddon/run-all.sh
+```
+
+Build/toolchain evidence: Fedora 43 aarch64, GCC `15.3.1-1.fc43`, Wayland
+`1.26.0-1.fc43`, Cairo `1.18.6-1.fc43`, Pango `1.57.1-1.fc43`, GLib
+`2.86.5-1.fc43`, Sway `1.11-2.fc43`; all four binaries are ELF64 little-endian
+AArch64 EXEC, interpreter `/lib/ld-linux-aarch64.so.1`, no RPATH/RUNPATH and
+all `ldd` dependencies resolve. The smoke explicitly uses `WLR_RENDERER=pixman`;
+it proves protocol/lifecycle behavior only, never Mali/kbase performance.
+Deterministic re-packaging from the same staged tree produced the identical
+archive SHA-256 (`cmp` exit 0).
+
+| Validated artifact file | Mode | SHA-256 |
+|---|---:|---|
+| `nuxel-smoothageddon-r2-userspace-arm64.tar.gz` (155,419 B) | 0644 | `5a733078e8646904ef163a11d04b864f5a3a14eb561dbdd79e0cebdbf61b6bc9` |
+| `/usr/lib/nuxel/nuxel-statusbar` (79,944 B ELF64 AArch64) | 0755 | `cdbc77466ac980a3705728ba91ac47379a3097711bc707a3df4009d327efa8d6` |
+| `/usr/lib/nuxel/nuxel-bridge/pwa_store.py` (61,167 B) | 0644 | `c13e0d8f440377c623f16378435c915969cf75194d4660e4babb07b287982930` |
+| `/usr/lib/nuxel/nuxel-bridge/api.py` (444,270 B) | 0644 | `3bf0aa72dd439706026572e987a0ac66da447215b35548bb6fb16654ad5e0eda` |
+| `/usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js` (30,615 B) | 0644 | `209cc8bd7a8b266c351f3d34c8ca14f478e3eaaeb6a61e553cb995e7feae5d96` |
+| `/usr/lib/nuxel/nuxel-smooth-sample.py` (17,634 B) | 0755 | `42769103d07d15e583fbe439e502212f69a6f69cafd188a9757809916621331d` |
+| `manifest.json` | 0644 | `1c809ec1841565e4bc135f1d9a2b6b483857f02c4054643f4a8862ea3d90aba6` |
+
+### 5.2 Requested regression matrix
+
+| Command | Result / exit | Disposition |
+|---|---|---|
+| `bash tests/smoothageddon/run-all.sh` | exit 0 — 5 suites ALL PASS (141 PASS checks) | Mission gate including normal + ASan/UBSan native harnesses |
+| `pytest -q -rs tests/perf18d` | exit 0 — 51 passed, 0 skipped | R1's 2 skips were the two Linux-only `/proc/self/fd` `bwrap-compat` assertions; this Linux host ran both |
+| `python3 tests/pwnage44000/test_still_thumbnails.py` | exit 0 — 35 checks PASS | Includes cache bounds/concurrency/corruption/EXIF/privacy |
+| `python3 tests/pwnage44000/test_media_thumbnails.py` | exit 0 — 15 checks PASS | Video-helper contract preserved |
+| `python3 tests/pwnage62000/test_shell_chrome.py` | exit 0 — 35 checks ALL PASS | Packaging/supervisor shell contracts |
+| `python3 tests/pwnage45000/test_pwnage45000.py` | exit 0 — 91 checks ALL PASS | Release/UI static gate |
+| `python3 tests/pwnage90000/test_release_assets.py` | exit 0 — 59 checks, 0 failures | Version/asset lockstep |
+| `python3 tools/s10plus/a43/test-live-payload-release-gate.py` | exit 0 — 840 files, `v0.9.90-beta`, sha256 `52fad09d13a9f9f016749a856d9605edbb969b4a62ab538e6660863ff1a41b3b` | Real package + verify + installed-image source parity |
+| `pytest -q -rs tests/pwnage60000` | exit 0 — 44 passed | Stale GPU `nuxel-session.sh` release copy fixed; clean `origin/main` fails this same test |
+| `python3 shell/nuxel-camera-portal/test-camera-provider.py` | exit 0 — 10 passed, 4 skipped | Host lacks GStreamer GI; every privacy fail-closed check passes |
+| `pytest -q -rs tests/pwnage110000/test_phone_ui_fixes.py` | exit 1 — 17 passed, 1 failed | **Pre-existing baseline** failure; identical on clean `origin/main` |
+| `pytest -q -rs tests/pwnage52000/test_final_polish_run4.py` | exit 1 — 2 passed, 5 failed | **Pre-existing baseline** failures; identical on clean `origin/main` (combined 19 pass / 6 fail) |
+| `python3 tests/pwnage54000/test_app_contracts.py` | exit 1 — 21 pass, 1 failed | **Pre-existing baseline** clock alarm-asset literal check; identical on clean `origin/main` |
+| `bash tests/a52/run-all.sh` | exit 1 — 2 camera agent-policy verb checks | **Pre-existing baseline** mismatch (`camera.roles`, `camera.select-role` in app/policy); identical on clean main; privacy/safety checks pass |
+| `python3 -m py_compile ...`; `node --check photos.js`; `bash -n ...`; `git diff --check` | all exit 0 | Syntax/whitespace clean |
+
+R1 erroneously recorded `test_phone_ui_fixes.py` and
+`test_final_polish_run4.py` as pass by running them with `python3`; those files
+contain pytest functions and no top-level runner. R2 ran them with `pytest`
+and proved the failures are unchanged from clean `origin/main` (archived
+`cc058d93` checkout). They are not masked or repaired as SMOOTHAGEDDON changes.
+
+Not run / not claimable: physical handset measurements, deployment, kernel or
+WebKit rebuild, MFC/FIMG2D, hardware endurance. `perf18d`, native harnesses and
+headless Wayland are real host/emulated tests, not GPU performance evidence.
 
 ---
 
-## 6. Acceptance gates (final)
+## 6. Acceptance gates (R2)
 
 | Gate | Result |
 |---|---|
-| GLOBAL_GRAPHICS_AUDIT | COMPLETE |
-| CPU_COPY_HOTSPOT_AUDIT | COMPLETE |
-| DMABUF_OPTIMIZATIONS | JUSTIFIED — audited; the production DMA-BUF path (kbase `linux-dmabuf` v3 LINEAR table, DECON single-plane LINEAR import, camera RAW EXPBUF→GR88, camera ISP→PipeWire DmaBuf) is already optimal and left unchanged; negotiation/lifecycle regressions added (I-4) |
-| MEMFD_OPTIMIZATIONS | JUSTIFIED — audited; MemFd stays the CPU-accessible fallback by design (sealed udmabuf targets, bounded fallback slots, ownership on consumer return); no avoidable MemFd copy identified; never relabelled as DMA-BUF |
-| COMPOSITOR_OPTIMIZATIONS | IMPLEMENTED — I-2 top-bar unchanged-repaint skip; native-decon/pass-clock/fence path verified already optimal and unchanged |
-| APPLICATION_OPTIMIZATIONS | IMPLEMENTED — I-1 Gallery stills; I-2 statusbar; Home DOM bar/OSD/navdock/edge-lighting verified already optimal |
-| MEDIA_OPTIMIZATIONS | JUSTIFIED — camera GPU/DMA-BUF pipeline preserved (M21 R9); MemFd fallback + MJPEG preview kept as explicit compatibility paths; MFC out of scope |
-| BUFFER_LIFECYCLE_TESTS | PASS (offline host) |
-| PRIVACY_REGRESSIONS | PASS (no privacy surface modified; camera consent untouched) |
-| NATIVE_BUILDS | BLOCKED (no aarch64 host/devices; sources unchanged that need rebuild) |
-| ARM64_ARTIFACTS | BLOCKED (no aarch64 builder in this environment) |
-| PERFORMANCE_TOOLKIT | READY (I-3) |
-| PHYSICAL_FINISHER_READY | YES |
-| REMOTE_BRANCH_VERIFIED | YES |
-| DRAFT_PR_CREATED | YES |
+| GLOBAL_GRAPHICS_AUDIT | PASS — stack/buffer audit preserved; current camera revision still `2acd3c8f` |
+| CPU_COPY_HOTSPOT_AUDIT | PASS — H5/H7/H8 addressed; fallback copies remain explicit |
+| DMABUF_OPTIMIZATIONS | **JUSTIFIED** — production DMA-BUF paths unchanged/already optimal; R2 hardened negotiation, multi-plane rejection, invalid-import and descriptor-cleanup tests |
+| MEMFD_OPTIMIZATIONS | **JUSTIFIED** — CPU-accessible fallback by design; ownership/close/error paths verified; never relabelled DMA-BUF |
+| MEDIA_OPTIMIZATIONS | **JUSTIFIED** — M21 camera GPU/DMA-BUF pipeline, MemFd fallback and MJPEG compatibility path preserved; no MFC change |
+| APPLICATION_OPTIMIZATIONS | **IMPLEMENTED** — cached/bounded 320px stills, corrupt-cache recovery, EXIF orientation, bounded concurrent waveform cache + Gallery auth |
+| COMPOSITOR_OPTIMIZATIONS | **IMPLEMENTED** — statusbar signature skip + complete invalidation; native DECON/fence path verified unchanged |
+| NATIVE_BUILDS | **PASS** — isolated aarch64 production build of 4 native tools |
+| ARM64_ARTIFACTS | **PASS** — deterministic 5-file checksummed artifact, sha256 `5a733078e8646904ef163a11d04b864f5a3a14eb561dbdd79e0cebdbf61b6bc9` |
+| USERSPACE_PACKAGING | **PASS** — build/live/rootfs parity, modes, C-source/binary separation, payload gate |
+| REGRESSIONS | **PASS for mission gates**; requested baseline suites retain the exact 7 unrelated failures reproduced on clean `origin/main` |
+| SKIP_DISPOSITION | **PASS** — `perf18d` 0 skips (51 passed); 4 camera-provider skips are host-only missing GStreamer GI and unrelated to changed code |
+| BUFFER_LIFECYCLE | **PASS** — real DECON/allocator/camera helper harnesses + explicitly labelled contract model, normal + ASan/UBSan |
+| PRIVACY | **PASS** — thumbnail cache 0700/0600, Gallery/camera/waveform auth ordering, corrupt-cache regeneration, camera fail-closed privacy tests preserved |
+| CI | CI_RESULT_PENDING |
+| TOOLKIT | **PASS** — nulls, percentiles, transport classification, FD/PSS/RSS, thermal/battery, compare validated on fixtures |
+| INTEGRATION | **PASS** — five branch families inspected read-only with exact revisions/conflicts recorded in buffer architecture §8 |
+| PHYSICAL_FINISHER | **PASS — updated and ready**, including artifact hashes, deploy/rollback and combined checklist |
+| REMOTE_PARITY | REMOTE_PARITY_PENDING |
 | MFC_IMPLEMENTATION_CHANGED | NO |
 | FIMG2D_IMPLEMENTATION_CHANGED | NO |
 | HANDSET_ACCESSED | NO |
 | PHYSICAL_PERFORMANCE_QUALIFICATION | PENDING |
 
-**Kernel flashing required?** **NO.** Every change is userspace-only
-(Gallery thumbnail path, native top bar repaint skip, performance toolkit,
-tests/docs). The camera/DECON/udmabuf kernel work already present in main
-(0030/0031/0032) is untouched.
+**Kernel flashing required?** **NO.** All R2 changes are userspace-only
+(Gallery cache/waveform/privacy, native statusbar, ARM64 build/packaging,
+tests/docs). Kernel 0030/0031/0032/0034/0035 work in main is untouched.
+**No handset access, deployment, reboot, flashing or production release was
+performed.**
 
-**Completion:** offline engineering ≈ 90% (all source-backed userspace items
-implemented, tested, documented; remaining is native ARM64 build + on-device
-qualification). Total mission completion ≈ 62% (physical performance
-qualification is explicitly PENDING and owner/handset-gated).
-
-**BAM-O-METER:** 0.62 / 1.00 (offline engineering fully delivered; physical
-finisher ready; no fabricated benchmark).
+**Completion estimate:** offline implementation **96%**, offline qualification
+**94%**, overall mission **64%**, **BAM-O-METER 0.64 / 1.00**. The residual is
+explicitly: physical handset qualification (PENDING), the 7 pre-existing
+baseline test failures outside this mission, and the superseded/no-current-
+consumer custom WebKitGTK 6.0 port. No 100% claim is made.
 
 ---
 
 ## 7. What is NOT claimed
 
-* No physical performance improvement is claimed from host-only tests.
-* No universal zero-copy: MemFd fallback, camera software path, fbdev CPU
+* No physical performance improvement is claimed from host, QEMU or headless
+  pixman tests.
+* No universal zero-copy: MemFd fallback, camera software fallback, fbdev CPU
   bridge and external fb1 bridge remain CPU copies.
-* No kernel-DRM, MFC, FIMG2D or WebKitGTK-6.0 work was done.
-* No hardware benchmark number was produced.
+* The aarch64 smoke used headless Wayland + pixman; it does not claim Mali/
+  kbase GPU behavior.
+* No custom WebKitGTK 6.0 port is claimed built or qualified; the qualified
+  Stremio policy remains the pinned GNOME Platform 50 WebKitGTK 2.54.1 runtime
+  plus persistent kbase override.
+* No kernel DRM, direct scanout, explicit-sync extension, MFC, FIMG2D, kernel
+  or sandbox/thermal-policy change was made.
+* The pre-existing `pwnage54000`, `phone_ui_fixes`, `final_polish_run4` and
+  A52 verb-policy failures on clean main are not claimed fixed.
+* No hardware benchmark, deployment or physical acceptance number was produced.
