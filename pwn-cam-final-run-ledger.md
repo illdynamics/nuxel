@@ -3746,3 +3746,37 @@ rear_main lease (and confirm the accepted management endpoint); then guarded
 deployment + §04/§05 qualification can start. Full detail in
 `docs/camera/mission22b-physical-acceptance.md` §8 and
 `docs/camera/CAMAGEDDON-CURRENT-STATE.md`.
+
+## R3 — post-reboot physical execution (2026-12-27 17:51–18:40 CET, FLASHBANG)
+
+- Fresh boot `7e55a02b-a982-493d-a48b-a32976b4ed99`; kernel `4.14.253-g73727632c863-dirty #18`
+  Mon Dec 21 09:47:22 CET 2026; ZeroTier `nuxel-s10` reachable again (USB healthy too).
+- Exclusive ownership: no camera app after reboot; stopped the provider's idle
+  `rear_main` lease; rollback snapshot `/root/m22b-r3-rollback-20261227T175701/`
+  (hashes: CIS 55c3b031, CSIS 854db7db, ak7374 f32f09bc, isppre 561e4a41, fw 2L4
+  b9a47b96 / 3P9 23632888 / 3M3 d7241d42 / 3J1 ef8decfa / 4HA 07cb8b88).
+- R5 artifact was not deployable: `.build/out/.config` (`b6c0453b…`) had
+  FIMC_IS2=y / no OF_DYNAMIC vs live `/proc/config.gz` (`a68bd686…`); candidate
+  CSIS was a 9-function stub. Rebuilt from the pinned f7194 source with the live
+  config in `kernel/s10plus/.build-kout` (forced release, LOCALVERSION="" / AUTO=n):
+  s5k-cis `3cd77640…` (84 imports incl. 2 custom-ctrl symbols), csis `47e49760…`
+  (128 imports), ak7374 `04105091…` (37), isppre `561e4a41…` (loaded baseline);
+  0 CRC mismatches vs live; vermagic exact.
+- Physical defect fixed (commit `cb7bafc9`): `V4L2_CID_USER_BASE+16/17/18`
+  collided with V4L2_CID_GAMMA / V4L2_CID_EXPOSURE / V4L2_CID_AUTOGAIN →
+  CSIS PD_TAIL_H read the exposure (12139) instead of 378 → receiver errors.
+  New private CIDs `S10_CID_PD_TAIL_W/H` (0x982380/81) + `S10_CID_MODE_SELECT`
+  (0x982382), registered with `v4l2_ctrl_new_custom()`.
+- Physical results (rawcap3, ramp4 + 30 frames): baselines 2L4 2016×1512 31.0 fps,
+  3P9 2304×1728 62.2 fps, 3J1 1824×1368 31.3 fps, 3M3 2016×1512 31.1 fps
+  (shared-clock hand-off), 4HA 3104×2326 24.8 fps — all 0 gaps. Gated 3M3-A00
+  4032×3024 PASS 31.06 fps. New 2L4-A04 3024×3024 31.04 fps, A06 2016×1134
+  31.07 fps, A07 1504×1504 31.05 fps PASS. FAIL: 2L4-A01 60 (rx0=0x10 OVERFLOW),
+  A02/A08/A03 4032-wide 1027 MHz (rx0=0x12 OVERFLOW+CRC), 3P9-A00 4608×3456
+  (rx0=0x12) — CSIS ERR_OVERFLOW_VC, valid shadow_resolution.
+- Handset restored: baseline modules + firmware back (hashes above), candidate
+  params cleared, `nuxel-camera-provider.service` active with idle STREAMOFF
+  after 5 s, GPU ISP zero-copy active. Reboots this run 0; flashes 0; TWRP 0.
+- Status `MISSION_22_BLOCKED`; new physical passes: 3M3-A00 + 3 new 2L4 modes
+  (counted as mode passes, not promotion); multiple FAILs open (receiver
+  overflow for 4032/4608-wide and 60 fps). `HANDSET_RELEASED=YES`.

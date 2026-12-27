@@ -1,6 +1,6 @@
 # CAMAGEDDON — Authoritative Current State (single source of truth)
 
-**Last updated: 2026-12-27 (FLASHBANG physical-entry checkpoint).**
+**Last updated: 2026-12-27 (FLASHBANG R3 post-reboot physical session).**
 
 This is the single authoritative current-state document for the CAMAGEDDON
 camera programme. Historical mission ledgers (`pwn-cam-final-current-state.md`,
@@ -24,19 +24,22 @@ disagree, this document + `docs/camera/CAMAGEDDON-CONSOLIDATION-LEDGER.md` win.
 
 The camera foundation (M01–M13), M21 GPU/DMA-BUF zero-copy certification (R9
 18/18), and the M22A offline 61-mode native S5K sensor stack are all integrated
-into `main` through the CAMAGEDDON consolidation. SHERLOCK PRE-24 sensor-mode
-research is consolidated into the single authoritative `./camageddon-modes.md`
-(SHA-256 `a32f8575…`, 4714 lines). **Mission 22B physical qualification is
-BLOCKED / 0%** — read-only USB-SSH entries on 2026-12-27 found an active camera
-app/V4L2 lease and `nuxel-s10` unreachable, so no candidate was deployed or
-captured. An R5 read-only check (17:10–17:20 CET, same boot ID
-`62b9d790…`, no device change) reconciled the kernel ABI: the M22A-rerun
-forced-vermagic candidate modules match the live kernel release string and all
-imported symbol CRCs (81/32/37/7 imports; 0 mismatches vs live `__versions`
-and pinned `Module.symvers`), so the loadable-module path is viable and no
-boot-image contingency is indicated. The forced-vermagic M22A module candidate
-and the M22B handover package remain ready for an uncontended guarded session.
-No M22B deployment, flash, TWRP or reboot occurred.
+into `main` through the CAMAGEDDON consolidation. `./camageddon-modes.md`
+(SHA-256 `a32f8575…`, 4714 lines) remains the authoritative research; PRE24C §39
+is the controlling authorization matrix. **R3 post-reboot physical execution
+(2026-12-27 17:51–18:40 CET, boot `7e55a02b…`) is the first real M22B physical
+session.** The R5 "forced-vermagic" artifact proved un-deployable (built from a
+wrong config: FIMC_IS2=y / OF_DYNAMIC off; the candidate CSIS was a 9-function
+stub) and was rebuilt from the pinned f7194 source with the live kernel config.
+A genuine M22A defect was found and fixed (PD-tail control CID collision with
+V4L2_CID_GAMMA/EXPOSURE, commit `cb7bafc9`). With that: all five baselines and
+five candidate modes physically pass (3M3-A00 4032×3024; 2L4-A04 3024×3024,
+A06 2016×1134, A07 1504×1504; plus baseline streams 31/62/31/31/25 fps, 0 gaps),
+while full-width 4032/4608 and the 2L4 60 fps candidate fail with CSIS
+ERR_OVERFLOW_VC (open). The handset was restored to its baseline stack with the
+provider active. M22B remains `MISSION_22_BLOCKED` (most of the 56-mode matrix,
+lifecycle, stills, controls, recording and app gates are still open). No flash,
+TWRP or reboot occurred this run; MFC/FIMG2D remain DEFERRED_OUTSIDE_CAMAGEDDON.
 
 ## Mission state summary
 
@@ -45,7 +48,7 @@ No M22B deployment, flash, TWRP or reboot occurred.
 | M01–M13 foundation | 100 | 100 | 100 | complete (preserved) |
 | M21 GPU + zero-copy | 100 | 100 | 100 | certified R9 18/18 |
 | M22A offline implementation | 100 | 100 | 0 | complete w/ documented blockers |
-| M22B physical qualification | 0 | 0 | 0 | blocked: active camera lease, no safe entry (handover ready) |
+| M22B physical qualification | 0 | 0 | ~5 new modes + 5 baselines | in progress: R3 CID fix + correct-config rebuild; 4032/4608/60fps overflow open |
 | SHERLOCK PRE-24 research | 100 | 100 | n/a | handoff complete (research only) |
 | M23 front ultrawide | 0 | 0 | 0 | not started |
 | M24 Camera Freedom / UX | 0 | 0 | 0 | not started |
