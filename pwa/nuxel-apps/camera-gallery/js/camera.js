@@ -460,6 +460,13 @@
         if (state.stream !== stream) return;
         var status = await checkHardware();
         if (state.stream !== stream) return;
+        // The await yields to the event loop; Home can background this app
+        // (nuxel:suspend -> stopStream -> generation++ / suspended=true) while
+        // the bridge round-trip is in flight.  In MJPEG mode `stream` is null
+        // both before and after stopStream, so the line above does not catch
+        // it and this stale tick would re-attach the preview stream after Home
+        // already retired the helper.  Abort a superseded/suspended tick.
+        if (suspended || document.hidden || request !== generation) return;
         // Mission 14 liveness: WebKitGTK fires <img>.load exactly once per
         // multipart/x-mixed-replace connection and then silently swaps the
         // rendered frame for every later part, so onload silence is NOT proof
@@ -845,6 +852,16 @@
       if (ev.source !== window.parent || ev.origin !== window.location.origin || !ev.data) return;
       if (ev.data.type === 'nuxel:suspend') {
         suspended = true; stopRecording(true); stopStream();
+        // Ack the suspend so Home retires the MJPEG helper only after this
+        // app has stopped its preview and latched suspended=true (a stale
+        // policy tick can otherwise re-attach the stream and relink the
+        // camera after Home retired the helper).
+        try {
+          if (ev.data.nonce) {
+            window.parent.postMessage({ type: 'nuxel:suspend-ack',
+              nonce: ev.data.nonce }, window.location.origin);
+          }
+        } catch (e) {}
       } else if (ev.data.type === 'nuxel:resume') {
         suspended = false;
         // The host keeps the frame mounted while backgrounded; the preview

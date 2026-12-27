@@ -42,6 +42,9 @@ while kill -0 "$consumer" 2>/dev/null; do
     if [[ -n $isp ]]; then ps -p "$isp" -o '%cpu=,rss=,nlwp='; \
       printf 'fd='; find "/proc/$isp/fd" -maxdepth 1 -type l 2>/dev/null | wc -l; fi;
     printf 'mem_available_kb='; awk '/MemAvailable/ {print $2}' /proc/meminfo;
+    if [[ -r /sys/devices/platform/18500000.mali/utilization ]]; then
+      printf 'gpu_utilization='; cat /sys/devices/platform/18500000.mali/utilization;
+    fi
     printf 'max_thermal_mc='; cat /sys/class/thermal/thermal_zone*/temp 2>/dev/null | sort -n | tail -1;
   } >> "$out/metrics.txt"
   sleep 10

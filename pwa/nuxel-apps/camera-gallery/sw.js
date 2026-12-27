@@ -1,5 +1,5 @@
 // Network first for the app shell; a role-control update cannot keep old JS.
-const CACHE_NAME = 'nuxel-camera-v4-m14-mjpeg';
+const CACHE_NAME = 'nuxel-camera-v5-m14-mjpeg-r9';
 const ASSETS = ['./', './index.html', './css/camera.css', './js/camera.js',
   './manifest.json'];
 

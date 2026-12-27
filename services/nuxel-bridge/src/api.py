@@ -1394,18 +1394,37 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     # re-subscribing viewfinder must retire the previous helper here or the
     # old PipeWire consumer + JPEG encoder would keep running forever.
     _CAM_LIVE_LOCK = threading.Lock()
-    _CAM_LIVE_HELPERS = []
+    _CAM_LIVE_HELPERS = []  # (process, authenticated app id)
 
-    def _retire_camera_live_helpers(self):
+    def _retire_camera_live_helpers(self, app_id=None):
         with self._CAM_LIVE_LOCK:
-            old = list(self._CAM_LIVE_HELPERS)
-            self._CAM_LIVE_HELPERS.clear()
-        for proc in old:
+            old = [(proc, owner) for proc, owner in self._CAM_LIVE_HELPERS
+                   if app_id is None or owner == app_id]
+            self._CAM_LIVE_HELPERS[:] = [(proc, owner) for proc, owner in self._CAM_LIVE_HELPERS
+                                        if app_id is not None and owner != app_id]
+        for proc, _owner in old:
             try:
                 if proc.poll() is None:
                     proc.terminate()
             except (OSError, ValueError):
                 pass
+        return len(old)
+
+    def _retire_home_camera_preview(self):
+        # Home is the authority for backgrounding an iframe. WebKitGTK can
+        # retain its multipart <img> request after the page removes src, so
+        # the parent retires only Camera Web's helper on that transition.
+        body = self._get_json_body()
+        if body is None:
+            return
+        session = self._session_token()
+        if not session or session.get('app_id') != 'org.nuxel.Home' \
+                or session.get('issuer') != 'nuxel-launcher' \
+                or body.get('app_id') != 'org.nuxel.Home':
+            self._send_json({'success': False, 'error': 'launcher_token_required'}, 403)
+            return
+        retired = self._retire_camera_live_helpers('org.nuxel.CameraPWA')
+        self._send_json({'success': True, 'retired': retired})
 
     def _send_camera_live_stream(self):
         """Mission 14 live preview: MJPEG multipart/x-mixed-replace streamed
@@ -1470,7 +1489,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                              'detail': str(exc)[:200]}, 500)
             return
         with self._CAM_LIVE_LOCK:
-            self._CAM_LIVE_HELPERS.append(proc)
+            self._CAM_LIVE_HELPERS.append((proc, app_id))
         self.send_response(200)
         self.send_header('Content-Type',
                          'multipart/x-mixed-replace; boundary=nxframe')
@@ -1497,7 +1516,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         finally:
             with self._CAM_LIVE_LOCK:
                 try:
-                    self._CAM_LIVE_HELPERS.remove(proc)
+                    self._CAM_LIVE_HELPERS.remove((proc, app_id))
                 except ValueError:
                     pass
             try:
@@ -8190,6 +8209,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # comes from the bearer session record (never from a JSON body field),
         # so these POST routes dispatch before the generic body/app_id identity
         # binding.  _camera_rec_identity refuses any non-camera app session.
+        if path == '/api/v1/camera/live/retire-home':
+            self._retire_home_camera_preview()
+            return
         if path in ('/api/v1/camera/record/start', '/api/v1/camera/record/stop',
                     '/api/v1/camera/record/status'):
             if path.endswith('/start'):
