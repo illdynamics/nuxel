@@ -33,6 +33,14 @@ jobs:
           # the release build.
           chmod +x tools/dedupe-assets.sh tools/verify-pwa-assets.sh
           python3 tools/s10plus/a43/test-live-payload-release-gate.py
+      - name: SMOOTHAGEDDON offline graphics/buffer regressions
+        run: |
+          # Offline-only (no device, no /dev/fb0 or /dev/video*): native top-bar
+          # unchanged-repaint skip, the smoothness performance toolkit, and the
+          # DECON/DMA-BUF negotiation + buffer-lifecycle regressions (the DECON
+          # layout() validator and dmabuf-alloc.h are host-compiled).
+          bash tests/smoothageddon/run-all.sh
+          python3 tests/pwnage44000/test_still_thumbnails.py
       - name: Kernel patch format (required patches)
         run: |
           set -euo pipefail
