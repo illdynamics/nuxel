@@ -1,6 +1,6 @@
 # CAMAGEDDON — Authoritative Current State (single source of truth)
 
-**Last updated: 2026-12-27 (FLASHBANG R3 post-reboot physical session).**
+**Last updated: 2026-12-27 (FLASHBANG R4 CSIS-overflow fix + 60 FPS qualification).**
 
 This is the single authoritative current-state document for the CAMAGEDDON
 camera programme. Historical mission ledgers (`pwn-cam-final-current-state.md`,
@@ -40,6 +40,19 @@ ERR_OVERFLOW_VC (open). The handset was restored to its baseline stack with the
 provider active. M22B remains `MISSION_22_BLOCKED` (most of the 56-mode matrix,
 lifecycle, stills, controls, recording and app gates are still open). No flash,
 TWRP or reboot occurred this run; MFC/FIMG2D remain DEFERRED_OUTSIDE_CAMAGEDDON.
+
+**R4 (2026-12-27 ~20:15 CET, same boot `7e55a02b…`):** CSIS overflow root-caused
+and fixed. The 400 MHz ISPPRE bus parent cannot drain a 4032/4608-px CSIS line
+(receiver ERR_OVER + ERR_CRC, abort at 16 errors; sram_split ruled out). The
+driver now selects the 533 MHz `PLL_SHARED0_DIV4` parent for lines >3024 px and
+keeps 400 MHz for ≤3024 (commit `6b9f54f7`). Result: **2L4-A01 4032×2268@60
+physically passes** 1/8/30/120/300 frames, 60 s sustained (3600 frames, 0 gaps,
+60.06 fps), 20 start/stop cycles, 30↔60 transitions, 60/60 unique frames;
+2L4-A02/A08/A03 and 3P9-A00 4608×3456@30 pass; the full sweep is 2L4 11/11,
+3P9 14/14, 3J1 19/19, 4HA 7/7, 3M3 8/9. The one open mode is 3M3-A06
+1504×1504 (VC1 PDAF tail VRESOL_MISMATCH, isolated). Lifecycle for the other
+modes, stills, controls, recording, GPU and app integration remain open;
+M22B is still `MISSION_22_BLOCKED`.
 
 ## Mission state summary
 
