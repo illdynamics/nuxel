@@ -299,14 +299,22 @@ existing work.
 
 ## 13. Artifacts, PR, main merge, continuation
 
-- Consolidation PR: **#141** `CAMAGEDDON — Consolidated Camera Implementation & Mission 22B Baseline`
-  (base `main`, head `cs/camageddon-consolidated`). PR #126 cross-referenced
+- Consolidation PR: **#140** `CAMAGEDDON — Consolidated Camera Implementation & Mission 22B Baseline`
+  (base `main`, head `cs/camageddon-consolidated`,
+  https://github.com/illdynamics/nuxel/pull/140). PR #126 cross-referenced
   (its head `cs/pwn-cam-final` is fully contained in the consolidation; left
   open/preserved, not closed here).
-- Main merge commit + final remote main SHA: recorded in the PR merge and at
-  the bottom of this ledger after the merge (append-only).
+- **Main merge commit = `70bdc31e20c17f6012cc6512a2ea89d57026d380`**
+  (history-preserving merge, 2026-12-27T13:34:38Z). Remote `origin/main`
+  verified = `70bdc31e`; M22A (`94397f52`), M21 R9 (`5dc64040`), the
+  authoritative `camageddon-modes.md`, the M22B checkpoint and the ledger are
+  all present in `origin/main`.
+- CI on PR #140: `source-gates` PASS and `source and security app gates` PASS
+  (after the camera-offline whitespace-check + deploy-mapping + GPU-manifest +
+  Nuxtore-catalog integration fixes in `09532338`).
 - Clean M22B continuation: branch `cs/camageddon-m22b-final`, worktree
-  `~/x/nuxel-cam-m22b-final`, based on the verified new `main`, with the
-  continuation prompt `docs/camera/MISSION-22B-CONTINUATION-PROMPT.md`.
+  `~/x/nuxel-cam-m22b-final`, based on the verified new `main`, upstream
+  `origin/cs/camageddon-m22b-final`, with the continuation prompt
+  `docs/camera/MISSION-22B-CONTINUATION-PROMPT.md`.
 - No handset access, no TWRP, no flash, no reboot, no production release.
 - Original camera worktrees and branches preserved (nothing deleted).
