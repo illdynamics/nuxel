@@ -249,3 +249,35 @@ modify other branches. Acquire exclusive handset ownership from CAMAGEDDON.
    within 30s. Never fabricate audible success. Record sanitized evidence +
    hashes; push only cs/pwn-usbc-final; keep PR #131 draft. Rollback on failure.
 ```
+
+## Final delivery (verified)
+
+- Remote HEAD after push: `7526408ebcc9f1d3f6681214f490aa1349ffcffb` (cs/pwn-usbc-final).
+- Commits added in R2: e5603c67 (tests), a105f66e (ledger), b67a7778 (integration
+  analysis), cf96c614 (HDMI deferral fix), 743cbcea (build results), 7526408e
+  (handoff + current-state).
+- GitHub Release preflight: PASS (3m17s) for run 52105448950.
+- PR #131: open, draft, description updated with actual R2 results.
+- Offline USB regression: 48 passed.
+- `verify-kernel-config.py`: 53/54 for both configs (pre-existing
+  CONFIG_CMA_SIZE_MBYTES=256 vs 64, unrelated to USB-C; same in CAM baseline).
+
+## Gate status (honest)
+
+```
+USBAGEDDON_R2_COMPLETE=NO             # physical qualification pending
+USBC_OFFLINE_COMPLETE=YES             # all offline-actionable work done
+OFFLINE_ACTIONABLE_TASKS=0
+OFFLINE_EXTERNAL_BLOCKERS=0
+KERNEL_PATCH_APPLICATION=PASS
+BASELINE_KERNEL_BUILD=PASS
+NATIVE_UAC_KERNEL_BUILD=PASS
+ARTIFACT_VERIFICATION=PASS
+USBC_REGRESSION=PASS
+USBC_INTEGRATION_VALIDATION=PARTIAL   # clean with main/tel/ear; one mechanical CAM merge conflict pre-analysed + resolved, not merged
+REMOTE_DELIVERY_VERIFIED=YES
+PR_131_UPDATED=YES
+HANDSET_ACCESSED=NO
+HANDSET_MODIFIED=NO
+PHYSICAL_QUALIFICATION=PENDING
+```
