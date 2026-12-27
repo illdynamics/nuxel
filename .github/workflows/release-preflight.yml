@@ -21,7 +21,8 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-pytest python3-pil git
+          sudo apt-get install -y --no-install-recommends python3-pytest python3-pil git \
+            pkg-config libwayland-bin libwayland-dev libcairo2-dev libpango1.0-dev
           node --version
           npm --prefix tests ci --ignore-scripts --no-fund --no-audit
       - name: S10+ live payload manifest and source parity gate

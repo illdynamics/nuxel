@@ -19,6 +19,7 @@ and `invalidate_render_cache` helpers against a fixture model document.
 from pathlib import Path
 import os
 import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -128,16 +129,21 @@ with tempfile.TemporaryDirectory(prefix="smooth-statusbar-") as tmp:
     proto = td / "wlr-layer-shell-unstable-v1-protocol.c"
     xdg_header = td / "xdg-shell-client-protocol.h"
     xdg_proto = td / "xdg-shell-protocol.c"
-    generators = [
-        ["wayland-scanner", "client-header", str(PROTO_XML), str(header)],
-        ["wayland-scanner", "private-code", str(PROTO_XML), str(proto)],
-        ["wayland-scanner", "client-header", str(XDG_XML), str(xdg_header)],
-        ["wayland-scanner", "private-code", str(XDG_XML), str(xdg_proto)],
-    ]
+    scanner = shutil.which("wayland-scanner")
+    generators = []
+    if scanner:
+        generators = [
+            [scanner, "client-header", str(PROTO_XML), str(header)],
+            [scanner, "private-code", str(PROTO_XML), str(proto)],
+            [scanner, "client-header", str(XDG_XML), str(xdg_header)],
+            [scanner, "private-code", str(XDG_XML), str(xdg_proto)],
+        ]
     gen_results = [subprocess.run(cmd, capture_output=True, text=True) for cmd in generators]
+    gen_ok = bool(gen_results) and all(r.returncode == 0 for r in gen_results)
     check("Wayland layer-shell + xdg-shell protocols generated for harness",
-          all(r.returncode == 0 for r in gen_results),
-          "".join(r.stderr for r in gen_results))
+          gen_ok,
+          "wayland-scanner not installed (Ubuntu package: libwayland-bin)" if not scanner
+          else "".join(r.stderr for r in gen_results))
 
     harness = td / "statusbar_signature_harness.c"
     harness.write_text(f'''
@@ -226,34 +232,43 @@ int main(void) {{
   return 0;
 }}
 ''')
-    cflags = subprocess.run(
-        ["pkg-config", "--cflags", "wayland-client", "cairo", "pangocairo", "pango"],
-        capture_output=True, text=True, check=True).stdout
-    libs = subprocess.run(
-        ["pkg-config", "--libs", "wayland-client", "cairo", "pangocairo", "pango"],
-        capture_output=True, text=True, check=True).stdout
-    def build_and_run(label, extra_flags=(), env=None):
-        exe = td / ("statusbar_signature_harness" + ("_san" if extra_flags else ""))
-        cc = subprocess.run(
-            ["cc", "-std=gnu11", *extra_flags, "-Wall", "-Wextra",
-             "-Wno-unused-parameter", "-I", str(td), "-I", str(SRC.parent),
-             str(harness), str(proto), str(xdg_proto), *shlex.split(cflags),
-             "-o", str(exe), *shlex.split(libs), "-lm"],
-            capture_output=True, text=True)
-        check(f"{label} harness compiles", cc.returncode == 0, cc.stderr[-1200:])
-        if cc.returncode != 0:
-            return
-        rr = subprocess.run([str(exe)], capture_output=True, text=True, env=env)
-        check(f"{label} catches state/resize/scale/theme/recovery inputs",
-              rr.returncode == 0, rr.stderr[-1200:])
+    pkg_config = shutil.which("pkg-config")
+    cflags_r = (subprocess.run(
+        [pkg_config, "--cflags", "wayland-client", "cairo", "pangocairo", "pango"],
+        capture_output=True, text=True) if pkg_config else None)
+    libs_r = (subprocess.run(
+        [pkg_config, "--libs", "wayland-client", "cairo", "pangocairo", "pango"],
+        capture_output=True, text=True) if pkg_config else None)
+    deps_ok = bool(pkg_config and cflags_r and libs_r
+                   and cflags_r.returncode == 0 and libs_r.returncode == 0)
+    check("Wayland/Cairo/Pango development dependencies available for harness",
+          deps_ok,
+          "pkg-config not installed" if not pkg_config else
+          ((cflags_r.stderr if cflags_r else "") + (libs_r.stderr if libs_r else ""))[-1200:])
+    if gen_ok and deps_ok:
+        cflags, libs = cflags_r.stdout, libs_r.stdout
+        def build_and_run(label, extra_flags=(), env=None):
+            exe = td / ("statusbar_signature_harness" + ("_san" if extra_flags else ""))
+            cc = subprocess.run(
+                ["cc", "-std=gnu11", *extra_flags, "-Wall", "-Wextra",
+                 "-Wno-unused-parameter", "-I", str(td), "-I", str(SRC.parent),
+                 str(harness), str(proto), str(xdg_proto), *shlex.split(cflags),
+                 "-o", str(exe), *shlex.split(libs), "-lm"],
+                capture_output=True, text=True)
+            check(f"{label} harness compiles", cc.returncode == 0, cc.stderr[-1200:])
+            if cc.returncode != 0:
+                return
+            rr = subprocess.run([str(exe)], capture_output=True, text=True, env=env)
+            check(f"{label} catches state/resize/scale/theme/recovery inputs",
+                  rr.returncode == 0, rr.stderr[-1200:])
 
-    build_and_run("production statusbar parser/signature", ("-O2",))
-    san_env = dict(os.environ)
-    san_env["ASAN_OPTIONS"] = "detect_leaks=1:abort_on_error=1"
-    san_env["UBSAN_OPTIONS"] = "halt_on_error=1:print_stacktrace=1"
-    build_and_run("ASan+UBSan production statusbar signature",
-                  ("-O1", "-g", "-fsanitize=address,undefined",
-                   "-fno-omit-frame-pointer"), env=san_env)
+        build_and_run("production statusbar parser/signature", ("-O2",))
+        san_env = dict(os.environ)
+        san_env["ASAN_OPTIONS"] = "detect_leaks=1:abort_on_error=1"
+        san_env["UBSAN_OPTIONS"] = "halt_on_error=1:print_stacktrace=1"
+        build_and_run("ASan+UBSan production statusbar signature",
+                      ("-O1", "-g", "-fsanitize=address,undefined",
+                       "-fno-omit-frame-pointer"), env=san_env)
 
 print("\n%d failing check(s)" % len(fails))
 sys.exit(1 if fails else 0)
