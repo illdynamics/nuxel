@@ -457,6 +457,12 @@ shim never invents coordinates, timestamps or accuracy. Satellite GNSS stays
 V4L2 node, and the Shannon modem has no ModemManager object. Those remain
 honestly blocked rather than simulated.
 
+**Camera status, 2026-12-17:** kernel #9 is running on the S10+ rev26, but
+the active device tree still exposes the vendor camera path. No native physical
+frame, processed preview, photo or microphone video is verified. Current
+readbacks, offline tests and the remaining boot/DT and owner gates are recorded
+in [the camera current-state ledger](pwn-cam-final-current-state.md).
+
 **PWNAGE-36000 live fixes were proven on the connected S10+ on 2026-10-28.**
 The ABOX boot-done hard-IRQ panic is patched and the rebuilt BOOT image stayed
 up for more than 11 minutes. HCIUART/H4 + `btattach` bring up `hci0`, the

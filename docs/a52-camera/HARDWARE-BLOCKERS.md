@@ -1,5 +1,7 @@
 # A52 Hardware Blockers — camera capture
 
+> 2026-12-17: Historical A52 record below. Current result is PARTIAL / native activation BLOCKED, with zero verified physical frames. See [current camera evidence](../../pwn-cam-final-current-state.md). Offline application tests do not prove public-portal compliance, hardware privacy, persistence, or physical capture. Do not use historical partition paths or flash instructions without fresh mapping, signed artifacts and owner approval.
+
 ## Verdict
 
 **HARDWARE_BLOCKED — Scenario E.** The built-in S10+ cameras are enumerated and

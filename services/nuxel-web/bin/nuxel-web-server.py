@@ -285,11 +285,73 @@ class NuxelWebHandler(BaseHTTPRequestHandler):
             # an error worth a journal line.
             pass
 
+    # -- Mission 14: same-origin API reverse proxy --------------------------
+    # The Camera Web preview renders the bridge's authenticated MJPEG stream in
+    # a plain <img>.  Serving /api/v1/* through this host makes the stream
+    # same-origin for the PWA documents: no CORS mode (this WebKit build fails
+    # multipart <img> loads once crossOrigin is set), an untainted canvas for
+    # capturePhoto/toBlob, and one less origin to juggle.  The bridge still
+    # enforces its own app-bound auth (?t= session token or Bearer header); the
+    # proxy forwards credentials verbatim and adds no anonymous access.
+    API_UPSTREAM_HOST = "127.0.0.1"
+    API_UPSTREAM_PORT = 8080
+
+    def _proxy_api(self, head_only: bool = False) -> None:
+        import http.client
+        conn = http.client.HTTPConnection(
+            self.API_UPSTREAM_HOST, self.API_UPSTREAM_PORT, timeout=30)
+        try:
+            headers = {
+                "Host": "%s:%d" % (self.API_UPSTREAM_HOST, self.API_UPSTREAM_PORT),
+                "Accept-Encoding": "identity",
+            }
+            auth = self.headers.get("Authorization")
+            if auth:
+                headers["Authorization"] = auth
+            conn.request("HEAD" if head_only else "GET", self.path, headers=headers)
+            resp = conn.getresponse()
+            self.send_response(resp.status)
+            for name in ("Content-Type", "Cache-Control", "Pragma", "Content-Length"):
+                value = resp.getheader(name)
+                if value is not None:
+                    self.send_header(name, value)
+            # The bridge speaks HTTP/1.0 close-delimited bodies (the MJPEG
+            # stream has no framing), so terminate the client connection after
+            # streaming instead of promising keep-alive.
+            self.send_header("Connection", "close")
+            self.close_connection = True
+            self.end_headers()
+            if head_only:
+                resp.read()
+                return
+            try:
+                conn.sock.settimeout(None)  # block until EOF/disconnect while streaming
+            except AttributeError:
+                pass
+            while True:
+                chunk = resp.fp.read(64 * 1024)
+                if not chunk:
+                    break
+                try:
+                    self.wfile.write(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    break
+        except OSError as exc:
+            log("api proxy %s failed: %s" % (self.path, exc))
+        finally:
+            conn.close()
+
     # -- HTTP verbs ---------------------------------------------------------
     def do_GET(self):  # noqa: N802 (BaseHTTPRequestHandler API)
+        if urlsplit(self.path).path.startswith("/api/v1/"):
+            self._proxy_api(head_only=False)
+            return
         self._serve(head_only=False)
 
     def do_HEAD(self):  # noqa: N802
+        if urlsplit(self.path).path.startswith("/api/v1/"):
+            self._proxy_api(head_only=True)
+            return
         self._serve(head_only=True)
 
     def log_message(self, fmt, *args):  # noqa: A003

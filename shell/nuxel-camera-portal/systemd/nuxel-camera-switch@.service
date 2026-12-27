@@ -1,0 +1,8 @@
+[Unit]
+Description=Nuxel guarded camera switch to %i
+After=pipewire.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/nuxel/nuxel-camera-switch-role %i
+TimeoutStartSec=35
