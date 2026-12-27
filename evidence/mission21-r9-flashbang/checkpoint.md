@@ -113,3 +113,5 @@
   native env-dependent), +28 media/handoff/first-light/dtbo-pack, bridge
   suites pass.
 - Codecs (MFC) and FIMG2D: DEFERRED_OUTSIDE_CAMAGEDON. Mission 22B NOT started.
+
+- Final pushed commit: 6f797379 (local == remote, PR #126 OPEN). Inherited uncommitted `m21.md` (R9 brief) and untracked owner/R7-Zwei files left untouched.
