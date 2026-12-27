@@ -63,7 +63,27 @@ with tempfile.TemporaryDirectory() as tmp:
     check('a wrong PIN is rejected', p.unlock('0000').get('success') is False)
     check('3838 still verifies after a failure', p.unlock('3838').get('success') is True)
     d = doc(tmp)
-    check('no plaintext PIN on disk', '3838' not in json.dumps(d))
+    # The credential is stored as salted scrypt salt+verifier hex strings.  A
+    # naive substring search over the whole JSON is flaky: a random salt or
+    # verifier can coincidentally contain the digits "3838" (~0.1% of runs,
+    # observed once on CI).  Assert instead that no stored field is the PIN
+    # itself and that no hex blob decodes to bytes containing the PIN.
+    def _plaintext_pin(doc, pin):
+        raw = pin.encode()
+        for value in doc.values():
+            if isinstance(value, str):
+                if value == pin:
+                    return True
+                try:
+                    if raw in bytes.fromhex(value):
+                        return True
+                except ValueError:
+                    pass
+                if len(value) < 16 and pin in value:
+                    return True
+        return False
+
+    check('no plaintext PIN on disk', not _plaintext_pin(d, '3838'))
     # Owner policy (v086/pwnage110000 + the owner's own 3838 fallback): the
     # dedicated set_pin writer stores any 4-16 digit PIN, including repeats, so
     # the owner's real PIN keeps working.  The *mode-switch* setter (the
