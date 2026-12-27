@@ -82,23 +82,77 @@ Confirmed from the pinned source (`sound/usb/pcm.c`):
   builder + candidate config gates).
 - Existing 31 tests retained and passing → 47 total offline USB tests.
 
-## Build results
+## Build results (isolated, real compilation)
 
-(see "Build results" section at end — populated after compilation completes)
+Source tree: pinned `f7194c1d15ed...` in `/tmp/usbc-r2/build/src` with the full
+Nuxel series + CAM v4l2 driver staged; out-of-tree `O=` build in
+`/tmp/usbc-r2/build/base`. Host macOS arm64, `aarch64-linux-gnu-gcc 15.2.0`,
+`binutils 2.45`, `-j2`, `KCFLAGS` relaxations, `LOCALVERSION=""` exported so the
+release matches the running handset exactly.
+
+Baseline (normal USB config: `SND_USB_AUDIO=y`, `SND_EXYNOS_USB_AUDIO=y`):
+- build EXIT=0; `Image.gz dtbs modules` + full `Image`.
+- release `4.14.253-g73727632c863-dirty`.
+- `Image` sha256 `df7f700e0f62bc107fc8ff6375bf8efbea22cf1f11aadb17f6f9ccccda851702`
+- `Image.gz` sha256 `2f20a86dd64a1fc3d80531a6aa89db85704cf9409f9c3964a5966aaea2e66ddc`
+- `exynos9820.dtb` sha256 `a6b67b460d25846ac5f5b6222c8458c9cb8f83d1db99d04f4cb115b1834d4e95`
+- `beyond2lte_eur_open_26.dtbo` sha256 `aeb0ff322b468a0b1ebf1e3aa9df4c029c51d65d76f41bc47d1678d2fe218a26`
+- `System.map`: 15 `exynos_usb_audio` symbols, 2 `snd_usb_endpoint_start`.
+- modules (camera/mux/v4l2) built; vermagic `4.14.253-g73727632c863-dirty ...`.
+
+Native-UAC candidate (identical source + env, `SND_USB_AUDIO=y`,
+`SND_EXYNOS_USB_AUDIO` disabled via olddefconfig):
+- build EXIT=0; `Image.gz dtbs modules` + full `Image`.
+- release `4.14.253-g73727632c863-dirty` (matches handset; modules compatible).
+- `Image` sha256 `c502e057e9e1e49a65ba4ddbe3f41c434d0e5cd6a303d8594a8b80871c5f3592`
+- `Image.gz` sha256 `37725df9491a730348f2d4a7200324474e2364822cb396c08253fa28bfe31055`
+- dtbs identical to baseline (no DT change).
+- `System.map`: 0 `exynos_usb_audio` symbols, 2 `snd_usb_endpoint_start`,
+  `configure_endpoint` present.
+- `scripts/diffconfig baseline/.config native_uac/.config`:
+  `SND_EXYNOS_USB_AUDIO y -> n` (the ONLY difference).
+- modules rebuilt under native config, vermagic `4.14.253-g73727632c863-dirty`.
+
+Note: `LOCALVERSION=""` must be exported to suppress the trailing `+` the
+pinned tree appends for a dirty checkout; without it the release is
+`...-dirty+` and existing handset modules would reject. The remote CAM
+builder does not yet contain the `NUXEL_LOCALVERSION` helper that the local
+M22 worktree used. This is a handoff requirement for the final build.
 
 ## Classification
 
 - KERNEL_PATCH_APPLICATION: PASS (all series entries present in tree)
 - NATIVE_UAC_CONFIG_DELTA: PASS (single symbol; all USB caps retained)
 - USB_REGRESSION: PASS (47 tests)
-- BASELINE_KERNEL_BUILD / NATIVE_UAC_KERNEL_BUILD: in progress → see below
+- BASELINE_KERNEL_BUILD: PASS (Image/Image.gz/dtbs/modules, EXIT 0, release -dirty)
+- NATIVE_UAC_KERNEL_BUILD: PASS (Image/Image.gz/dtbs/modules, EXIT 0, release -dirty)
+- ARTIFACT_VERIFICATION: PASS (ARM64 Image, config diff, System.map symbols, vermagic)
 - HANDSET_REQUIRED / OWNER_ACOUSTIC_CONFIRMATION_REQUIRED: pending (unchanged)
+
+## Remaining tasks (classification)
+
+- OFFLINE_COMPLETE: kernel patch application, native-UAC config validation,
+  both ARM64 candidate builds, config diff, artifact verification, userspace
+  hotplug/call/volume regression (48 tests), integration merge analysis,
+  route-script HDMI coexistence fix, ledger/handoff.
+- OFFLINE_BLOCKED_BY_EXTERNAL_ENVIRONMENT: none (compiler and source present).
+- HANDSET_REQUIRED: direct ALSA playback/capture reproduction, USB role/VBUS
+  measurement, /proc/config.gz readback, module/Image match check on device,
+  conditional flash install, boot/reboot verification.
+- CONDITIONAL_ON_PHYSICAL_EVIDENCE: kernel replacement (only if baseline
+  reproduces the transport stall); rebuild native candidate against final
+  camera baseline if camera branch changes.
+- OWNER_ACOUSTIC_CONFIRMATION_REQUIRED: audible playback via Notes protocol,
+  mic intelligibility, duplex, Amp MP3/WAV, call audio.
+- OUT_OF_SCOPE: SIP/IMS signalling (TELEPHONAGEDDON), camera code (CAMAGEDDON).
 
 ## Exact next action
 
-Await isolated ARM64 Image.gz+dtbs baseline build; then apply the native-UAC
-config to a copy of the out tree and rebuild incrementally (only
-`sound/usb/*` recompiles); record artifacts + sha256; update PR #131.
+Hand off to the physical finisher (prompt below). On the handset, first
+reproduce direct ALSA; only if the historical stall recurs, rebuild the
+native-UAC candidate against the final CAMAGEDDON builder (adding the
+`NUXEL_USBC_NATIVE` block + `LOCALVERSION=""`) and deploy with backup/rollback.
+
 
 ## Integration validation (isolated, read-only)
 
