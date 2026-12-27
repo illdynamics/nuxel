@@ -321,3 +321,130 @@ run: 0. Flashes/TWRP: 0.
 `MISSION_22_BLOCKED` remains (remaining functional blockers above);
 `HANDSET_RELEASED=YES` (stack restored to the healthy baseline, provider
 lease released, no persistent streaming).
+
+## 10. R4 — CSIS overflow root cause, 533 MHz ISPPRE fix, 4032-wide + 60 FPS first light (2026-12-27 ~20:15–20:45 CET)
+
+### 10.1 Entry state and source recovery
+
+- Boot ID unchanged `7e55a02b-a982-493d-a48b-a32976b4ed99`; no camera app; provider
+  inactive; the candidate stack from the earlier R4 attempt was loaded
+  (`s5k-cis`/`exynos9820-csis`/`ak7374` r4 builds, `sram_split=320`).
+- **Build-tree loss recovered.** The shared `~/x/nuxel-cam-m22` worktree
+  (holding `kernel/s10plus/.build/src`, the pinned f7194 kernel source) was
+  removed by a host disk-cleanup while this session was running (disk had
+  reached 99 %). The kernel source was re-cloned at the pinned commit
+  `f7194c1d15eded1c2a1a4dc63825b26103435cc0` into
+  `kernel/s10plus/.build/src`, the camera driver re-staged with
+  `tools/s10plus/camera-stage-kernel.py`, and the modules rebuilt with the
+  running-kernel config (`.config` sha `3b4ed095…`, vermagic
+  `4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64`).
+  The rebuild reproduces the R3 CID-fix `s5k-cis.ko` symbol-version table
+  exactly (84 imports, identical CRCs vs R3 `3cd77640…`) and the
+  `exynos9820-csis.ko` (128 imports) — source-to-artifact parity restored.
+- Current production modules (hash = what is in `.build/…/s10-camera-v4l2/`):
+  `s5k-cis.ko c329e07d…`, `exynos9820-csis.ko 6d671f06…` (533 MHz fix),
+  `ak7374.ko 1697411b…` (r4 build); firmware containers unchanged from R3
+  (2L4 `4293e0b9…`, 3P9 `496c10f6…`, 3M3 `a8185019…`, 3J1 `882507b7…`,
+  4HA `07cb8b88…`).
+
+### 10.2 CSIS overflow differential investigation
+
+Reproduced the R3 failures on the restored stack (auto/default 400 MHz):
+
+| Experiment | Result |
+|---|---|
+| 2L4-A04 3024×3024@30 @400 MHz (working control) | PASS 32.3 fps, receiver_errors=0 |
+| 2L4-A02 4032×2268@30 @400 MHz | FAIL rx0=0x12 (ERR_OVER b4 + ERR_CRC b1), 16 receiver errors |
+| sram_split lowered 0x280→0x140→0x50→0x28 on the working mode | no effect, still PASS |
+| sram_split 0x140/0x280 on A02 | still overflow (not the line-buffer split) |
+| sram_split 0x140 (R4 earlier) on A02 | still overflow |
+| ISPPRE bus 533 MHz on A02 | **PASS** 32.4 fps, receiver_errors=0 |
+| ISPPRE bus 533 MHz on A08 4032×3024@24 | **PASS** 25.8 fps |
+| ISPPRE bus 533 MHz on A03 4032×1908@30 | **PASS** 32.3 fps |
+| ISPPRE bus 533 MHz on A01 4032×2268@60 | **PASS** 60.2–62 fps |
+| ISPPRE bus 533 MHz on 3P9-A00 4608×3456@30 | **PASS** 32.3 fps |
+| ISPPRE bus 533 MHz on all 5 baselines | PASS (no regression) |
+
+Root cause: **the ISPPRE bus / receiver clock at 400 MHz (PLL_SHARED2_DIV2,
+the lowest rate in `cmucal_mux_clkcmu_isppre_bus_parents`) cannot drain a
+4032/4608-pixel CSIS line in time**, so the receiver raises `ERR_OVER`
+(`CSIS_INT_SRC0` bit 4) and (at 1027 MHz) `ERR_CRC_DPHY` (bit 1), aborting
+after 16 receiver errors with 0–1 frames. Lines ≤3024 px fit at 400 MHz.
+This is a clock-rate limitation of the ISPPRE domain, not an SRAM split,
+not a PD-tail selector, not a DMA address/stride problem (the same DMA
+path streams 3024-wide at the identical byte rate).
+
+### 10.3 Fix (commit `6b9f54f7`)
+
+`drivers/s10-camera-v4l2/exynos9820-csis.c`: the driver selects the ISPPRE
+bus parent by line width through the same exported CAL RA entry point
+(`ra_set_rate`):
+- width ≤ 3024 px → 400 MHz (unchanged, previously qualified)
+- width > 3024 px → 533 MHz `PLL_SHARED0_DIV4` (parent mux
+  `MUX_CLKCMU_ISPPRE_BUS`, CAL `0x0400001c`), with exact parent/divider/mux
+  restore on suspend and error unwind.
+- `bus_hz` module parameter remains as an explicit override knob (0 = auto).
+- offline csis-irq shim updated with the wide-line policy case.
+
+### 10.4 Physical results on the deployed stack (auto bus rate)
+
+**2L4-A01 4032×2268@60 (the headline gate)** — 533 MHz auto:
+
+| Test | Result |
+|---|---|
+| 1 frame | PASS (got 1, no gaps) |
+| 8 frames | PASS 0 gaps |
+| 30 frames | PASS 0 gaps, 62.13 fps ts |
+| 120 frames | PASS 0 gaps, 60.56 fps |
+| 300 frames | PASS 0 gaps, 60.26 fps steady, 5.0 s |
+| 60 s sustained (3600 frames) | **PASS** 3600/3600, 0 gaps, 0 timeouts, 0 badbuf, 0 errbuf, 60.06 fps, receiver_errors=0, dma_errors=0 |
+| frame uniqueness (64-pt hash, 60 frames) | 60 unique / 0 dup |
+| 20 consecutive start/stop cycles (8 frames each) | 20/20 PASS |
+| 30↔60 fps transitions (5 pairs = 10 switches) | 62.1 fps / 31.1 fps, all clean |
+| 2L4-A02 4032×2268@30 | PASS 32.4 fps, 0 rx errors |
+| 2L4-A08 4032×3024@24 | PASS 25.8 fps |
+| 2L4-A03 4032×1908@30 | PASS 32.3 fps |
+
+**All streamable 2L4 modes** (1/8/30/120/300 on A01): MS 2..12 all PASS
+at the auto bus rate (A05 2016×1512 32.3; A01 @60; A02; A08 25.8; A04
+3024×3024 32.3; A11 25.8; A03; A10 25.9; A09 25.9; A06 32.3; A07 32.3),
+0 receiver errors. 2L4-A00 4032×3024 is ENUM_ONLY (not streamable by
+design).
+
+**All 14 3P9 modes** PASS at auto (2304×1728@60 64.8, 4608×3456@30 32.3,
+4608×2592/2240/2184@30/24, 3456×3456@30/24, 2304×1296@60 64.8, 1728×1728@60
+65.0, 1152×864@112 120.6), 0 receiver errors.
+
+**All 19 3J1 modes** PASS at auto (3648×2736 32.6; 1824×1368 32.6;
+2736×2736; 3968×2232; 3968×1880; 2944×2208; 3216×1808; 3216×1528;
+2208×2208; 1824×1368 PD twin; 3968×2232 nonPD; 1472×1104; 1616×904;
+1616×768; 1104×1104; 3648×2736@60 64.7; 3968×2232@60 64.8; 3216×2208),
+0 receiver errors.
+
+**All 7 4HA modes** PASS at auto (3104×2326@24 25.8; 2744×2056 32.4;
+3104×1746@24 25.9; 3104×1746@30 32.5; 3104×1472 25.9; 2328×2328 25.9;
+768×576@120 129.4), 0 receiver errors.
+
+**3M3 (rear telephoto)**: 8 of 9 modes PASS at auto — A00 4032×3024 32.3,
+A05 2016×1512, A01 4032×2268, A02 4032×1960, A03 4032×1908, A04 3024×3024,
+A07 1920×1080@60 65.0, A09 2016×1134 32.3.
+
+### 10.5 Remaining R4 open item — 3M3-A06 1504×1504
+
+3M3-A06 (1504×1504@30, tail 96×704) fails with `CSIS_INT_SRC1` bit 13
+(VRESOL_MISMATCH on VC1, the PDAF tail): 16 receiver errors, no frames.
+Not a bus-rate issue (same at 533 MHz). With the tail geometry forced to
+0 (experiment) the receiver reports HRESOL_MISMATCH instead — proving the
+sensor does send VC1 data at 96 px wide, but a line count that is **not**
+704. The vendor `config_module_3m3` row and the `cis_update_pdaf_tail_size`
+shift-crop path both list 96×704 for this mode, so the tail height the
+sensor emits for the 1504×1504 crop is not yet identified. Recorded as
+FAIL / open; the mechanism is isolated to the VC1 tail line count.
+
+### 10.6 R4 disposition
+
+`MISSION_22_BLOCKED` remains: the CSIS overflow (R3's primary blocker) is
+**resolved** and 4032×2268@60 is qualified to the 300-frame + 60 s + 20
+cycle level; but lifecycle for other modes, stills, controls, recording,
+GPU/DMA-BUF and app integration are still open. Intentional reboots 0;
+TWRP flashes 0; unexpected reboots 0.
