@@ -890,7 +890,7 @@ _REGISTRY_APP_ID_CACHE = {"path": None, "ids": set()}
 
 # RPC namespaces that can expose credentials or grant/approve authority.
 # These require a launcher-minted token, never a self-bootstrapped claim.
-AUTHORITY_RPC_NAMESPACES = {'keyring', 'permissions', 'penguru', 'auth'}
+AUTHORITY_RPC_NAMESPACES = {'lock-controls', 'keyring', 'permissions', 'penguru', 'auth'}
 AUTHORITY_RPC_VERBS = {'requestcapability', 'revokeall', 'grant', 'decideapproval',
                        'rollbackaction', 'setenabled', 'setmode'}
 
