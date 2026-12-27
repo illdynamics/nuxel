@@ -3508,3 +3508,57 @@ camera session + mic always), Snapshot gate 07, privacy gate 14, docs+push.
 # 2026-12-27 — Mission 21 R8 resurrection
 
 Fetched `cs/pwn-cam-final` without divergence; preserved five local ONYX commits and untracked owner files. New board boot `8959c560-ed78-444c-b049-83018e41d111`, kernel #18, charging from 8%. Previous MemFd endurance log lost, no PASS inferred. ISP installed/running SHA-256 `1068098a…`; GTK installed SHA-256 `21fe2f27…`. Provider initially inactive from a boot ordering cycle; base runtime unit corrected and installed atomically, provider restored without reboot or audio restart. PWA photo variable-scope fix installed atomically (`1b4f18d6…`). Ten 1-buffer MemFd opens and sequential MemFd/DMA-BUF 1,1,60,60 passed. Offline camera suites all non-skipped cases passed. Full evidence and remaining gates: `evidence/mission21-r8/checkpoint.md`.
+
+# 2026-12-27 — Mission 21 R9 FLASHBANG final qualification (boot 8959c560)
+
+Resumed Solarflare R8 checkpoint `c3087101` (local == remote), preserved its
+uncommitted PWA hygiene work. Boot `8959c560-ed78-444c-b049-83018e41d111`,
+kernel #18, ISP `1068098a…`, battery 53→73 % charging, reboots 0, flashes 0.
+Recovered `/root/m21-r8-endurance-nv12-20261227T110515/` (Solarflare MemFd
+19000/19000, 649.6 s, 29.273 fps — valid for gate 15, not DMA-BUF).
+
+- **DMA-BUF endurance PASS** (gate 13): `/root/m21-r8-endurance-dma-20261227T112638/`
+  node 61, dma mode, 36500/36500 genuine DMA-BUF (memfd=0, empty=0), 614.718 s,
+  59.406 FPS, max gap 60.9 ms, p95 25.0 ms, eos; CPU 33–35 % one core, RSS
+  128.3→129.7 MB, fds 59→59, GPU 51.8 % avg, thermal ≤58 °C; reacquire 60/60.
+- **PWA Home lifecycle leak fixed**: Home `_retireCameraPreviewAfterSuspend`
+  (suspend nonce → app `nuxel:suspend-ack` → launcher-bound bridge
+  `POST /api/v1/camera/live/retire-home` per-app retire); Camera Web acks
+  suspend and guards the 2 s policy tick (`suspended || document.hidden ||
+  request !== generation`) so a stale tick cannot re-attach the preview. Bridge
+  `_retire_camera_live_helpers(app_id)`, `_retire_home_camera_preview` requires
+  the Home launcher token + body app_id. 10/10 genuine graphical Home/reopen
+  cycles on final api `ce9ba5d1…`: preview link 1/CSIS 1/helper 1 → home
+  release 5–6 s (link 0, CSIS 0, helper 0) → reopen link 1. Evidence
+  `evidence/mission21-r9-flashbang/pwa-home-lifecycle/run-final-api.txt`.
+- **Per-app camera consent** (gate 14): `/api/v1/camera/live` and
+  `record/start` now call D-Bus `CheckPermission(app_id, camera:capture)`
+  fail-closed (403 CAMERA_PERMISSION_DENIED); previously a revoked CameraPWA
+  grant still streamed the live preview (verified 200). Privacy matrix:
+  global block → 403 CAMERA_PRIVACY_BLOCKED + record 403 + link 0/CSIS 0;
+  unblock → 200; revoke → 403; restore → 200; 2 concurrent clients 60/60
+  DMA-BUF each; final state restored (permission file hash unchanged).
+  Evidence `evidence/mission21-r9-flashbang/privacy/run.txt`.
+- **Five sensors PASS**: rear_main 1900/1900 29.7, rear_wide 3800/3800 59.5,
+  rear_tele 1900/1900 29.7, front_main 1900/1900 30.0, front_aux 1500/1500
+  23.7 — all DMA-BUF eos=1 csis_active=0. `/root/m21-r8-five-sensors-20261227T115700/`.
+- **20 directed lens edges PASS**: 21 lines (initial + 20), every edge 120/120
+  DMA-BUF eos=1, fail=0, CSIS suspended. `/root/m21-r8-lens-edges-20261227T120410/`.
+- **Snapshot PASS (gate 07)**: org.gnome.Snapshot 51.0 via normal flatpak unit,
+  OpenPipeWireRemote, link Camera.main→Snapshot, `negotiated MemFd-fallback`,
+  live preview MAD 2.7/2 s, photo `Photo from 2026-12-27 12-17-19.418457.jpeg`
+  mjpeg 1080x1920 decode rc=0, stop → link 0/CSIS 0. Snapshot was persisted in
+  video mode; set its keyfile capture-mode back to photo (3 probe videos, 2
+  unfinalized, not counted).
+- **Recording PASS (gate 10)**: 5 CameraPWA REST cycles on final api, all
+  completed, H.264 1080x1920 + AAC 48000 2ch, 12.6–12.7 s, decode clean, beep
+  audio max −13 dB, PTS monotonic; camlinks=0/CSIS=0 after.
+  `/root/m21-r9-recording-20261227T123219/`.
+- Regression: 84 passed / 5 skipped (baseline identical); +28
+  media/handoff/first-light/dtbo-pack; module-crc rc=0; bridge camera 0 fail;
+  media-store/grant-store/security-g0/launcher/hw-providers/system-indicators/
+  wifi/doom pass. `verify-wiring.js` has a pre-existing CameraPWA vs
+  org.nuxel.Camera mismatch (unchanged in HEAD, unrelated).
+- Commits pushed: `532cfc99`, `c2e51a74`, `f588b639` (local == remote).
+  Verdict `MISSION_21_COMPLETE=YES`, 18/18, parity PASS, `MISSION_22B_READY=YES`.
+  Codecs/FIMG2D `DEFERRED_OUTSIDE_CAMAGEDDON`.

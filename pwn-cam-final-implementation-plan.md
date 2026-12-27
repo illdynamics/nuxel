@@ -1214,3 +1214,15 @@ M21 R7 next: inspect producer Format reset and PipeWire link activation after a 
 # R8 continuation — 2026-12-27
 
 Preserve the deployed ISP and GTK hashes recorded in `evidence/mission21-r8/checkpoint.md`. PWA photo session scoping and runtime boot ordering have been corrected and installed. Resume long physical runs only with adequate charging reserve. Recover the missing endurance result by rerunning both 600-second transports; then close the graphical, recording, five-eye, lifecycle, privacy and parity gates against the final artifacts. Short R8 transport checks are evidence for reconnect behavior only. Hardware codecs remain `DEFERRED_OUTSIDE_CAMAGEDDON`.
+
+## 2026-12-27 — Mission 21 R9 final qualification: COMPLETE
+
+R9 closed the remaining physical gates on the installed accelerated stack
+(ISP `1068098a`, boot `8959c560`): DMA-BUF 600 s endurance (36500/36500,
+59.4 fps), ten genuine PWA Home/reopen cycles after the suspend-ack + per-app
+retire fix, per-app camera consent on the MJPEG/recording routes, five-sensor,
+20 directed lens edges, Snapshot (MemFd fallback + photo), five recording
+cycles, privacy matrix, regression 84/5. Verdict `MISSION_21_COMPLETE=YES`,
+18/18 gates, `MISSION_22B_READY=YES`. Ledger:
+`docs/camera/mission21-r9-acceptance-ledger.md`. Codecs/FIMG2D remain
+`DEFERRED_OUTSIDE_CAMAGEDDON`. Mission 22B not started.

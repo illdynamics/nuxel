@@ -94,3 +94,22 @@
   (R8 memfd endurance valid), gate 04 rear-wide 60fps application, gate 05 GTK
   (R8 gate09-rerun on 1068098a valid), gate 16 parity, gate 17 regression,
   gate 18 scope, docs + ledger + final report + push.
+
+## 12:40 CET — FINAL state
+
+- Verdict: **MISSION_21_COMPLETE=YES, MISSION_21_ACCEPTANCE_GATES=18/18,
+  MISSION_21_SOURCE_RUNTIME_PARITY=PASS, MISSION_22B_READY=YES.**
+  Ledger `docs/camera/mission21-r9-acceptance-ledger.md`.
+- Final installed artifacts: ISP `1068098a…`, provider `3ab106cb…`,
+  bridge api.py `ce9ba5d1…`, Camera Web camera.js `f76a22ca…`,
+  index.html `fcb5729b…`, sw.js `f6b074ca…`, Home app.js `5fd7435d…`
+  (installed fingerprint variant, R9 logic == source).
+- Commits pushed (local == remote): `532cfc99` (PWA lifecycle + DMA-BUF
+  endurance evidence), `c2e51a74` (five sensors, lens edges, Snapshot,
+  recording), `f588b639` (per-app camera consent), plus this docs commit.
+- Gates: 01–18 PASS (see ledger). Gate 14 privacy matrix PASS on final api.
+  Re-qualified on final api: PWA lifecycle 10/10, recording 5/5, privacy.
+- Regression: 84 passed / 5 skipped (GStreamer GI absent on macOS x4 + 1
+  native env-dependent), +28 media/handoff/first-light/dtbo-pack, bridge
+  suites pass.
+- Codecs (MFC) and FIMG2D: DEFERRED_OUTSIDE_CAMAGEDON. Mission 22B NOT started.

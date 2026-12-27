@@ -1,3 +1,41 @@
+## 2026-12-27 12:35 CET — MISSION 21 R9 FLASHBANG: MISSION_21_COMPLETE=YES (18/18)
+
+**MISSION_21_COMPLETE=YES · MISSION_21_ACCEPTANCE_GATES=18/18 ·
+MISSION_21_SOURCE_RUNTIME_PARITY=PASS · MISSION_22B_READY=YES.**
+Branch `cs/pwn-cam-final`, PR #126 open/unmerged. Handset kernel
+`4.14.253-g73727632c863-dirty #18`, boot `8959c560-ed78-444c-b049-83018e41d111`
+(unchanged; reboots 0, flashes 0). Installed ISP `1068098a…`.
+
+R9 finished the remaining physical gates on the installed accelerated stack:
+
+- **PWA Home lifecycle leak fixed** (gates 06/09/14). Root cause: the Camera
+  Web 2 s policy tick in MJPEG mode (`stream` null before/after `stopStream`)
+  re-attached the preview after Home retired the helper. Fix: Home sends
+  `nuxel:suspend` with a nonce and waits for the app's `nuxel:suspend-ack`
+  before the launcher-bound bridge `POST /api/v1/camera/live/retire-home`
+  (per-app retire); Camera Web acks suspend and guards its policy tick on
+  `suspended || document.hidden || request !== generation`. 10/10 genuine
+  graphical Home/reopen cycles on the final api.py `ce9ba5d1…` (release 5–6 s:
+  link 0, CSIS 0, helper 0; reopen reacquires).
+- **Per-app camera consent enforced on the MJPEG preview + recording routes**
+  (gate 14): `/api/v1/camera/live` and `record/start` now call D-Bus
+  `CheckPermission(app_id, camera:capture)` fail-closed (403
+  CAMERA_PERMISSION_DENIED). Privacy matrix re-qualified (global block/unblock,
+  revoke/restore, 2 concurrent clients).
+- **DMA-BUF 600 s endurance PASS** (gate 13): 36500/36500 genuine DMA-BUF,
+  614.718 s, 59.406 FPS, max gap 60.9 ms, p95 25 ms, CPU 33–35 %, RSS flat,
+  fds 59→59, GPU 51.8 % avg, thermal ≤58 °C; reacquire 60/60; CSIS suspended.
+- **Five sensors PASS** (1900/3800/1900/1900/1500 DMA-BUF at 29.7/59.5/29.7/
+  30.0/23.7 fps), **20 directed lens edges PASS** (120/120 DMA-BUF each),
+  **Snapshot 51 PASS** (MemFd-fallback, live preview, 1080x1920 photo decode
+  rc=0, clean release), **5 recording cycles PASS** (H.264 1080x1920 + AAC 48k
+  stereo, real beep audio, PTS monotonic), all on ISP `1068098a`.
+- Regression: 84 passed / 5 skipped (same baseline) + 28 media/handoff/
+  first-light/dtbo-pack, bridge camera/media-store/grant-store/security-g0 pass.
+- Codecs/FIMG2D remain `DEFERRED_OUTSIDE_CAMAGEDDON`. Full ledger:
+  `docs/camera/mission21-r9-acceptance-ledger.md`, evidence
+  `evidence/mission21-r9-flashbang/`.
+
 ## 2026-12-26 01:35 CET — MISSION 21 GPUBAMAGEDDON finisher: zero-copy RAW dmabuf + 60 fps
 
 **MISSION_21_IMPLEMENTATION_COMPLETE_PENDING_FINAL_QUALIFICATION** (acceleration
