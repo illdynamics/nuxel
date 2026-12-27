@@ -506,6 +506,15 @@ connect_upstream(Bridge *b)
     return 0;
 }
 
+static const char *
+system_bus_address(void)
+{
+    const char *addr = g_getenv("NUXEL_SYSTEM_BUS");
+    if (!addr || !*addr) addr = g_getenv("DBUS_SYSTEM_BUS_ADDRESS");
+    if (!addr || !*addr) addr = "unix:path=/run/dbus/system_bus_socket";
+    return addr;
+}
+
 int
 main(void)
 {
@@ -513,7 +522,7 @@ main(void)
     connect_upstream(&bridge);
 
     bridge.loop = g_main_loop_new(NULL, FALSE);
-    g_dbus_connection_new_for_address("unix:path=/run/dbus/system_bus_socket",
+    g_dbus_connection_new_for_address(system_bus_address(),
         G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
         G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
         NULL, NULL, on_bus_ready, &bridge);

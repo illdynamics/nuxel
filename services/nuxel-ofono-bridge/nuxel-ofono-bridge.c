@@ -158,10 +158,13 @@ upsert_call(Bridge *b, guint32 id, const gchar *number, const gchar *cm_state,
         if (!reg) { g_free(path); return; }
         g_hash_table_insert(b->exported_calls, g_strdup(path), GUINT_TO_POINTER(reg));
     }
-    g_hash_table_replace(b->calls, path, g_strdup(number ? number : ""));
-    g_hash_table_replace(b->call_state, path, g_strdup(ofono_state));
-    g_hash_table_replace(b->call_id, path, GUINT_TO_POINTER(id));
-    g_hash_table_replace(b->call_incoming, path, GINT_TO_POINTER(incoming ? 1 : 0));
+    /* Each table owns its key (all use g_free as key destroy).  Inserting the
+     * same `path` pointer into four tables and then freeing it below left
+     * dangling keys and caused double-frees during reconciliation teardown. */
+    g_hash_table_replace(b->calls, g_strdup(path), g_strdup(number ? number : ""));
+    g_hash_table_replace(b->call_state, g_strdup(path), g_strdup(ofono_state));
+    g_hash_table_replace(b->call_id, g_strdup(path), GUINT_TO_POINTER(id));
+    g_hash_table_replace(b->call_incoming, g_strdup(path), GINT_TO_POINTER(incoming ? 1 : 0));
 
     if (b->system) {
         if (is_new) {

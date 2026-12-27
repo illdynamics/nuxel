@@ -1,15 +1,10 @@
 /* Offline acceptance test for the native Radio1 client (no device).
  *
- * Scenario (mirrors the owner-reported "Phone hangs on checking native VoLTE
- * availability" failure):
- *   - org.nuxel.Bridge answers CheckPermission on the SYSTEM bus (the
- *     authoritative deployment) and Radio1 answers only on the SYSTEM bus
- *     (nl.nuxel.Radio1Bridge) - the session bus has NO Radio1 at all;
- *   - the SESSION bus has no permission service and its socket is broken.
- * The old client asked the session bus for permission with a 3 s timeout and
- * then reported "permission service unavailable".  The corrected client must
- * use the system-bus permission authority, fall back to the system-bus Radio1
- * bridge for the method, and complete.
+ * Scenario (mirrors a session-user app that cannot reach the root compositor
+ * bus): the SESSION bus has no Radio1 owner, while the SYSTEM bus carries
+ * nl.nuxel.Radio1Bridge and nl.nuxel.Radio1Control.  The client must discover
+ * the system-bus fallback, route call control through the control path, and
+ * complete without a redundant per-request CheckPermission round-trip.
  *
  * Two buses are created with GTestDBus:
  *   - the "session" bus (GTestDBus together with DBUS_SESSION_BUS_ADDRESS);
@@ -21,6 +16,7 @@
 static const char xml[] =
 "<node><interface name='nl.nuxel.Radio1'>"
 "<method name='Dial'><arg type='s' direction='in'/><arg type='b' direction='out'/></method>"
+"<method name='SetCallVolume'><arg type='u' direction='in'/><arg type='b' direction='out'/></method>"
 "<method name='GetVoiceStatus'><arg type='a{ss}' direction='out'/></method>"
 "</interface></node>";
 
@@ -31,7 +27,7 @@ static const char bridge_xml[] =
 "</method></interface></node>";
 
 static GMainLoop *loop;
-static guint permission_checks, radio_calls, changes;
+static guint permission_checks, radio_calls, volume_calls, changes;
 static const char *permission = "{\"granted\":true}";
 static gboolean reply_ok = FALSE;
 static gboolean got_error = FALSE;
@@ -58,6 +54,11 @@ static void radio_method(GDBusConnection *c, const char *sender, const char *pat
     radio_calls++;
     if (!strcmp(name, "Dial")) {
         g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", TRUE));
+    } else if (!strcmp(name, "SetCallVolume")) {
+        guint level = 0;
+        g_variant_get(args, "(u)", &level);
+        volume_calls++;
+        g_dbus_method_invocation_return_value(inv, g_variant_new("(b)", level <= 100));
     } else {
         const char *k[] = { "registration", "registered", "volte", "available",
                             "calls", "idle", "audio_route", "earpiece" };
@@ -119,8 +120,12 @@ int main(int argc, char **argv)
     g_assert_cmpuint(g_dbus_connection_register_object(sb, "/nl/nuxel/Radio1",
         ri->interfaces[0], &rv, NULL, NULL, &error), >, 0);
     g_assert_no_error(error);
+    g_assert_cmpuint(g_dbus_connection_register_object(sb, "/nl/nuxel/Radio1Control",
+        ri->interfaces[0], &rv, NULL, NULL, &error), >, 0);
+    g_assert_no_error(error);
     request_name(sb, "org.nuxel.Bridge");
     request_name(sb, "nl.nuxel.Radio1Bridge");
+    request_name(sb, "nl.nuxel.Radio1Control");
 
     loop = g_main_loop_new(NULL, FALSE);
     g_timeout_add_seconds(20, deadline, NULL);
@@ -137,14 +142,25 @@ int main(int argc, char **argv)
     g_main_loop_run(loop);
     g_assert_false(got_error);
     g_assert_true(reply_ok);
-    g_assert_cmpuint(permission_checks, ==, 1);
+    g_assert_cmpuint(permission_checks, ==, 0);
     g_assert_cmpuint(radio_calls, ==, 1);
 
-    /* The granted capability string is what was checked. */
-    g_print("Native client: system-bus permission authority used; Dial executed "
-            "via system-bus Radio1 bridge; PASS\n");
-    g_object_unref(client.proxy); g_object_unref(client.permissions);
-    g_object_unref(client.perm_session); g_object_unref(client.cancel);
+    /* SetCallVolume must use the same authorized control relay and bounded
+     * 0-100 contract as the other in-call verbs. */
+    nuxel_radio_call(&client, "SetCallVolume", g_variant_new("(u)", 72),
+                     "call:control", done, &client);
+    g_main_loop_run(loop);
+    g_assert_false(got_error);
+    g_assert_true(reply_ok);
+    g_assert_cmpuint(volume_calls, ==, 1);
+
+    g_print("Native client: system-bus fallback and control relay used; "
+            "Dial + SetCallVolume executed without redundant permission RPC; PASS\n");
+    g_clear_object(&client.proxy);
+    g_clear_object(&client.fallback);
+    g_clear_object(&client.control);
+    g_clear_object(&client.permissions);
+    g_clear_object(&client.cancel);
     g_object_unref(sb); g_dbus_node_info_unref(bi); g_dbus_node_info_unref(ri);
     g_main_loop_unref(loop);
     g_test_dbus_down(system); g_object_unref(system);
