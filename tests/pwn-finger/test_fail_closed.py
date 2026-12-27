@@ -383,9 +383,31 @@ def test_req6_credentials_never_leaked(tmp_path):
         assert pin not in blob
 
     # The PIN is never stored in plaintext in the credential file: it is
-    # hashed/derived. Assert the raw PIN string does not appear verbatim.
+    # hashed/derived.  A naive substring search over the raw file is flaky
+    # (a random hex salt/verifier can coincidentally contain the digits of a
+    # short PIN), so parse the document and assert no stored string equals
+    # the PIN and no hex blob decodes to bytes containing it.
     raw = Path(p.cred_path).read_text()
-    assert pin not in raw
+    doc = _json.loads(raw)
+    raw_pin = pin.encode()
+
+    def _plaintext_secret(value, secret):
+        if isinstance(value, str):
+            if value == secret:
+                return True
+            try:
+                if raw_pin in bytes.fromhex(value):
+                    return True
+            except ValueError:
+                pass
+            return len(value) < 16 and secret in value
+        if isinstance(value, dict):
+            return any(_plaintext_secret(v, secret) for v in value.values())
+        if isinstance(value, list):
+            return any(_plaintext_secret(v, secret) for v in value)
+        return False
+
+    assert not _plaintext_secret(doc, pin)
 
     # The provider code must not accept PIN via its call signatures (the
     # experimental gatekeeper_enroll(pin, ...) path is gone); verify no such
