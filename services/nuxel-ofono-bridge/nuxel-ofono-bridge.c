@@ -804,7 +804,10 @@ refresh_tick(gpointer user)
     gboolean prev_sim = b->sim_ready;
     gboolean prev_ims = b->ims_registered;
     refresh_modem_state(b);
-    if (g_hash_table_size(b->calls)) {
+    /* Always reconcile, not only when our cache is non-empty: a call created
+     * while a Radio1 signal was missed (or immediately after a radiod/session
+     * restart) must still appear to GNOME Calls within the bounded cadence. */
+    {
         GVariant *snapshot = reconcile_calls(b);
         if (snapshot) g_variant_unref(snapshot);
     }
