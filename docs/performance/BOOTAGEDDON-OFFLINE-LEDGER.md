@@ -621,7 +621,7 @@ this host, not exercised by this branch's changes (baseline).
 | full ARM64 kernel | **PASS** | rc=0, 0 compile errors, vmlinux linked (§13.4) |
 | modules and DTBs | **PASS** | monolithic config → 0 .ko (by design); 10 beyond2lte .dtbo built (§13.4) |
 | header-dependent tests | **PASS** | 36 NFC service + 10 HCE + 32 bootageddon + 5 harness (§14) |
-| NFC regressions | **PASS** | 83 executed tests + harness (§14) |
+| NFC regressions | **PASS** | 78 pytest cases + 5 harness cases = 83 executed (§14) |
 | systemd validation | **PASS** | systemd 258, 21 units, 0 diagnostics (§15) |
 | boot image | **PASS** | build-candidate + verify-boot-image rc 0 (§17) |
 | checksums | **PASS** | image/dtbo/candidate sha256 recorded (§13.4, §17) |
