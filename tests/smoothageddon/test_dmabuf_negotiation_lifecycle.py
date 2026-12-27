@@ -72,9 +72,9 @@ struct wlr_dmabuf_attributes {
 };
 struct wlr_buffer { int dummy; };
 static int next_ok = 1;
-static struct wlr_dmabuf_attributes *next_attrs;
+static struct wlr_dmabuf_attributes next_attrs;
 static bool wlr_buffer_get_dmabuf(struct wlr_buffer *b, struct wlr_dmabuf_attributes *a) {
-    (void)b; if (!next_ok) return false; *a = *next_attrs; return true;
+    (void)b; if (!next_ok) return false; *a = next_attrs; return true;
 }
 ''' + layout_src + r'''
 static bool accepts(int32_t w, int32_t h, uint32_t fmt, uint64_t mod, int planes,
@@ -82,7 +82,7 @@ static bool accepts(int32_t w, int32_t h, uint32_t fmt, uint64_t mod, int planes
     struct wlr_dmabuf_attributes a = { .width=w, .height=h, .format=fmt,
         .modifier=mod, .n_planes=planes, .offset={off0,0,0,0}, .stride={stride0,0,0,0},
         .fd={-1,-1,-1,-1} };
-    next_attrs = &a; next_ok = get_ok;
+    next_attrs = a; next_ok = get_ok;
     struct wlr_buffer b = {0};
     return layout(&b, &a);
 }
@@ -118,14 +118,24 @@ cfile = Path("/tmp") / ("smooth_layout_%d.c" % __import__("os").getpid())
 cf = Path(cfile)
 cf.write_text(harness)
 binf = cf.with_suffix("")
+san_env = dict(__import__("os").environ,
+               ASAN_OPTIONS="detect_leaks=1:abort_on_error=1",
+               UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
 try:
-    r = subprocess.run(["cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror",
-                        str(cf), "-o", str(binf)], capture_output=True, text=True)
-    check("DECON layout() validator compiles on the host", r.returncode == 0, r.stderr[-400:])
-    if r.returncode == 0:
-        rr = subprocess.run([str(binf)], capture_output=True, text=True)
-        check("DECON layout(): formats/modifier/multi-plane/invalid-desc validated", rr.returncode == 0,
-              rr.stderr[-400:])
+    for label, extra in (("DECON layout() validator", ()),
+                         ("ASan+UBSan DECON layout() validator",
+                          ("-fsanitize=address,undefined", "-fno-omit-frame-pointer"))):
+        out = binf.with_name(binf.name + ("_san" if extra else ""))
+        r = subprocess.run(["cc", "-std=gnu11", "-O1", "-g", *extra,
+                            "-Wall", "-Wextra", "-Werror", str(cf), "-o", str(out)],
+                           capture_output=True, text=True)
+        check(label + " compiles on the host", r.returncode == 0, r.stderr[-400:])
+        if r.returncode == 0:
+            rr = subprocess.run([str(out)], capture_output=True, text=True, env=san_env)
+            check(label + ": formats/modifier/multi-plane/import-failure validated",
+                  rr.returncode == 0, rr.stderr[-400:])
+        try: out.unlink()
+        except OSError: pass
 finally:
     try: cf.unlink()
     except OSError: pass
@@ -197,16 +207,171 @@ af = Path("/tmp") / ("smooth_alloc_%d.c" % __import__("os").getpid())
 af.write_text(alloc_c)
 ab = af.with_suffix("")
 try:
-    r = subprocess.run(["cc", "-std=gnu11", "-O1", "-Wall", "-Wextra", "-Werror",
-                        str(af), "-o", str(ab)], capture_output=True, text=True)
-    check("dmabuf-alloc.h compiles on the host", r.returncode == 0, r.stderr[-400:])
-    if r.returncode == 0:
-        rr = subprocess.run([str(ab)], capture_output=True, text=True)
-        check("dmabuf-alloc pitch/rounding + invalid dims validated", rr.returncode == 0, rr.stderr[-400:])
+    for label, extra in (("dmabuf-alloc.h", ()),
+                         ("ASan+UBSan dmabuf-alloc.h",
+                          ("-fsanitize=address,undefined", "-fno-omit-frame-pointer"))):
+        out = ab.with_name(ab.name + ("_san" if extra else ""))
+        r = subprocess.run(["cc", "-std=gnu11", "-O1", "-g", *extra,
+                            "-Wall", "-Wextra", "-Werror", str(af), "-o", str(out)],
+                           capture_output=True, text=True)
+        check(label + " compiles on the host", r.returncode == 0, r.stderr[-400:])
+        if r.returncode == 0:
+            rr = subprocess.run([str(out)], capture_output=True, text=True, env=san_env)
+            check(label + " pitch/rounding + invalid dims validated",
+                  rr.returncode == 0, rr.stderr[-400:])
+        try: out.unlink()
+        except OSError: pass
 finally:
     for p in (af, ab):
         try: p.unlink()
         except OSError: pass
+
+# ---------------------------------------------------------------------------
+# 2b. Production camera gpu_dmabuf_alloc(): real error-path/descriptor cleanup.
+# ---------------------------------------------------------------------------
+isp = ISP.read_text()
+gpu_alloc_src = isp[isp.index("static int gpu_dmabuf_alloc("):]
+gpu_alloc_src = gpu_alloc_src[:gpu_alloc_src.index("\nstatic EGLImageKHR gpu_import_r8")]
+gpu_alloc_harness = r"""
+#define _GNU_SOURCE
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <sys/mman.h>
+#include <sys/syscall.h>
+#include <sys/types.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+#ifndef SYS_memfd_create
+#define SYS_memfd_create 319
+#endif
+#ifndef MFD_CLOEXEC
+#define MFD_CLOEXEC 1
+#endif
+#ifndef MFD_ALLOW_SEALING
+#define MFD_ALLOW_SEALING 2
+#endif
+#ifndef F_ADD_SEALS
+#define F_ADD_SEALS 1033
+#endif
+#ifndef F_SEAL_SHRINK
+#define F_SEAL_SHRINK 2
+#endif
+#ifndef F_SEAL_GROW
+#define F_SEAL_GROW 4
+#endif
+#ifndef F_SEAL_SEAL
+#define F_SEAL_SEAL 8
+#endif
+#ifndef O_RDWR
+#define O_RDWR 2
+#endif
+#ifndef O_CLOEXEC
+#define O_CLOEXEC 02000000
+#endif
+#ifndef MAP_SHARED
+#define MAP_SHARED 1
+#endif
+struct udmabuf_create { uint32_t memfd, flags; uint64_t offset, size; };
+#define UDMABUF_FLAGS_CLOEXEC 1
+#define UDMABUF_CREATE 0x40285501
+static long st_sysconf(long name) { (void)name; return 4096; }
+#define sysconf st_sysconf
+static int st_memfd = 100, st_ftruncate = 0, st_fcntl = 0;
+static int st_open = 101, st_ioctl = 102, st_ioctl_errno = 0, st_mmap_fail = 0;
+static int closed[32], nclosed = 0;
+static long st_syscall(long nr, ...) {
+    va_list ap; va_start(ap, nr);
+    (void)va_arg(ap, const char *); (void)va_arg(ap, unsigned);
+    va_end(ap); assert(nr == SYS_memfd_create); return st_memfd;
+}
+#define syscall st_syscall
+static int st_ftruncate_fn(int fd, off_t len) { (void)fd; (void)len; return st_ftruncate; }
+#define ftruncate st_ftruncate_fn
+static int st_fcntl_fn(int fd, int cmd, ...) { (void)fd; (void)cmd; return st_fcntl; }
+#define fcntl st_fcntl_fn
+static int st_open_fn(const char *p, int f) { (void)p; (void)f; return st_open; }
+#define open st_open_fn
+static int st_ioctl_fn(int fd, unsigned long req, void *p) {
+    (void)fd; (void)req; (void)p;
+    if (st_ioctl < 0) errno = st_ioctl_errno;
+    return st_ioctl;
+}
+#define ioctl st_ioctl_fn
+static void *st_map = (void *)0x5000;
+static void *st_mmap_fn(void *a, size_t l, int p, int f, int fd, off_t off) {
+    (void)a; (void)l; (void)p; (void)f; (void)fd; (void)off;
+    return st_mmap_fail ? MAP_FAILED : st_map;
+}
+#define mmap st_mmap_fn
+static int st_close(int fd) {
+    if (nclosed < (int)(sizeof closed / sizeof closed[0])) closed[nclosed++] = fd;
+    return 0;
+}
+#define close st_close
+""" + gpu_alloc_src + r"""
+static void reset(void) {
+    st_memfd=100; st_ftruncate=0; st_fcntl=0; st_open=101; st_ioctl=102;
+    st_ioctl_errno=0; st_mmap_fail=0; nclosed=0;
+}
+static int closed_fd(int fd) {
+    for (int i=0; i<nclosed; i++) if (closed[i] == fd) return 1;
+    return 0;
+}
+int main(void) {
+    unsigned pitch=0; size_t size=0; uint8_t *map=NULL;
+    reset();
+    assert(gpu_dmabuf_alloc(1281, 720, &pitch, &size, &map) == 102);
+    assert(pitch == 1344 && size == (((size_t)1344*720 + 4095) / 4096) * 4096);
+    assert(map == (uint8_t *)st_map && closed_fd(100) && closed_fd(101));
+    reset(); st_memfd = -1;
+    assert(gpu_dmabuf_alloc(64, 64, &pitch, &size, &map) == -1 && nclosed == 0);
+    reset(); st_ftruncate = -1;
+    assert(gpu_dmabuf_alloc(64, 64, &pitch, &size, &map) == -1
+           && closed_fd(100) && !closed_fd(101));
+    reset(); st_fcntl = -1;
+    assert(gpu_dmabuf_alloc(64, 64, &pitch, &size, &map) == -1 && closed_fd(100));
+    reset(); st_open = -1;
+    assert(gpu_dmabuf_alloc(64, 64, &pitch, &size, &map) == -1 && closed_fd(100));
+    reset(); st_ioctl = -1; st_ioctl_errno = EINVAL; errno = 0;
+    assert(gpu_dmabuf_alloc(64, 64, &pitch, &size, &map) == -1 && errno == EINVAL
+           && closed_fd(100) && closed_fd(101));
+    reset(); st_mmap_fail = 1; map = (uint8_t *)0x7777;
+    assert(gpu_dmabuf_alloc(64, 64, &pitch, &size, &map) == -1 && map == NULL
+           && closed_fd(100) && closed_fd(102));
+    reset(); map = NULL;
+    assert(gpu_dmabuf_alloc(1, 1, &pitch, &size, &map) == 102 && pitch == 64);
+    return 0;
+}
+"""
+gaf = Path("/tmp") / ("smooth_gpu_alloc_%d.c" % __import__("os").getpid())
+gab = gaf.with_suffix("")
+gaf.write_text(gpu_alloc_harness)
+try:
+    for label, extra in (("production camera gpu_dmabuf_alloc()", ()),
+                         ("ASan+UBSan production camera gpu_dmabuf_alloc()",
+                          ("-fsanitize=address,undefined", "-fno-omit-frame-pointer"))):
+        out = gab.with_name(gab.name + ("_san" if extra else ""))
+        r = subprocess.run(["cc", "-std=gnu11", "-O1", "-g", *extra,
+                            "-Wall", "-Wextra", "-Werror", str(gaf), "-o", str(out)],
+                           capture_output=True, text=True)
+        check(label + " compiles on the host", r.returncode == 0, r.stderr[-400:])
+        if r.returncode == 0:
+            rr = subprocess.run([str(out)], capture_output=True, text=True, env=san_env)
+            check(label + " owns/closes descriptors on every error path",
+                  rr.returncode == 0, rr.stderr[-400:])
+        try: out.unlink()
+        except OSError: pass
+finally:
+    for p in (gaf, gab):
+        try: p.unlink()
+        except OSError: pass
+
 
 # ---------------------------------------------------------------------------
 # 3. Negotiation/lifecycle contract derived from the production camera source.
@@ -228,8 +393,13 @@ check("producer keys frames by stream generation (producer restart drops stale)"
       "generation" in isp and "rawq[tail & (RAWQ_SLOTS - 1)].generation != generation" in isp)
 check("consumer disconnect recycles the DMA-BUF slot",
       "pw_on_remove_buffer" in isp and "gpu_release_slot(i)" in isp)
-check("Release happens only after the consumer returns a buffer",
-      "old_buffer" in isp)
+check("MemFd fallback closes its fd/mapping on failure and remove_buffer",
+      "if (map == MAP_FAILED) { close(mfd); return; }" in isp
+      and "munmap(gpu_memfd[i].map, gpu_memfd[i].size)" in isp
+      and "close(gpu_memfd[i].fd)" in isp)
+check("producer only targets a slot selected from the PipeWire-dequeued fd",
+      "pw_stream_dequeue_buffer" in isp
+      and "if (gpub[i].fd == buf->datas[0].fd) { gslot = i; break; }" in isp)
 check("explicit linear modifier + two-plane Y/UV layout",
       "gpu_dma ? 2 : 1" in isp and "mapoffset = i ?" in isp)
 
