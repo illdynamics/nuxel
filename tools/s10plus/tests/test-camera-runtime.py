@@ -221,12 +221,19 @@ typedef int s32;
 #define V4L2_CTRL_TYPE_INTEGER_MENU 9
 #define V4L2_CID_LINK_FREQ 1
 #define V4L2_SUBDEV_FORMAT_TRY 0
-struct v4l2_ctrl {int type, minimum, maximum, index; const s64 *qmenu_int;};
+#define dev_err(...) ((void)0)
+struct v4l2_ctrl {int type, minimum, maximum; unsigned int val; int index; const s64 *qmenu_int;};
+struct device {int dummy;};
+struct i2c_client {struct device dev;};
 struct s5k_mode {unsigned width,height; s64 link_freq; int stream_mode;};
 struct media_pad {void *entity; int busy;};
+struct s5k_model {const char *name; const struct s5k_mode *modes; unsigned int num_modes;};
 struct s5k {
     struct media_pad pad; struct {int *lock;} ctrl_handler;
+    struct i2c_client *client;
+    const struct s5k_model *model;
     const struct s5k_mode *mode;
+    struct v4l2_ctrl *mode_select;
     int num_link_freqs;
     const s64 *link_freq_menu;
     struct v4l2_ctrl *link_freq;
@@ -251,12 +258,18 @@ static int range_result;
 """ + helper + modes + r"""
 int main(void) {
     const s64 menu[]={923000000,676000000};
-    struct v4l2_ctrl freq={9,0,1,0,menu};
-    struct s5k s={.mode=options,.num_link_freqs=2,.link_freq_menu=menu,.link_freq=&freq};
+    struct v4l2_ctrl freq={9,0,1,0,0,menu};
+    struct i2c_client client={0};
+    struct s5k_model model={"s5k2l4",options,2};
+    struct v4l2_ctrl msel={0,0,2,0,0,0};
+    struct s5k s={.mode=options,.client=&client,.model=&model,
+                  .num_link_freqs=2,.link_freq_menu=menu,
+                  .link_freq=&freq,.mode_select=&msel};
     struct v4l2_subdev sd={&s,&freq};
     struct v4l2_subdev_pad_config file={0};
     struct v4l2_subdev_format fmt={0,{2016,1512,0}};
     s.pad.entity=&sd;
+    /* MODE_SELECT=0: historical nearest-match first-wins selection. */
     assert(!s5k_set_fmt(&sd,&file,&fmt) && file.tried.width==2016 && s.mode==options);
     assert(v4l2_get_link_freq(&s.pad,10,8)==923000000);
     fmt.which=1;
@@ -273,6 +286,27 @@ int main(void) {
     s.pad.busy=0; s.mode=options; freq.index=0; range_result=-EINVAL;
     fmt.which=1; fmt.format.width=2016; fmt.format.height=1512;
     assert(s5k_set_fmt(&sd,&file,&fmt)==-EINVAL && s.mode==options && freq.index==0);
+    /* MODE_SELECT pins an exact array slot (val-1). */
+    range_result=0; msel.val=2;
+    fmt.which=1; fmt.format.width=2016; fmt.format.height=1512;
+    assert(!s5k_set_fmt(&sd,&file,&fmt) && s.mode==options+1 && freq.index==1);
+    /* Pinned geometry mismatch is rejected, never silently substituted. */
+    s.mode=options; freq.index=0;
+    fmt.format.width=4032; fmt.format.height=3024;
+    assert(s5k_set_fmt(&sd,&file,&fmt)==-EINVAL && s.mode==options);
+    /* Out-of-range slot pin is rejected. */
+    msel.val=3;
+    assert(s5k_set_fmt(&sd,&file,&fmt)==-EINVAL);
+    /* Slot 0 (ENUM_ONLY in production): TRY accepts the exact geometry,
+       active streaming refuses because stream_mode==0. */
+    msel.val=1; file.tried.width=0; fmt.which=0;
+    assert(!s5k_set_fmt(&sd,&file,&fmt) && file.tried.width==4032);
+    fmt.which=1; fmt.format.width=4032; fmt.format.height=3024;
+    assert(s5k_set_fmt(&sd,&file,&fmt)==-EOPNOTSUPP && s.mode==options);
+    /* Receiver-contract export read path: the CSIS fetches PD_TAIL_W/H from
+       the remote sensor handler through s10_remote_user_ctrl. */
+    freq.index=1; s32 tv=-1;
+    assert(s10_remote_user_ctrl(&s.pad, 16, &tv)==0 && tv==1);
     return 0;
 }
 """)

@@ -2153,3 +2153,40 @@ privacy). Codec work remains `DEFERRED_OUTSIDE_CAMAGEDDON`.
 # Mission 21 R8 live state — 2026-12-27
 
 New boot `8959c560-ed78-444c-b049-83018e41d111` after owner-reported 0% battery; previous boot journal ends without a proven shutdown cause. ISP installed/running parity was verified (`1068098a…`); GTK source/installed parity was verified (`21fe2f27…`). The lost 17,000-frame MemFd run is unverified. R8 fixed the PWA photo session-snapshot scope defect and the camera-runtime boot ordering cycle, restored the provider, and passed ten MemFd one-buffer opens plus sequential MemFd/DMA-BUF 1,1,60,60 checks. Battery 8–11% charging; 600-second, graphical, recording, privacy and final 18-gate qualification remain open. See `evidence/mission21-r8/checkpoint.md`. No Mission 21 PASS or Mission 22B readiness claimed.
+
+
+## Mission 22 isolated branch update (offline, 2026-12-26)
+
+`cs/pwn-cam-m22` carries a default-off source-backed S5K2L4 4032×2268@60 RAW candidate. No handset deployment or physical acceptance occurred. Details: `docs/camera/mission22-maximum-capabilities-acceptance.md`. Status: MISSION_22_BLOCKED.
+
+Mission 22 second offline increment is now built: default-off 3P9 full RAW, 3M3 full RAW, 3J1 full RAW and 4HA 768×576@120 candidates. Built CIS/CSIS modules have `gf7194c1d15ed-dirty` vermagic and cannot be loaded on the current `g73727632c863-dirty` handset. No new mode was deployed or physically measured. See the Mission 22 candidate manifest.
+
+## Mission 22A current state (offline, 2026-12-26, sessions 5–7)
+
+`cs/pwn-cam-m22` now carries the complete M22A offline stack: 61 native S5K modes
+across all five sensors (S5K2L4 ×12, S5K3P9 ×14, S5K3M3 ×9, S5K3J1 ×19, S5K4HA ×7),
+five physically verified baselines preserved additively and 56 new modes implemented
+offline pending physical qualification. Firmware containers rebuilt from the pinned
+stock setfile source and manifest-hash verified live; MODE_SELECT disambiguation and
+PD-tail CSIS receiver contracts in place.
+
+The kernel vermagic blocker is resolved offline: forced-LOCALVERSION build produces
+the exact handset release string `4.14.253-g73727632c863-dirty SMP preempt mod_unload
+modversions aarch64` for all four modules; CRC harness passes. The live running-kernel
+commit is still unrecoverable offline — M22B read-only retrieval + symbol-CRC comparison
+is the documented path, with one consolidated camera-only boot image as contingency.
+
+Full-resolution still capture (PGM/DNG/RAW16+sidecar from device RAW10) and manual
+focus/exposure/gain controls are implemented and offline-tested; AE/AWB, flash/torch,
+HDR, EIS-as-sensor-control and native zoom remain BLOCKED with measured reasons.
+Mission 21 GPU path and Mission 15 software recording baseline preserved unchanged;
+hardware MFC is DEFERRED_OUTSIDE_CAMAGEDDON per owner ruling R4.
+
+Offline test sweep: 113 ran / 112 passed / 1 skipped (build-host GStreamer C lib),
+plus csis-irq PASS, handoff OK, MFC regression suite 39/0/0, module CRC pytest 2 passed.
+
+Deliverables: `docs/camera/mission22a-offline-acceptance.md`,
+`docs/camera/mission22b-physical-handover.md`, updated capability matrix (61 modes),
+sensor-mode timing doc and kernel candidate manifest. Status:
+MISSION_22A_OFFLINE_COMPLETE_WITH_DOCUMENTED_BLOCKERS; MISSION_22B_READY=YES.
+Handset connections 0, reboots 0, TWRP flashes 0. Overall Mission 22 estimate ~75%.

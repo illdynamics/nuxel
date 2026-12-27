@@ -245,6 +245,19 @@ struct csis_route {
 	struct csis *csis;
 };
 
+/* Source-backed receiver contracts (Section 39 matrix / stock module cfgs).
+ * One sensor class per remote compatible. The PD tail geometry is not a
+ * hardcoded table: the sensor exports it as RO user controls for its active
+ * mode, and the receiver programs ISP_RESOL_CH1 from those values. */
+enum csis_sensor {
+	CSIS_SENSOR_NONE = 0,
+	CSIS_SENSOR_2L4,	/* rear main, 4 lanes, PD_MOD3 QUAD tails */
+	CSIS_SENSOR_3P9,	/* rear ultrawide, 4 lanes, identity */
+	CSIS_SENSOR_3M3,	/* rear telephoto, 4 lanes, DUAL tails */
+	CSIS_SENSOR_3J1,	/* front main, 4 lanes, QUAD tails (nonPD rows: none) */
+	CSIS_SENSOR_4HA,	/* front auxiliary, 2 lanes, identity */
+};
+
 struct csis {
 	struct device *dev;
 	struct device *dma_master, *sysmmu;
@@ -256,7 +269,9 @@ struct csis {
 	u32 pmu_phy_offset, phy_reset_bit;
 	bool phy_dc_combo;
 	bool phy_split_2lane;
-	bool mode5, mode3p9, mode3m3, mode3j1, mode4ha;
+	unsigned int sensor;	/* enum csis_sensor of the bound remote */
+	bool pd_tail;		/* active mode carries a VC_IN(1) PD tail */
+	u32 tail_w, tail_h;	/* tail geometry from the sensor RO controls */
 	unsigned int lanes, nr_sensors;
 	struct clk *clk[C_NUM];
 	unsigned long old_bus_rate;
@@ -651,6 +666,86 @@ static void csis_phy_off(struct csis *c)
 	regmap_update_bits(c->pmu, c->pmu_phy_offset, 1, 0);
 }
 
+/* Accept a (sensor, lanes, geometry, link frequency) tuple only when it is
+ * one of the source-backed contracts from the stock module cfgs. Geometry
+ * sets per link frequency:
+ *  - 2L4 @1088.75 MHz: 4032x2268@60 (A01). @1027 MHz: 4032x3024/2268/1908,
+ *    3024x3024. @676 MHz: 2016x1512 (preserved), 2016x1134, 1504x1504.
+ *  - 3P9 @1027 MHz: the full setA geometry family (identity VC1).
+ *  - 3M3 @598 MHz: the full setA geometry family (DUAL tails).
+ *  - 3J1 @903.5 MHz: PD/nonPD twins plus the preserved baselines; @936 MHz:
+ *    the genuine 60 fps rows A19/A20 (no tail).
+ *  - 4HA @488.5 MHz on 2 lanes: the full setA geometry family (identity). */
+static bool csis_contract_ok(unsigned int sensor, unsigned int lanes,
+			     u32 width, u32 height, s64 link_freq)
+{
+	switch (sensor) {
+	case CSIS_SENSOR_2L4:
+		if (lanes != 4)
+			return false;
+		if (link_freq == 1088750000)
+			return width == 4032 && height == 2268;
+		if (link_freq == 1027000000)
+			return (width == 4032 &&
+				(height == 3024 || height == 2268 ||
+				 height == 1908)) ||
+			       (width == 3024 && height == 3024);
+		if (link_freq == 676000000)
+			return (width == 2016 &&
+				(height == 1512 || height == 1134)) ||
+			       (width == 1504 && height == 1504);
+		return false;
+	case CSIS_SENSOR_3P9:
+		if (lanes != 4 || link_freq != 1027000000)
+			return false;
+		return (width == 2304 && height == 1728) ||
+		       (width == 4608 && (height == 3456 || height == 2592 ||
+					 height == 2240 || height == 2184)) ||
+		       (width == 3456 && height == 3456) ||
+		       (width == 2304 && height == 1296) ||
+		       (width == 1728 && height == 1728) ||
+		       (width == 1152 && height == 864);
+	case CSIS_SENSOR_3M3:
+		if (lanes != 4 || link_freq != 598000000)
+			return false;
+		return (width == 2016 && height == 1512) ||
+		       (width == 4032 && (height == 3024 || height == 2268 ||
+					 height == 1960 || height == 1908)) ||
+		       (width == 3024 && height == 3024) ||
+		       (width == 1504 && height == 1504) ||
+		       (width == 1920 && height == 1080) ||
+		       (width == 2016 && height == 1134);
+	case CSIS_SENSOR_3J1:
+		if (lanes != 4)
+			return false;
+		if (link_freq == 936000000)
+			return (width == 3648 && height == 2736) ||
+			       (width == 3968 && height == 2232);
+		if (link_freq != 903500000)
+			return false;
+		return (width == 3648 && height == 2736) ||
+		       (width == 2736 && height == 2736) ||
+		       (width == 3968 && (height == 2232 || height == 1880)) ||
+		       (width == 2944 && height == 2208) ||
+		       (width == 3216 && (height == 1808 || height == 1528 ||
+					 height == 2208)) ||
+		       (width == 2208 && height == 2208) ||
+		       (width == 1824 && height == 1368) ||
+		       (width == 1472 && height == 1104) ||
+		       (width == 1616 && (height == 904 || height == 768)) ||
+		       (width == 1104 && height == 1104);
+	case CSIS_SENSOR_4HA:
+		return lanes == 2 && link_freq == 488500000 &&
+		       ((width == 3104 && (height == 2326 || height == 1746 ||
+					 height == 1472)) ||
+			(width == 2744 && height == 2056) ||
+			(width == 2328 && height == 2328) ||
+			(width == 768 && height == 576));
+	default:
+		return false;
+	}
+}
+
 static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 {
 	u32 v;
@@ -671,37 +766,41 @@ static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 
 	writel((min(vc0_pixel_mode, 2U) << 12) | (MIPI_DT_RAW10 << 2), c->regs + CSIS_ISP_CONFIG_CH0);
 	writel((height << 16) | width, c->regs + CSIS_ISP_RESOL_CH0);
-	if (c->mode5) {
-		/* Stock config_module_2l4[5]: PD_MOD3, VC_ONLY. VC1 is
-		 * received at 2016x378 but VC_NOTHING has no DMA consumer.
-		 * Configure all inputs: reset CH2/3 mappings alias VC0. */
-		writel(ISP_QUAD_PIXEL | (MIPI_DT_RAW10 << 2) | 1, c->regs + CSIS_ISP_CONFIG_CH1);
-		writel((378 << 16) | 2016, c->regs + CSIS_ISP_RESOL_CH1);
+	if (c->pd_tail && c->sensor == CSIS_SENSOR_3M3) {
+		/* Stock config_module_3m3 rows: VC_ONLY with a DUAL PD tail on
+		 * VC1 (PD_NONE does not select QUAD). The preserved 2016x1512 /
+		 * 4032x3024 modes carry the historical fixed 128x736 tail; the
+		 * new setA rows export their own per-mode tail geometry through
+		 * the sensor RO controls. VC2/VC3 identity. */
+		writel(ISP_DUAL_PIXEL | (MIPI_DT_RAW10 << 2) | 1,
+		       c->regs + CSIS_ISP_CONFIG_CH1);
+		writel((c->tail_h << 16) | c->tail_w,
+		       c->regs + CSIS_ISP_RESOL_CH1);
+		for (i = 2; i < 4; i++) {
+			writel((0x3f << 2) | i,
+			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
+			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
+		}
+	} else if (c->pd_tail) {
+		/* Stock config_module_2l4[5] / 3j1 PD rows: PD_MOD3 QUAD tail
+		 * on VC1; the tail has no DMA consumer (VC_NOTHING), but the
+		 * receiver must be configured for it. CH2/3 mappings alias VC0. */
+		writel(ISP_QUAD_PIXEL | (MIPI_DT_RAW10 << 2) | 1,
+		       c->regs + CSIS_ISP_CONFIG_CH1);
+		writel((c->tail_h << 16) | c->tail_w,
+		       c->regs + CSIS_ISP_RESOL_CH1);
 		for (i = 2; i < 4; i++) {
 			writel(ISP_DUAL_PIXEL | (0x3f << 2) | i,
 			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
 			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
 		}
-	} else if (c->mode3p9 || c->mode3j1 || c->mode4ha) {
-		/* Stock config_module_3p9[10] / config_module_3j1[2] /
-		 * config_module_4ha[0..6]: VC_ONLY, PD_NONE. Only VC0
-		 * carries RAW10; the other three inputs are HW_FORMAT_UNKNOWN
-		 * (0x3f) with zero resolution, mapped as identity channels.
-		 * 4HA is 2 lanes; the lane count is taken from c->lanes. */
+	} else {
+		/* Stock config_module_3p9[10] / 3j1 nonPD rows / 4ha[0..6]:
+		 * VC_ONLY, PD_NONE. Only VC0 carries RAW10; the other three
+		 * inputs are HW_FORMAT_UNKNOWN (0x3f) with zero resolution,
+		 * mapped as identity channels. 4HA is 2 lanes; the lane count
+		 * is taken from c->lanes. */
 		for (i = 1; i < 4; i++) {
-			writel((0x3f << 2) | i,
-			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
-			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
-		}
-	} else if (c->mode3m3) {
-		/* Stock config_module_3m3[5] (2016x1512): VC_ONLY, PD_NONE.
-		 * VC0 RAW10 2016x1512; VC1 RAW10 PDAF tail 128x736 (DUAL
-		 * pixel because PD_NONE does not select QUAD); VC2/VC3
-		 * HW_FORMAT_UNKNOWN with zero resolution. */
-		writel(ISP_DUAL_PIXEL | (MIPI_DT_RAW10 << 2) | 1,
-		       c->regs + CSIS_ISP_CONFIG_CH1);
-		writel((736 << 16) | 128, c->regs + CSIS_ISP_RESOL_CH1);
-		for (i = 2; i < 4; i++) {
 			writel((0x3f << 2) | i,
 			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
 			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
@@ -1191,9 +1290,11 @@ static int csis_start_streaming(struct csis *c)
 {
 	const struct v4l2_mbus_framefmt *fmt = &c->fmt_sink;
 	struct media_pad *remote = media_pad_remote_pad_unique(&c->pads[CSIS_PAD_SINK]);
+	struct device_node *rnode;
 	unsigned long flags;
 	s64 link_freq;
-	unsigned int i;
+	unsigned int sensor = CSIS_SENSOR_NONE, i;
+	s32 tail_w = 0, tail_h = 0;
 	int ret;
 
 	if (IS_ERR(remote))
@@ -1205,37 +1306,38 @@ static int csis_start_streaming(struct csis *c)
 		return link_freq ? link_freq : -EINVAL;
 	}
 
-	c->mode5 = of_device_is_compatible(
-		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
-		"samsung,s5k2l4") && fmt->width == 2016 && fmt->height == 1512 &&
-		link_freq == 676000000 && c->lanes == 4;
-	c->mode3p9 = of_device_is_compatible(
-		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
-		"samsung,s5k3p9") && fmt->width == 2304 && fmt->height == 1728 &&
-		link_freq == 1027000000 && c->lanes == 4;
-	/* Stock config_module_3m3[5]: 2016x1512, 4 lanes, 1196 Mbps/lane
-	 * (598 MHz DDR link), CSI_MODE_VC_ONLY, PD_NONE. */
-	c->mode3m3 = of_device_is_compatible(
-		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
-		"samsung,s5k3m3") && fmt->width == 2016 && fmt->height == 1512 &&
-		link_freq == 598000000 && c->lanes == 4;
-	/* Stock config_module_3j1[2]: 1824x1368, 4 lanes, 1807 Mbps/lane
-	 * (903.5 MHz DDR link), VC_ONLY, PD_NONE. */
-	c->mode3j1 = of_device_is_compatible(
-		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
-		"samsung,s5k3j1") && fmt->width == 1824 && fmt->height == 1368 &&
-		link_freq == 903500000 && c->lanes == 4;
-	/* Stock config_module_4ha[0]: 3104x2326, 2 data lanes, mipi_speed 977
-	 * Mbit/s per lane -> 488.5 MHz DDR link frequency (V4L2 half-rate),
-	 * CSI_MODE_VC_ONLY, PD_NONE (fimc-is-device-module-4ha.c). */
-	c->mode4ha = of_device_is_compatible(
-		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
-		"samsung,s5k4ha") && fmt->width == 3104 && fmt->height == 2326 &&
-		link_freq == 488500000 && c->lanes == 2;
-	/* Only source-backed physical contracts are accepted here. */
-	if ((!c->mode5 && !c->mode3p9 && !c->mode3m3 && !c->mode3j1 &&
-	     !c->mode4ha) || vc0_pixel_mode != 1 || interleave != 2)
+	rnode = media_entity_to_v4l2_subdev(remote->entity)->dev->of_node;
+	if (of_device_is_compatible(rnode, "samsung,s5k2l4"))
+		sensor = CSIS_SENSOR_2L4;
+	else if (of_device_is_compatible(rnode, "samsung,s5k3p9"))
+		sensor = CSIS_SENSOR_3P9;
+	else if (of_device_is_compatible(rnode, "samsung,s5k3m3"))
+		sensor = CSIS_SENSOR_3M3;
+	else if (of_device_is_compatible(rnode, "samsung,s5k3j1"))
+		sensor = CSIS_SENSOR_3J1;
+	else if (of_device_is_compatible(rnode, "samsung,s5k4ha"))
+		sensor = CSIS_SENSOR_4HA;
+
+	/* Only source-backed physical contracts are accepted here: the sensor
+	 * class, lane count, output geometry and negotiated DDR link frequency
+	 * must all match one of the module-cfg families in csis_contract_ok(). */
+	if (!csis_contract_ok(sensor, c->lanes, fmt->width, fmt->height,
+			      link_freq) || vc0_pixel_mode != 1 || interleave != 2)
 		return -EOPNOTSUPP;
+
+	c->sensor = sensor;
+	/* The active mode's PD tail geometry comes from the sensor's exported
+	 * RO user controls (updated by its set_fmt). A missing control or a
+	 * zero tail means the row is PD_NONE: identity CH1..CH3. */
+	if (!s10_remote_user_ctrl(remote, V4L2_CID_USER_BASE + 16, &tail_w) &&
+	    !s10_remote_user_ctrl(remote, V4L2_CID_USER_BASE + 17, &tail_h)) {
+		c->pd_tail = tail_w > 0 && tail_h > 0;
+		c->tail_w = (u32)tail_w;
+		c->tail_h = (u32)tail_h;
+	} else {
+		c->pd_tail = false;
+		c->tail_w = c->tail_h = 0;
+	}
 	ret = pm_runtime_resume_and_get(c->dev);
 	if (ret < 0)
 		goto err_unlock;
@@ -1595,6 +1697,35 @@ static int csis_enum_framesizes(struct file *file, void *priv,
 	return 0;
 }
 
+static int csis_enum_frameintervals(struct file *file, void *priv,
+				    struct v4l2_frmivalenum *fival)
+{
+	struct csis *c = video_drvdata(file);
+	const struct csis_format *format = csis_find_fourcc(fival->pixel_format);
+	struct media_pad *remote;
+	struct v4l2_subdev_frame_interval_enum fie = { 0 };
+	int ret;
+
+	if (!format)
+		return -EINVAL;
+	remote = media_pad_remote_pad_unique(&c->pads[CSIS_PAD_SINK]);
+	if (IS_ERR(remote))
+		return PTR_ERR(remote);
+	fie.index = fival->index;
+	fie.pad = 0;
+	fie.which = V4L2_SUBDEV_FORMAT_ACTIVE;
+	fie.code = format->mbus_code;
+	fie.width = fival->width;
+	fie.height = fival->height;
+	ret = v4l2_subdev_call(media_entity_to_v4l2_subdev(remote->entity), pad,
+			       enum_frame_interval, NULL, &fie);
+	if (ret)
+		return ret;
+	fival->type = V4L2_FRMIVAL_TYPE_DISCRETE;
+	fival->discrete = fie.interval;
+	return 0;
+}
+
 static int csis_g_fmt(struct file *file, void *priv, struct v4l2_format *f)
 {
 	f->fmt.pix = ((struct csis *)video_drvdata(file))->fmt;
@@ -1622,6 +1753,7 @@ static const struct v4l2_ioctl_ops csis_ioctl_ops = {
 	.vidioc_querycap = csis_querycap,
 	.vidioc_enum_fmt_vid_cap = csis_enum_fmt,
 	.vidioc_enum_framesizes = csis_enum_framesizes,
+	.vidioc_enum_frameintervals = csis_enum_frameintervals,
 	.vidioc_g_fmt_vid_cap = csis_g_fmt,
 	.vidioc_s_fmt_vid_cap = csis_s_fmt,
 	.vidioc_try_fmt_vid_cap = csis_try_fmt,

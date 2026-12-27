@@ -152,6 +152,26 @@ static inline s64 v4l2_get_link_freq(struct media_pad *pad,
 	return ctrl->qmenu_int[index];
 }
 
+/* Read a control from the remote sensor's handler directly (4.14 has no
+ * .core ops and subdev-to-subdev ctrl propagation is not automatic). Used
+ * for the Mission 22A receiver-contract exports: PD tail geometry lives on
+ * the sensor subdev as RO user controls. Returns 0 and stores the value, or
+ * a negative errno when the remote or control is absent. */
+static inline int s10_remote_user_ctrl(struct media_pad *pad, unsigned int id,
+				       s32 *val)
+{
+	struct v4l2_subdev *sd = media_entity_to_v4l2_subdev(pad->entity);
+	struct v4l2_ctrl *ctrl;
+
+	if (!sd)
+		return -ENOENT;
+	ctrl = v4l2_ctrl_find(sd->ctrl_handler, id);
+	if (!ctrl)
+		return -ENOENT;
+	*val = v4l2_ctrl_g_ctrl(ctrl);
+	return 0;
+}
+
 /* link-freq menu -> bitmap; returns 0 when >=1 advertised freq matches. */
 static inline int v4l2_link_freq_to_bitmap(struct device *dev,
 					   const u64 *link_freqs,

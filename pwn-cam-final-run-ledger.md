@@ -3562,3 +3562,102 @@ Recovered `/root/m21-r8-endurance-nv12-20261227T110515/` (Solarflare MemFd
 - Commits pushed: `532cfc99`, `c2e51a74`, `f588b639` (local == remote).
   Verdict `MISSION_21_COMPLETE=YES`, 18/18, parity PASS, `MISSION_22B_READY=YES`.
   Codecs/FIMG2D `DEFERRED_OUTSIDE_CAMAGEDDON`.
+
+
+## Mission 22 offline run, 2026-12-26
+
+Verified isolated branch `cs/pwn-cam-m22` at initial HEAD `39b6ad8a9fd07b14b4ebcd73da3bf525d99b3a68`. Existing untracked `m22.md` was left untouched. Implemented the default-off 2L4 4032×2268@60 candidate. Offline tests: new mode 2/2 PASS; camera runtime 18/18 PASS. No handset acquisition, deployment, reboot or flash; physical qualification 0%. Build result and final commit recorded separately in Mission 22 manifest.
+
+Mission 22 second offline increment: added gated full-size RAW candidates for 3P9/3M3/3J1 and a 4HA 768×576@120 candidate; all physical status pending. Firmware container validators for 2L4 and 3P9 returned 0. First full kernel build hit the host APFS `xt_TCPMSS.c` case collision; the tracked build helper now compares actual file bytes and restores the enabled target. Incremental retry is in progress. No handset changes.
+
+Mission 22 third offline build attempt: the first case-collision repair restored `xt_TCPMSS.c` but the enabled target still saw the matcher `xt_tcpmss.h` on case-insensitive APFS. The tracked helper now restores both target source and UAPI header from the pinned kernel Git object after byte comparison. Their restored SHA-256 values match Git (`2329da9d…` source, `db3bcf49…` header); the helper is idempotent (`fixed=0` on repeat). Incremental kernel build continues; this is a host build issue, not device evidence.
+
+Mission 22 final offline build: `Image.gz` and all four native camera modules built from camera source commit `fdd19128bb3e9deed98b75eda14d9b477603ede8`; config parity PASS, zero undefined-symbol warnings. Successful build log is tracked at `docs/camera/mission22-kernel-build.log` (SHA-256 `3fe386ad…`). Read-only SSH inspection found running `4.14.253-g73727632c863-dirty`, boot ID `d824eff0-fff9-4a04-bbbc-b7c4b26b097e`. Built modules report `4.14.253-gf7194c1d15ed-dirty`; ABI mismatch prevents safe installation. No file was written to the handset. All candidate hashes and the known-good read-only module/firmware snapshot are in `docs/camera/mission22-kernel-candidate-manifest.md`. Physical qualification 0%; reboots 0; flashes 0. Status MISSION_22_BLOCKED.
+
+## Mission 22A continuation run, 2026-12-26 (sessions 5–7) — MAXIMUM OVERDRIVE
+
+Resumed MISSION_22A on `cs/pwn-cam-m22` from origin tip `3dce74b1`. Fully offline:
+handset connections 0, reboots 0, TWRP flashes 0. SherloNQ worktree treated as
+read-only; m23/m24 worktrees absent.
+
+**Forensic handover (PRE24B/PRE24C).** Consumed the single append-only forensic
+document from a stable completed snapshot: source `~/x/nuxel-cam-sherlonq/camageddon-modes.md`
+(222,218 B) copied to active mission as `./camageddon-modes.md` (1,184 lines); both
+SHA-256 `8254496415a00ae59432452f92b473ce9a0b9d7c7f5049d1ce437369feab375d` (byte-identical).
+Latest PRE24C final authoritative authorization matrix governs; Section 30 historical
+until superseded. setB NOT_APPLICABLE rev26; SSM/factory rows hidden; forensic allowlist
+never edited to authorize a mode. Bundled doc treated as evidence, not blanket approval.
+
+**Persistent parser outputs (no duplicate discovery).** `tools/s10plus/mission22-register-equivalence.py`
+parses §39+§55 from the local snapshot into `docs/camera/mission22-ordered-register-audit.{md,json}`:
+123 rows, counts {exact:60, conflict:1, SP:10, factory:2, setB:50}; all five globals byte-exact;
+one preserved stock conflict (2L4-A00 ADDITIVE: first 294 ops identical + 4 trailing); two
+documented §55 discrepancies where pinned source governs (3J1-A20 op count 433 vs claimed 326;
+3J1-A21 NO_ARRAY claim wrong). Eight mode-table matches are not effective equivalence — the
+audit compares ordered ops, hashes and geometry three ways.
+
+**Kernel forced vermagic — resolved.** First forced build produced trailing `+` in vermagic:
+root cause `scripts/setlocalversion` AUTO=n branch appends `${scm:++}` when env LOCALVERSION is
+unset and `.git` exists off an annotated tag; handset (AUTO=y) has no `+`. Fix committed
+(`6a37f73a`): `export LOCALVERSION=""` + remove stale `include/config/kernel.release` in the
+NUXEL_LOCALVERSION block. Rebuild via `NUXEL_DEVICE=s10plus NUXEL_LOCALVERSION=-g73727632c863-dirty
+bash kernel/s10plus/build-kernel.sh --camera` yields all four modules with vermagic
+`4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64` — exact handset match.
+New .ko SHA-256: ak7374 `9ce8c165…`, exynos9820-csis `80076b42…`, s10-isppre-hold `1f3cedae…`,
+s5k-cis `b5e810c4…`. Image.gz (contingency) `e7a1d76a…` (16,425,710 B); Module.symvers unchanged
+`5906fb3b…`. Forced-build log tracked: `docs/camera/mission22-kernel-build-forced-vermagic.log`
+SHA-256 `12e6ee1a…`; config parity PASS; zero undefined-symbol/modpost warnings. CRC harness
+(`python3 -m pytest tools/s10plus/tests/test-camera-module-crc.py -q`) 2 passed, re-run after rebuild.
+Running-kernel commit `73727632c863` still absent from every retained object store: M22B read-only
+retrieval + CRC comparison is the documented recovery path (kernel manifest §M22B). Module-vs-boot
+classification: all camera changes are loadable-module + firmware-table deliverables; TWRP only if
+live CRCs diverge. TWRP flash estimate: UNKNOWN, zero-flash goal preserved.
+
+**61-mode stack.** Source-converted containers for all five sensors (manifest hashes verified live):
+2L4 `4293e0b9…` 13 tables/2 bursts; 3P9 `496c10f6…` 16/1; 3M3 `a8185019…` 10/1; 3J1 `882507b7…`
+21 (incl. trailing id-1 AF-init)/1; 4HA `07cb8b88…` 9/0. MODE_SELECT disambiguation, PD-tail CSIS
+contracts (QUAD 2L4/3J1 `0x20ad`, DUAL 3M3, identity 3P9/4HA), `csis_contract_ok()` geometry/link
+gates, transactional mode switching with unwind. Five physically verified baselines preserved
+additively; 56 new modes IMPLEMENTED_OFFLINE / PENDING_PHYSICAL_QUALIFICATION.
+
+**Stills.** `camera-rawcap` rewritten: positional args preserved; `--size` S_FMT fail-closed + G_FMT
+readback verify; PGM/DNG/RAW16+JSON sidecar writers; device path unpacks MIPI-packed RAW10 (SGRBG10
+family) and reads exposure/gain via G_CTRL; synthetic mode explicitly labeled. DNG writer validated
+byte-for-byte against exiftool 13.68 canonical encoding (TIFF II, 13 sorted IFD entries, GRBG CFA,
+DNGVersion 1.4.0.0). Test suite: 7 PASS.
+
+**Capability matrix rebuilt** from live evidence (`scripts/mission22-generate-matrix.py` consumes the
+persistent audit JSON + manifest hashes + live .ko hashes): 61 modes, 100 feature rows, 40 application
+rows. Hardware controls: ak7374 FOCUS_ABSOLUTE manual focus (2L4/3M3/3J1), manual exposure/gain all
+sensors (regs 0x0202/0x0204), PD_TAIL RO readback; AE/AWB, flash/torch, HDR, EIS-as-sensor-control,
+optical/digital zoom BLOCKED or PROVEN_UNSUPPORTED with measured reasons — no fake controls. OIS 3M3
+route-only unproven (MCU 0x01@0x51, gpio_ois_reset gpg0-6). Bursts driver-consumed at probe:
+2L4×2, 3P9/3M3/3J1×1.
+
+**Docs delivered.** `mission22-sensor-mode-timing.md` (full 61-mode timing/bandwidth, generated by
+`scripts/mission22-gen-timing-doc.py`); `mission22-kernel-candidate-manifest.md` (both vermagic
+variants, recovery procedure, rollback identities at boot ID `d824eff0-fff9-4a04-bbbc-b7c4b26b097e`);
+`mission22-maximum-capabilities-acceptance.md` (updated); `mission22a-offline-acceptance.md` (new);
+`mission22b-physical-handover.md` (new deployment package: exact source, build commands, artifacts +
+hashes, firmware provenance, kernel compat requirements, install order, runtime config, approval
+manifest generation via signed Prompt00 template + `camera-release-gate.py`, rollback, owner actions,
+61-mode qualification matrix, hardware control qualification matrix, benchmark harnesses, failure
+recovery, gated capabilities).
+
+**Final offline test sweep.** unittest: dtbo-pack 10 OK, first-light 10 OK, media 5 OK, native 2 run/
+1 pass/1 SKIP (GStreamer C lib absent on build host), offline-gates 52 OK, runtime 18 OK, rawcap 7 OK,
+mission22-mode 9 OK → **113 ran / 112 passed / 1 skipped**. Custom: csis-irq PASS exit 0; handoff OK
+(CAMERA_CONFIG_DELTA_OK ×2, CAMERA_SOURCE_STAGED ×2); MFC regression suite PASS=39 FAIL=0 SKIP=0
+(preserved deferred-suite evidence); module-crc pytest 2 passed. `git diff --check` clean. Failed: 0.
+
+**Commit chain (this run, pending push at authoring time):** `d5c6ceea` (61-mode stack) →
+`1e6cea5a` (register audit) → `dff7e26c` (mode test suite) → `6a37f73a` (forced vermagic) →
+`c01a4b5a` (hardware controls doc) → `d33cc148` (rawcap stills) → `2c7e1f61` (capability matrix) →
+`f523a481` (timing doc) → `c2bdb6c3` (kernel manifest) → `0c943d0a` (acceptance doc) →
+`530f269c` (M22A acceptance + M22B handover). Pushed to `origin/cs/pwn-cam-m22`, no force-push,
+PR #126 untouched.
+
+**Status:** MISSION_22A_OFFLINE_COMPLETE_WITH_DOCUMENTED_BLOCKERS; MISSION_22B_READY=YES.
+Overall M22 ~75%; M22A independently achievable offline work complete. Remaining: live kernel ABI
+retrieval/CRC comparison, physical qualification of 56 modes, gated hardware controls, recording
+profile measurement at new geometries. Hardware MFC DEFERRED_OUTSIDE_CAMAGEDDON (owner ruling R4).
