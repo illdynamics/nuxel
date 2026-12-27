@@ -3665,3 +3665,33 @@ PR #126 untouched.
 Overall M22 ~75%; M22A independently achievable offline work complete. Remaining: live kernel ABI
 retrieval/CRC comparison, physical qualification of 56 modes, gated hardware controls, recording
 profile measurement at new geometries. Hardware MFC DEFERRED_OUTSIDE_CAMAGEDDON (owner ruling R4).
+
+## FLASHBANG Mission 22B physical-entry checkpoint — 2026-12-27
+
+Entry checked tracked state on `cs/camageddon-m22b-final` at
+`679daeb3ff9a0e03689d1db96f1559c0c3961659`; `origin/main` and upstream equal
+HEAD after fetch (pre-existing unrelated local deletions/untracked files left intact). `./camageddon-modes.md` SHA-256 `a32f8575…` (4714 lines,
+570623 bytes), PRE24C §39 controls its source-authorization rows. No source or
+artifact implementation change was made in this entry.
+
+Read-only handover check found `ssh nuxel-s10` (10.11.12.99:22) timing out while
+USB SSH `root@10.100.10.1:2022` worked. USB readback: boot
+`62b9d790-a2e4-4f3c-81ef-e7caa723411e`, kernel `4.14.253-g73727632c863-dirty #18`,
+BEYOND2LTE EUR OPEN 26; active camera app service
+`nuxel-app-camera-1798379789076.service`, `owner.json` rear_main PID 74632,
+`nuxel-isp` PID 74640 holding `/dev/video0` and `/dev/v4l-subdev1`, CSIS
+`17030000.camera-csis` active. Socket probe of `nuxel-s10` remained unreachable.
+The prompt says FLASHBANG is the sole online agent, but the live camera lease and
+unowned app were not released, so exclusive handover was **not established**
+and no module, firmware, overlay, capture or service change was attempted.
+No reboot/flash/reboot-ID change during M22B; no rollback snapshot assembled;
+no candidate module loaded. Installed baseline modules CIS `55c3b031…` and CSIS
+`854db7db…`; ISP `1068098a…`, provider `3ab106cb…`. Source/runtime parity for
+the M22A candidate and live CRC/ABI remain unchecked.
+
+All §02–§19 M22B physical gates remain **BLOCKED / NOT RUN**; 0/56 new modes
+qualified. Status `MISSION_22_BLOCKED`; `HANDSET_RELEASED=NO`;
+`MISSION_23_READY=NO`; BAM-O-METER `0/10` (no new genuine BAM). Detail:
+`docs/camera/mission22b-physical-acceptance.md`. MFC/codecs/FIMG2D remain
+`DEFERRED_OUTSIDE_CAMAGEDDON`. Preexisting untracked local `mfc_fw.bin` left
+untouched/uncommitted.

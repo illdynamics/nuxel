@@ -318,3 +318,14 @@ existing work.
   `docs/camera/MISSION-22B-CONTINUATION-PROMPT.md`.
 - No handset access, no TWRP, no flash, no reboot, no production release.
 - Original camera worktrees and branches preserved (nothing deleted).
+
+## M22B physical-entry checkpoint · 2026-12-27 (FLASHBANG)
+
+M22B physical qualification is **BLOCKED** at entry. A bounded read-only USB-SSH entry check
+at boot `62b9d790-a2e4-4f3c-81ef-e7caa723411e`, kernel
+`4.14.253-g73727632c863-dirty #18`, found an active unowned camera application
+and `rear_main` runtime/V4L2 lease; `ssh nuxel-s10` remained unreachable. No
+capture, service change, module load, flash, reboot, or source/runtime parity
+qualification was attempted. All 56 new modes remain `IMPLEMENTED_OFFLINE` and
+physical progress is **0/56**; `MISSION_22_BLOCKED`, `HANDSET_RELEASED=NO`.
+See `docs/camera/mission22b-physical-acceptance.md` for current evidence.

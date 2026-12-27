@@ -1,6 +1,6 @@
 # CAMAGEDDON — Authoritative Current State (single source of truth)
 
-**Last updated: 2026-12-27 (FLASHBANG consolidation).**
+**Last updated: 2026-12-27 (FLASHBANG physical-entry checkpoint).**
 
 This is the single authoritative current-state document for the CAMAGEDDON
 camera programme. Historical mission ledgers (`pwn-cam-final-current-state.md`,
@@ -26,11 +26,12 @@ The camera foundation (M01–M13), M21 GPU/DMA-BUF zero-copy certification (R9
 18/18), and the M22A offline 61-mode native S5K sensor stack are all integrated
 into `main` through the CAMAGEDDON consolidation. SHERLOCK PRE-24 sensor-mode
 research is consolidated into the single authoritative `./camageddon-modes.md`
-(SHA-256 `a32f8575…`, 4714 lines). **Mission 22B physical qualification has not
-started (0%)** — the handset has not been accessed; the forced-vermagic M22A
-module candidate and the M22B handover package are ready for ONYX to deploy and
-qualify. No handset, flash, TWRP, reboot or production release occurred in the
-consolidation.
+(SHA-256 `a32f8575…`, 4714 lines). **Mission 22B physical qualification is
+BLOCKED / 0%** — a read-only USB-SSH entry on 2026-12-27 found an active camera
+app/V4L2 lease and `nuxel-s10` unreachable, so no candidate was deployed or
+captured. The forced-vermagic M22A module candidate and the M22B handover
+package remain ready for an uncontended guarded session. No M22B deployment,
+flash, TWRP or reboot occurred.
 
 ## Mission state summary
 
@@ -39,7 +40,7 @@ consolidation.
 | M01–M13 foundation | 100 | 100 | 100 | complete (preserved) |
 | M21 GPU + zero-copy | 100 | 100 | 100 | certified R9 18/18 |
 | M22A offline implementation | 100 | 100 | 0 | complete w/ documented blockers |
-| M22B physical qualification | 0 | 0 | 0 | not started (handover ready) |
+| M22B physical qualification | 0 | 0 | 0 | blocked: active camera lease, no safe entry (handover ready) |
 | SHERLOCK PRE-24 research | 100 | 100 | n/a | handoff complete (research only) |
 | M23 front ultrawide | 0 | 0 | 0 | not started |
 | M24 Camera Freedom / UX | 0 | 0 | 0 | not started |
@@ -55,6 +56,7 @@ Mission 22 offline scope; M22B is 0% → Mission 22 combined ≈ 37–40%.
 - `./camageddon-modes.md` — authoritative sensor research (PRE24/PRE24B/PRE24C).
 - `docs/camera/mission22a-offline-acceptance.md` — M22A acceptance.
 - `docs/camera/mission22b-physical-handover.md` — M22B handover package.
+- `docs/camera/mission22b-physical-acceptance.md` — M22B entry evidence and open gates.
 - `docs/camera/mission22-kernel-candidate-manifest.md` — kernel candidate + hashes.
 - `docs/camera/mission22-capability-matrix.json` — 61-mode matrix.
 - `docs/camera/mission21-r9-acceptance-ledger.md` — M21 certification.
