@@ -3695,3 +3695,54 @@ qualified. Status `MISSION_22_BLOCKED`; `HANDSET_RELEASED=NO`;
 `docs/camera/mission22b-physical-acceptance.md`. MFC/codecs/FIMG2D remain
 `DEFERRED_OUTSIDE_CAMAGEDDON`. Preexisting untracked local `mfc_fw.bin` left
 untouched/uncommitted.
+
+## FLASHBANG Mission 22B R5 re-entry — read-only ABI reconciliation (2026-12-27 17:10–17:20 CET)
+
+Remote re-verified: `origin/main` = `679daeb3ff9a0e03689d1db96f1559c0c3961659`
+(PR #140 merged, ancestor of `origin/main`, at that time equal to
+`origin/main`; later un-fetched remote `main` may have moved — see `git fetch`).
+Branch `cs/camageddon-m22b-final` tracked at `4c7ae289…`; `camageddon-modes.md`
+SHA-256 `a32f8575…` (4,714 lines) verbatim match. Tracked implementation
+unchanged since consolidation (worktree `drivers/s10-camera-v4l2/` and
+`pwn/s5k-firmware-out/` hash-identical to `306f4dd0…`/`main`).
+
+Handset via USB SSH (`root@10.100.10.1:2022`; `nuxel-s10` still unreachable):
+boot `62b9d790-a2e4-4f3c-81ef-e7caa723411e`, kernel
+`4.14.253-g73727632c863-dirty #18`, device tree
+`Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820`. Exclusive
+ownership still **NOT** established — `owner.json` rear_main owns PID 281300
+(`nuxel-camera-runtime --switch rear_main …`), `nuxel-isp` PID 281333 holds
+`/dev/video0` + `/dev/v4l-subdev1`, transient flatpak camera app unit
+`nuxel-app-camera-1798379789076.service` (PID 43201/43054) still runs. No
+process killed, no service restarted, no module/firmware/config touched, no
+capture attempted. Provider journal: previous generation ended 17:02:55 with
+`V4L2 QBUF failed errno=5 after 15873 frames, gaps=90, gpu_frames=0` and
+restarted 17:02:57 (new PID 281333) — baseline gap observation, not acted on.
+
+**Kernel ABI reconciliation done read-only (host side).** Copied the four
+installed modules, extracted `__versions`, and compared against the rerun
+candidate modules (`/Users/wicked/x/nuxel-cam-m22/kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/`,
+`CONFIG_LOCALVERSION="-g73727632c863-dirty"`, AUTO=n, vermagic exact) and the
+pinned kernel `Module.symvers` (10,744 exports):
+
+| Module | Live sha256 | Candidate sha256 | Live/Shared imports | Shared CRC mismatch | Cand vs symvers |
+|---|---|---|---:|---:|---|
+| `s5k-cis.ko` | `55c3b031…` | `046f825a570b034906d092e1857b8df4651f8c603e39642eee3ced61684cf67d` | 82 / 81 | 0 | 81/81, 0 mismatch |
+| `exynos9820-csis.ko` | `854db7db…` | `6b8d9ce4591468777ec045c0ff3ca4ef6f7656d18856307c802f2ea930a39f17` | 128 / 32 | 0 | 32/32, 0 mismatch |
+| `ak7374.ko` | `f32f09bc…` | `31a163d81485c556675d5ea9a94f8198fd4d557046225461302e09de8e595025` | 37 / 37 | 0 | 37/37, 0 mismatch |
+| `s10-isppre-hold.ko` | `561e4a41…` | `b0fd98e8c331bff47d55f4edb5666d6e1a2a561d0004b6583f1146a08f10cf60` | 7 / 7 | 0 | 7/7, 0 mismatch |
+
+Verdict: no CRC or vermagic divergence; the loadable-module path is viable and
+no boot-image/TWRP contingency is indicated. This is a host-side artifact
+check, not a load or physical acceptance. Installed firmware observed: 2L4
+`b9a47b96…`, 3P9 `23632888…`, 3M3 `d7241d42…`, 3J1 `ef8decfa…`, 4HA
+`07cb8b88…`; new tracked containers 2L4 `4293e0b9…`, 3P9 `496c10f6…`, 3M3
+`a8185019…`, 3J1 `882507b7…`, 4HA `07cb8b88…` remain unapproved.
+
+Status remains **`MISSION_22_BLOCKED`**; physical qualification 0/56 new modes
+this R5; `HANDSET_RELEASED=NO`; `MISSION_23_READY=NO`; 0 reboots, 0 flashes, 0
+TWRP, 0 BAM. Owner action required: release/close the running camera app +
+rear_main lease (and confirm the accepted management endpoint); then guarded
+deployment + §04/§05 qualification can start. Full detail in
+`docs/camera/mission22b-physical-acceptance.md` §8 and
+`docs/camera/CAMAGEDDON-CURRENT-STATE.md`.

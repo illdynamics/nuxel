@@ -126,3 +126,67 @@ Provide exclusive handover from the active camera application / runtime and
 restore a reachable management path; then re-read boot ID, lease status, live
 module/firmware hashes, and rollback. Only after all shared CRC/vermagic checks
 pass may guarded runtime deployment and the §04/§05 cadence tests start.
+
+## 8. R5 re-entry — read-only kernel ABI reconciliation (2026-12-27 17:10–17:20 CET)
+
+Read-only USB SSH endpoint (`root@10.100.10.1:2022`) re-checked; ZeroTier
+`nuxel-s10` (10.11.12.99:22) still unreachable (host has the address on
+`ztly5zthnf`, listener on :22, but no route from this Mac). Boot ID unchanged
+`62b9d790-a2e4-4f3c-81ef-e7caa723411e`; kernel `4.14.253-g73727632c863-dirty
+#18 SMP PREEMPT Mon Dec 21 09:47:22 CET 2026`; device tree model
+`Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820`.
+
+**Exclusive ownership still NOT established.** `owner.json` at 17:02:57 holds
+`rear_main`, runtime PID 281300 (started 17:02:57, wrapper
+`nuxel-camera-runtime --switch rear_main --command /usr/libexec/nuxel/nuxel-isp ...`),
+`nuxel-isp` PID 281333 holds `/dev/video0` + `/dev/v4l-subdev1`; transient
+`nuxel-app-camera-1798379789076.service` (flatpak `io.github.cosmic_utils.camera`,
+PID 43201 / bwrap 43054, elapsed ~2h19m) still running. No process was killed,
+no service restarted, no module/firmware/config touched, no capture attempted.
+Camera provider log shows a previous generation ended at 17:02:55 with
+`V4L2 QBUF failed errno=5 after 15873 frames, gaps=90, gpu_frames=0, copy_raw=15873`
+(CPU/MemFd-fallback path, not GPU) and auto-restarted at 17:02:57 (new PID
+281333). The 90 gaps over 531.9 s on the currently installed baseline is noted
+for M22B lifecycle work but not acted on while the device is not ours.
+
+### Kernel export CRC comparison (read-only, host-side, no deployment)
+
+Installed live modules were copied read-only from the handset and their
+`__versions` tables extracted; the tracked source commit (`2860a5ae`, parent
+`94397f52`) for `drivers/s10-camera-v4l2/` is byte-identical to `main` at
+`679daeb3` (`git diff` empty). The M22B-rerun in the preserved src worktree
+(`/Users/wicked/x/nuxel-cam-m22/kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/`,
+`CONFIG_LOCALVERSION="-g73727632c863-dirty"`, AUTO=n) produced the four
+candidate `.ko` files carrying vermagic
+`4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions aarch64`.
+
+| Module | Live SHA-256 | Rerun candidate SHA-256 | Live imports | Shared | Shared CRC mismatch | Cand imports vs pinned `Module.symvers` (10,744 exports) |
+|---|---|---|---:|---:|---:|---|
+| `s5k-cis.ko` | `55c3b031…` | `046f825a570b034906d092e1857b8df4651f8c603e39642eee3ced61684cf67d` | 82 | 81 | 0 | 81/81 found, 0 mismatch |
+| `exynos9820-csis.ko` | `854db7db…` | `6b8d9ce4591468777ec045c0ff3ca4ef6f7656d18856307c802f2ea930a39f17` | 128 | 32 | 0 | 32/32 found, 0 mismatch |
+| `ak7374.ko` | `f32f09bc…` | `31a163d81485c556675d5ea9a94f8198fd4d557046225461302e09de8e595025` | 37 | 37 | 0 | 37/37 found, 0 mismatch |
+| `s10-isppre-hold.ko` | `561e4a41…` | `b0fd98e8c331bff47d55f4edb5666d6e1a2a561d0004b6583f1146a08f10cf60` | 7 | 7 | 0 | 7/7 found, 0 mismatch |
+
+- The single live-only import is `of_node_put` (present in kernel, absent from
+  `Module.symvers` export list, not imported by the candidate). The candidate
+  CIS/CSIS import sets are strict subsets of the live import sets; the live
+  CSIS module is the stock-style full driver (128 imports) while the pinned
+  camera CSIS module is the lean 32-import variant.
+- All candidate imported symbols exist in the pinned kernel export table with
+  matching CRCs; every shared symbol also matches the live handset module's
+  recorded CRC. **ABI verdict: no CRC or vermagic divergence — the loadable
+  module path is viable; no boot-image/TWRP contingency is indicated.**
+  This is a host-side host artifact check, NOT a physical load or acceptance.
+
+### Still open before any device change
+
+- Exclusive handover (close/stop the running camera app, release the
+  `rear_main` lease; make `nuxel-s10` reachable or confirm USB SSH as the
+  accepted management path).
+- Rollback snapshot + firmware/vendor-path staging under the approval manifest
+  (installed firmware: 2L4 `b9a47b96…`, 3P9 `23632888…`, 3M3
+  `d7241d42…`, 3J1 `ef8decfa…`, 4HA `07cb8b88…`; runtime-approved.json pins
+  legacy baseline; new containers 2L4 `4293e0b9…`, 3P9 `496c10f6…`, 3M3
+  `a8185019…`, 3J1 `882507b7…`, 4HA `07cb8b88…` are not yet approved).
+- `MISSION_22_BLOCKED` remains; `HANDSET_RELEASED=NO`; no physical qualification
+  gained in R5 (0/56 new modes); no deployment, reboot, flash or TWRP action.

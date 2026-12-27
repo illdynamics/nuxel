@@ -27,11 +27,16 @@ The camera foundation (M01–M13), M21 GPU/DMA-BUF zero-copy certification (R9
 into `main` through the CAMAGEDDON consolidation. SHERLOCK PRE-24 sensor-mode
 research is consolidated into the single authoritative `./camageddon-modes.md`
 (SHA-256 `a32f8575…`, 4714 lines). **Mission 22B physical qualification is
-BLOCKED / 0%** — a read-only USB-SSH entry on 2026-12-27 found an active camera
+BLOCKED / 0%** — read-only USB-SSH entries on 2026-12-27 found an active camera
 app/V4L2 lease and `nuxel-s10` unreachable, so no candidate was deployed or
-captured. The forced-vermagic M22A module candidate and the M22B handover
-package remain ready for an uncontended guarded session. No M22B deployment,
-flash, TWRP or reboot occurred.
+captured. An R5 read-only check (17:10–17:20 CET, same boot ID
+`62b9d790…`, no device change) reconciled the kernel ABI: the M22A-rerun
+forced-vermagic candidate modules match the live kernel release string and all
+imported symbol CRCs (81/32/37/7 imports; 0 mismatches vs live `__versions`
+and pinned `Module.symvers`), so the loadable-module path is viable and no
+boot-image contingency is indicated. The forced-vermagic M22A module candidate
+and the M22B handover package remain ready for an uncontended guarded session.
+No M22B deployment, flash, TWRP or reboot occurred.
 
 ## Mission state summary
 
