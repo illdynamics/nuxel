@@ -3,7 +3,7 @@
 **Branch:** `cs/pwn-tel-in-final`  
 **PR:** https://github.com/illdynamics/nuxel/pull/133 (draft, not merged)  
 **Original remote checkpoint:** `26709b360bbee65c196f17f22ff9b38a2c4fad6a`  
-**Remote head at this ledger update:** `476e29d42efcfd21fa77486ddc9b47af2fd42630`  
+**Remote head at this ledger update:** `9931eab0be94e8e5f2e1458a5602be6e9038e04c`  
 **Scope:** offline telephony reconstruction, synthetic validation, build and
 integration only. No handset, TWRP, deployment, live IMS or real calls.
 
@@ -207,7 +207,7 @@ ASAN=PASS_FOR_VOICE_HOST
 UBSAN=PASS_FOR_VOICE_HOST
 AUDIO_INTEGRATION_VALIDATION=PASS_FOR_TEMPORARY_CANDIDATE
 REMOTE_DELIVERY_VERIFIED=YES
-PR_133_UPDATED=PENDING_UNTIL_DESCRIPTION_SYNC
+PR_133_UPDATED=YES
 HANDSET_ACCESSED=NO
 REAL_CALLS_PLACED=NO
 PHYSICAL_QUALIFICATION=PENDING
