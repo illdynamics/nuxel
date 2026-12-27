@@ -1,0 +1,8 @@
+7f85f00000-7f85fd4000 r-xp 00000000 103:0f 358858                        /root/pw1612/inst/lib64/libpipewire-0.3.so.0.1612.0
+7f85fd4000-7f85fea000 ---p 000d4000 103:0f 358858                        /root/pw1612/inst/lib64/libpipewire-0.3.so.0.1612.0
+7f85fea000-7f86000000 r--p 000da000 103:0f 358858                        /root/pw1612/inst/lib64/libpipewire-0.3.so.0.1612.0
+7f86000000-7f86001000 rw-p 000f0000 103:0f 358858                        /root/pw1612/inst/lib64/libpipewire-0.3.so.0.1612.0
+7f86010000-7f86043000 r-xp 00000000 103:0f 359043                        /root/pw1612/inst/lib64/gstreamer-1.0/libgstpipewire.so
+7f86043000-7f8605f000 ---p 00033000 103:0f 359043                        /root/pw1612/inst/lib64/gstreamer-1.0/libgstpipewire.so
+7f8605f000-7f86060000 r--p 0003f000 103:0f 359043                        /root/pw1612/inst/lib64/gstreamer-1.0/libgstpipewire.so
+7f86060000-7f86061000 rw-p 00040000 103:0f 359043                        /root/pw1612/inst/lib64/gstreamer-1.0/libgstpipewire.so

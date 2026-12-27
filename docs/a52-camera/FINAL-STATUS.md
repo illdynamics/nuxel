@@ -1,5 +1,7 @@
 # A52 Final Status — Operation Penguin Vision
 
+> 2026-12-17: Historical A52 record below. Current result is PARTIAL / native activation BLOCKED, with zero verified physical frames. See [current camera evidence](../../pwn-cam-final-current-state.md). Offline application tests do not prove public-portal compliance, hardware privacy, persistence, or physical capture. Do not use historical partition paths or flash instructions without fresh mapping, signed artifacts and owner approval.
+
 **Date:** 2026-10-22 · **Branch:** `nuxel/A52-penguin-camera` · **Device:** SM-G975F beyond2lte
 
 ## Verdict: `APPLICATION_READY_HARDWARE_BLOCKED`

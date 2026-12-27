@@ -1,0 +1,144 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+boot=8959c560-ed78-444c-b049-83018e41d111 isp=1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+cycle 1: no PipeWire link within 20s
+/tmp/m21-r7-gate09.sh: line 81: 82685 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+fd 1: killed, camlinks= csis_active=1
+fd 1: demand not released
+fd 1 reopen=[result mono=2451.933186 elapsed=2.205 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=27.964 max_gap_ms=48.466 p95_gap_ms=47.673]
+/tmp/m21-r7-gate09.sh: line 81: 83076 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+fd 2: killed, camlinks= csis_active=1
+fd 2: demand not released
+fd 2 reopen=[result mono=2465.566336 elapsed=2.202 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=27.703 max_gap_ms=50.705 p95_gap_ms=49.771]
+/tmp/m21-r7-gate09.sh: line 81: 83533 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe
+fd 3: killed, camlinks= csis_active=1
+fd 3: demand not released
+fd 3 reopen=[result mono=2479.288477 elapsed=2.277 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=27.042 max_gap_ms=50.514 p95_gap_ms=50.016]
+/tmp/m21-r7-gate09.sh: line 81: 83911 Killed                     setsid timeout -k 2 30 runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland /tmp/m21-r7-parity-consumer nv12 "$node" 600 28 > "$out/fd-$c.log" 2>&1
+  File "<string>", line 4
+    nodes={o["id"]:o["info"]["props"].get("node.name","?") for o in d if o.get("type"]=="PipeWire:Interface:Node"}
+                                                                                     ^
+SyntaxError: closing parenthesis ']' does not match opening parenthesis '('
+Broken pipe

@@ -1,0 +1,49 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+MESA-EGL: warning: nuxel: kbase=0 fd=-1 driver=(null)
+MESA-EGL: warning: failed to get driver name for fd -1
+MESA-EGL: warning: MESA-LOADER: failed to retrieve device information
+MESA-EGL: warning: failed to get driver name for fd -1
+MESA-EGL: warning: nuxel: kbase=0 fd=-1 driver=(null)
+MESA-EGL: warning: egl: failed to create dri2 screen
+MESA-EGL: warning: egl: failed to create dri2 screen
+MESA-EGL: warning: nuxel: kbase=0 fd=-1 driver=(null)
+MESA-EGL: warning: failed to get driver name for fd -1
+MESA-EGL: warning: MESA-LOADER: failed to retrieve device information
+MESA-EGL: warning: failed to get driver name for fd -1
+MESA-EGL: warning: nuxel: kbase=0 fd=-1 driver=(null)
+MESA-EGL: warning: egl: failed to create dri2 screen
+MESA-EGL: warning: egl: failed to create dri2 screen
+MESA-EGL: warning: nuxel: kbase=0 fd=-1 driver=(null)
+MESA-EGL: warning: failed to get driver name for fd -1
+MESA-EGL: warning: MESA-LOADER: failed to retrieve device information
+MESA-EGL: warning: failed to get driver name for fd -1
+MESA-EGL: warning: nuxel: kbase=0 fd=-1 driver=(null)
+MESA-EGL: warning: egl: failed to create dri2 screen
+MESA-EGL: warning: egl: failed to create dri2 screen
+MESA-EGL: warning: nuxel: kbase=0 fd=-1 driver=(null)
+MESA-EGL: warning: failed to get driver name for fd -1
+MESA-EGL: warning: MESA-LOADER: failed to retrieve device information
+MESA-EGL: warning: failed to get driver name for fd -1
+MESA-EGL: warning: nuxel: kbase=0 fd=-1 driver=(null)
+MESA-EGL: warning: egl: failed to create dri2 screen
+MESA-EGL: warning: egl: failed to create dri2 screen
+
+** (m21-r8-pwa-photo.py:43695): WARNING **: 10:30:53.916: Disabled hardware acceleration because GTK failed to initialize GL: No GL implementation is available.
+[   1.2] loaded url
+/tmp/m21-r8-pwa-photo.py:47: DeprecationWarning: WebKit2.WebView.run_javascript is deprecated
+  self.web.run_javascript(script, None, done)
+/tmp/m21-r8-pwa-photo.py:44: DeprecationWarning: WebKit2.WebView.run_javascript_finish is deprecated
+  out.append(web.run_javascript_finish(res).get_js_value().to_string() if res is not None else "null")
+[  11.6] probe1 {'bridge': True, 'tok': '[redacted]', 'img': False, 'status': '', 'recIndicator': False, 'recTime': '00:00'} raw={"bridge":true,"tok":"[redacted]","img":false,"status":"","recIndicator":false,"recTime":"00:00"}
+[  11.6] preview not live; clicking retry
+[  20.2] probe2 {'bridge': True, 'tok': '[redacted]', 'img': False, 'status': 'Camera permission denied — no camera is activated. Grant access in Settings → Privacy → Camera.', 'recIndicator': False, 'recTime': '00:00'}
+[  22.2] before photo {'bridge': True, 'tok': '[redacted]', 'img': False, 'status': 'Camera permission denied — no camera is activated. Grant access in Settings → Privacy → Camera.', 'recIndicator': False, 'recTime': '00:00'}
+[  30.3] after photo {'bridge': True, 'tok': '[redacted]', 'img': False, 'status': 'Camera permission denied — no camera is activated. Grant access in Settings → Privacy → Camera.', 'recIndicator': False, 'recTime': '00:00'}

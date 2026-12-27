@@ -1,9 +1,17 @@
 # SPDX-License-Identifier: GPL-2.0-only
 config VIDEO_S10_CAMERA
 	tristate "Samsung S10+ (Exynos 9820) native camera drivers"
-	depends on MEDIA_CONTROLLER && VIDEO_V4L2_SUBDEV_API && VIDEO_V4L2
+	depends on MEDIA_CONTROLLER && VIDEO_V4L2_SUBDEV_API && VIDEO_V4L2 && GPIOLIB
 	select V4L2_FWNODE
 	select VIDEOBUF2_DMA_CONTIG
+	# s5k-cis.c uses mux_control_get/select/deselect for the sub-camera
+	# selection mux. On the 4.14 downstream tree those symbols come from
+	# drivers/mux/core.c (CONFIG_MULTIPLEXER), a hidden symbol with no
+	# prompt, so it must be selected explicitly or modpost fails with
+	# "mux_control_* undefined".
+	select MULTIPLEXER
+	# The rev26 DT uses a gpio-mux provider, not just the consumer API.
+	select MUX_GPIO
 	help
 	  Native standard-V4L2 drivers for the Galaxy S10+/S10 (Exynos 9820)
 	  MIPI CSI-2 camera path: exynos9820-csis (CSIS+DMA), the Samsung S5K

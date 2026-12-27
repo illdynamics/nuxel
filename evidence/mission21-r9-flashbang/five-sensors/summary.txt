@@ -1,0 +1,7 @@
+boot=8959c560-ed78-444c-b049-83018e41d111 isp=1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a start=2026-12-27T11:57:00+01:00
+sensor=rear_main node=61 set_rc=0 client_rc=0 result mono=6257.289796 elapsed=64.014 requested=1900 received=1900 eos=1 dma=1900 memfd=0 other=0 empty=0 delivered_fps=29.716 max_gap_ms=67.287 p95_gap_ms=34.287
+sensor=rear_wide node=61 set_rc=0 client_rc=0 result mono=6323.776485 elapsed=64.035 requested=3800 received=3800 eos=1 dma=3800 memfd=0 other=0 empty=0 delivered_fps=59.458 max_gap_ms=37.627 p95_gap_ms=17.707
+sensor=rear_tele node=61 set_rc=0 client_rc=0 result mono=6390.248256 elapsed=64.042 requested=1900 received=1900 eos=1 dma=1900 memfd=0 other=0 empty=0 delivered_fps=29.700 max_gap_ms=68.215 p95_gap_ms=34.286
+sensor=front_main node=61 set_rc=0 client_rc=0 result mono=6456.199349 elapsed=63.427 requested=1900 received=1900 eos=1 dma=1900 memfd=0 other=0 empty=0 delivered_fps=29.992 max_gap_ms=66.459 p95_gap_ms=41.436
+sensor=front_aux node=62 set_rc=0 client_rc=0 result mono=6522.073410 elapsed=63.358 requested=1500 received=1500 eos=1 dma=1500 memfd=0 other=0 empty=0 delivered_fps=23.704 max_gap_ms=85.532 p95_gap_ms=42.630
+end=2026-12-27T12:02:38+01:00 csis_active=0 fail=0

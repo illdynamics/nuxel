@@ -239,6 +239,7 @@ class NuxelHome {
         this._suppressBackUntil = 0;
         this._backBusy = false;
         this._backRequestId = 0;
+        this._suspendNonce = 0;
         this._backApplyGeneration = 0;
         this._pwaBackStrikes = 0;
         this._fgInvisibleCount = 0;
@@ -490,6 +491,45 @@ class NuxelHome {
         } catch (e) { /* a cross-origin or torn-down frame is ignored */ }
     }
 
+    _retireCameraPreviewAfterSuspend(app, frame) {
+        // WebKit can keep the multipart preview request alive after the iframe
+        // clears its image URL.  Home owns this background event, but the
+        // iframe must first process nuxel:suspend (suspended=true / stopStream)
+        // or a stale policy tick could re-attach the preview after the helper
+        // was retired.  The Camera Web app acknowledges suspend with a nonce;
+        // retire only after the ack (bounded), then kill the MJPEG helper.
+        if (!app || app.id !== 'org.nuxel.CameraPWA') return;
+        const retire = () => {
+            this._httpBridge('POST', '/api/v1/camera/live/retire-home',
+                { app_id: 'org.nuxel.Home' }, 4000).then(result => {
+                if (!result || result.success !== true)
+                    this._inputTrace('camera-preview-retire failed');
+            });
+        };
+        const win = frame && frame.contentWindow;
+        if (!win || typeof win.postMessage !== 'function') { retire(); return; }
+        const nonce = 's' + (++this._suspendNonce);
+        let settled = false;
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener('message', onMessage, true);
+            retire();
+        };
+        const onMessage = (event) => {
+            if (event.source !== win || event.origin !== window.location.origin) return;
+            const doc = event.data;
+            if (!doc || doc.type !== 'nuxel:suspend-ack' || doc.nonce !== nonce) return;
+            finish();
+        };
+        window.addEventListener('message', onMessage, true);
+        try {
+            win.postMessage({ type: 'nuxel:suspend', reason: 'background', nonce: nonce },
+                window.location.origin);
+        } catch (e) { finish(); return; }
+        setTimeout(finish, 800);
+    }
+
     _backgroundForegroundApp(replacing = false) {
         const { app, frame } = this.appSession;
         if (!app || this.appSession.state === 'CLOSED') return false;
@@ -505,6 +545,7 @@ class NuxelHome {
         // Once that session is backgrounded or replaced it must never stay
         // painted on the glass: close it here so Home can never be trapped.
         try { NuxelFpGlassOverlay.close(); } catch (e) {}
+        this._retireCameraPreviewAfterSuspend(app, frame);
         // A native application owns a separate top-level Wayland surface, not a
         // DOM iframe.  Home/lock must only MINIMIZE it: calling
         // _closeAppSurface() retired the launcher session (and a Terminal PTY)

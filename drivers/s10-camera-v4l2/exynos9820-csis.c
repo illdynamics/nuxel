@@ -6,26 +6,31 @@
  * Media graph: sensor [0] ---> [0] csis [1] ---> [0] video capture node.
  *
  * The write DMA has a ring of address slots; each finished slot is handed
- * back to userspace and re-armed with the next queued buffer (or a scratch
- * buffer when userspace is too slow; the frame is then dropped and the
- * sequence number skips).
+ * back to userspace only after a replacement is armed. On starvation the
+ * slot remains owned by the driver, the frame is dropped and sequence skips.
  *
- * The ISPPRE power domain must never be powered off: once off, its CMU is
- * unreachable until reboot. s10-isppre-hold.ko keeps it on and loads first.
+ * s10-isppre-hold.ko retains the qualified runtime power-domain lifetime.
+ * The downstream kernel restores CMU state through CAL/pmucal on power-up.
  */
 #include <linux/bitfield.h>
 #include <linux/clk.h>
+#include <linux/debugfs.h>
 #include <linux/delay.h>
 #include <linux/dma-mapping.h>
 #include <linux/interrupt.h>
 #include <linux/io.h>
+#include <linux/iommu.h>
+#include <linux/of_platform.h>
 #include <linux/ktime.h>
 #include <linux/mfd/syscon.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/regmap.h>
+#include <linux/seq_file.h>
+#include <linux/sizes.h>
 #include <media/media-device.h>
 #include <media/v4l2-async.h>
 #include <media/v4l2-common.h>
@@ -43,25 +48,36 @@
 
 #define DRV_NAME "exynos9820-csis"
 
-static unsigned long bus_hz = 400000000;
-module_param(bus_hz, ulong, 0644);
-MODULE_PARM_DESC(bus_hz, "ISPPRE bus rate while streaming (200 MHz is too slow, the DMA overflows)");
+#define CSIS_BUS_HZ 400000000UL
+
+/* The downstream clk-exynos9820 omits the ISPPRE bus divider (CLKCMU_ISPPRE_BUS)
+ * and drives "UMUX_CLKCMU_ISPPRE_BUS" (clock 380) through a user mux whose only
+ * high-rate parent is that divider. At power-on the divider stays at /16 and the
+ * user mux selects OSC, so every ISPPRE ACLK runs at 26 MHz and the receiver
+ * overflows. The built-in CCF clock (VCLK) cannot reach the divider, but the
+ * documented CAL RA entry point (ra_set_rate) is exported and programs exactly
+ * the mux/divider fields the CCF provider itself uses. The divider is not driven
+ * by any DVFS governor in this kernel (verified), so this is the supported,
+ * provider-consistent way to request the source-verified 400 MHz (PLL_SHARED2_DIV2)
+ * before streaming, with restore on suspend. */
+extern int ra_set_rate(unsigned int id, unsigned int rate);
+extern unsigned int ra_recalc_rate(unsigned int id);
+
+#define CAL_ISPPRE_BUS_DIV    0x05000033 /* CLKCMU_ISPPRE_BUS divider */
+#define CAL_ISPPRE_BUS_USER   0x040100ce /* MUX_CLKCMU_ISPPRE_BUS_USER */
+#define CAL_ISPPRE_OSC_HZ     26000000UL
 static unsigned int settle;
 module_param(settle, uint, 0644);
 MODULE_PARM_DESC(settle, "D-PHY T_HS_SETTLE override (0: Samsung's table for the lane rate)");
 static int dc_combo = -1;
 module_param(dc_combo, int, 0644);
 MODULE_PARM_DESC(dc_combo, "D/C-combo PHY lane setup: -1 from the device tree, 0 off, 1 on");
-static bool rx_error_drops_frame = true;
-module_param(rx_error_drops_frame, bool, 0644);
-MODULE_PARM_DESC(rx_error_drops_frame, "Return frames with receiver errors as failed (diagnostics: 0 delivers them)");
 static unsigned int vc0_pixel_mode = 1;
 module_param(vc0_pixel_mode, uint, 0644);
 MODULE_PARM_DESC(vc0_pixel_mode, "CSIS image channel pixels per clock: 0 single, 1 dual (Samsung), 2 quad");
-static int pdaf_vc1 = -1;
-module_param(pdaf_vc1, int, 0644);
-MODULE_PARM_DESC(pdaf_vc1, "Configure the PDAF channel VC1 (quad pixel, height/4): -1 from the device tree, 0 off, 1 on");
-static unsigned int sram_split = 0x480;
+/* Keep the previously bounded 10 KiB split. The downstream dynamic 0x480
+ * setting caused a hang in Mission 05 and is not qualified for this path. */
+static unsigned int sram_split = 0x280;
 module_param(sram_split, uint, 0644);
 static unsigned int interleave = 2;
 module_param(interleave, uint, 0644);
@@ -87,13 +103,16 @@ module_param(interleave, uint, 0644);
 #define   ISP_QUAD_PIXEL	(2 << 12)
 #define CSIS_DEBUG_OPTION	0x500
 #define CSIS_PHY_CMN_CTRL	0x704
-#define CSIS_ERR_MASK0		0x000fff1f
-#define CSIS_ERR_MASK1		0x000011f0
+/* Stock v5_2 receiver masks: MSK0 additionally unmasks FRAMEEND lane 0
+ * (SRC0 bit 20) and FRAMESTART lane 0 (SRC0 bit 24); MSK1 is 0xFFF0. */
+#define CSIS_ERR_MASK0		0x011fff1f
+#define CSIS_ERR_MASK1		0x0000fff0
 #define MIPI_DT_RAW10		0x2b
 
 /* ---- CSISX4 write-DMA channel registers --------------------------------- */
 #define DMA_CTRL		0x000
 #define   DMA_ENABLE		BIT(0)
+#define DMA_FMT_PACK12	0x0008
 #define   DMA_UPDT_PTR_EN	BIT(1)
 #define   DMA_UPDT_FRAMEPTR	GENMASK(6, 2)
 #define DMA_FMT			0x004
@@ -103,17 +122,24 @@ module_param(interleave, uint, 0644);
 #define DMA_RESOL		0x0a4
 #define DMA_FCNTSEQ		0x0b0
 #define DMA_DATA_CTRL		0x400
+/* Exact v7 chain: SCM_WO_PAF_HW routes CSI-A/B/C/E directly to DMA0/1/2/3
+ * with SC_CON2/3/4/5[2:0] = 0. No PDP or DSP routing is needed. */
+#define ISPPRE_GLUE_PA          0x17020000UL
+#define ISPPRE_DMA_MUX_MASK     GENMASK(2, 0)
 #define DMA_INT_MASK		0x404
 #define DMA_INT_SRC		0x408
 #define   DMA_INT_FRM_START	BIT(4)
 #define   DMA_INT_FRM_END	BIT(8)
 #define   DMA_INT_ERROR		BIT(12)
 #define   DMA_INT_ABORT_DONE	BIT(16)
-#define   DMA_INT_OVERLAP	GENMASK(23, 20)
+#define   DMA_INT_OVERLAP	BIT(20) /* only VC0 belongs to this capture queue */
+#define   DMA_INT_DROP		BIT(24)
+#define DMA_OWNED_STATUS		(DMA_IRQ_MASK | DMA_INT_ABORT_DONE | BIT(0))
 #define DMA_CMN_CTRL		0x414
+#define DMA_ERR_CODE            0x418
 #define DMA_OTF_FORMAT		0x41c
 #define DMA_IRQ_MASK		(DMA_INT_FRM_START | DMA_INT_FRM_END | \
-				 DMA_INT_ERROR | DMA_INT_OVERLAP)
+				 DMA_INT_ERROR | DMA_INT_OVERLAP | DMA_INT_DROP)
 
 /* ---- CSISX4 PDP DMA top -------------------------------------------------- */
 #define TOP_ARB_PRI		0x00
@@ -126,13 +152,71 @@ module_param(interleave, uint, 0644);
 #define CSIS_PAD_SRC		1
 #define CSIS_NUM_PADS		2
 #define CSIS_NUM_SLOTS		3
+/* The DMA top is shared by all receiver instances. Serialize streams until
+ * a common resource manager can arbitrate SRAM, clocks and routing. */
+static DEFINE_MUTEX(csis_stream_lock);
+static struct csis *csis_stream_owner;
+static bool csis_handoff, csis_stop_failed;
+
+/* Fence STREAMON before media graph traversal as well as before clocks/PHY.
+ * The runtime holds its flock across this bounded bind transaction. */
+static int csis_set_handoff(const char *val, const struct kernel_param *kp)
+{
+	bool requested;
+	int ret = kstrtobool(val, &requested);
+
+	if (ret)
+		return ret;
+	mutex_lock(&csis_stream_lock);
+	if (csis_stop_failed)
+		ret = -EIO;
+	else if (csis_stream_owner)
+		ret = -EBUSY;
+	else
+		csis_handoff = requested;
+	mutex_unlock(&csis_stream_lock);
+	return ret;
+}
+
+static const struct kernel_param_ops csis_handoff_ops = {
+	.set = csis_set_handoff,
+	.get = param_get_bool,
+};
+module_param_cb(handoff, &csis_handoff_ops, &csis_handoff, 0600);
+MODULE_PARM_DESC(handoff, "Fence streams during an idle sensor binding transaction");
+
+static int csis_claim_stream(struct csis *c)
+{
+	int ret = 0;
+
+	mutex_lock(&csis_stream_lock);
+	if (csis_stop_failed)
+		ret = -EIO;
+	else if (csis_handoff || csis_stream_owner)
+		ret = -EBUSY;
+	else
+		csis_stream_owner = c;
+	mutex_unlock(&csis_stream_lock);
+	return ret;
+}
+
+static void csis_release_stream(struct csis *c)
+{
+	mutex_lock(&csis_stream_lock);
+	if (csis_stream_owner == c)
+		csis_stream_owner = NULL;
+	mutex_unlock(&csis_stream_lock);
+}
+
 #define CSIS_MIN_WIDTH		64
 #define CSIS_MAX_WIDTH		4608
 #define CSIS_MIN_HEIGHT		64
 #define CSIS_MAX_HEIGHT		3456
 #define CSIS_WIDTH_ALIGN	8
+#define CSIS_IOVA_BASE 0x10000000UL
+#define CSIS_IOVA_STRIDE SZ_32M
 
-enum { C_CSIS, C_DMA, C_MMU, C_BUS, C_NUM };
+enum { C_CSIS, C_DMA, C_TOP_DMA, C_MMU, C_BUS, C_NUM };
 
 struct csis_format {
 	u32 mbus_code;
@@ -150,25 +234,45 @@ struct csis_buffer {
 	struct vb2_v4l2_buffer vb;
 	struct list_head list;
 	dma_addr_t dma;
+	size_t mapped_size;
 };
 #define to_csis_buffer(v) container_of(v, struct csis_buffer, vb)
 
+/* One notifier per alternative endpoint: 4.14 complete() otherwise waits
+ * for both 3M3 and 3J1, although only one may own the shared receiver. */
+struct csis_route {
+	struct v4l2_async_notifier notifier;
+	struct csis *csis;
+};
+
 struct csis {
 	struct device *dev;
-	void __iomem *regs, *top, *rst, *phy, *dma;
+	struct device *dma_master, *sysmmu;
+	struct iommu_domain *domain;
+	bool iommu_active, sysmmu_powered;
+	struct dentry *dbg;
+	void __iomem *regs, *top, *rst, *phy, *dma, *isppre;
 	struct regmap *pmu;
 	u32 pmu_phy_offset, phy_reset_bit;
 	bool phy_dc_combo;
-	bool pdaf_vc1;
+	bool phy_split_2lane;
+	bool mode5, mode3p9, mode3m3, mode3j1, mode4ha;
 	unsigned int lanes, nr_sensors;
 	struct clk *clk[C_NUM];
 	unsigned long old_bus_rate;
 	bool rate_set;
+	unsigned long old_div_rate, old_mux_rate;
 	int irq_csis, irq_dma;
 
 	struct media_device mdev;
 	struct v4l2_device v4l2_dev;
+	/* Remotes bound through the async notifier, linked once their media
+	 * entities are registered (see csis_notify_complete). */
+	struct v4l2_subdev **remotes;
+	unsigned int max_sensors, nr_bound;
 	struct v4l2_async_notifier notifier;
+	struct csis_route *routes;
+	unsigned int registered_routes;
 	struct v4l2_subdev sd;
 	struct media_pad pads[CSIS_NUM_PADS];
 	/* 4.14 has no subdev active-state tracking; keep the sink format here. */
@@ -185,21 +289,132 @@ struct csis {
 	spinlock_t qlock;
 	struct list_head queued;
 	struct csis_buffer *slot[CSIS_NUM_SLOTS];
-	void *scratch;
-	dma_addr_t scratch_dma;
-	size_t scratch_size;
 	unsigned int cur_slot;
 	u64 frame_ts;
 	u32 sequence;
-	bool frame_error;
+	bool frame_error, frame_active, irqs_quiesced;
 	bool running;
 
 	unsigned long n_done, n_dropped, n_errors, n_csis_errors;
+	unsigned long n_rx_frames;
+	unsigned int num_slots;
+	u32 mux_offset, saved_mux;
+	u32 last_rx0, last_rx1, last_dma, last_dma_error;
+	u32 start_ctrl, start_active, start_mux;
+	u32 diag_cmn, diag_phy, diag_cfg[4], diag_res[4], diag_frame[4];
+	u32 diag_dma_ctrl, diag_dma_act, diag_dma_seq, diag_top[8];
+	bool fatal_error, route_saved;
 };
 
 static inline struct csis *sd_to_csis(struct v4l2_subdev *sd)
 {
 	return container_of(sd, struct csis, sd);
+}
+
+/* Kernel #13 uses a downstream unmanaged SysMMU domain. Native overlay
+ * devices are absent from its boot-time domain-clients list. Use the existing
+ * unbound sensor master, whose ISPPRE SysMMU was resolved at boot, with a
+ * private domain through the exported generic IOMMU API. No vendor driver
+ * runs, no DT mutation, and the original domain's mappings are untouched. */
+static void csis_iommu_release(void *data)
+{
+	struct csis *c = data;
+
+	iommu_domain_free(c->domain);
+	put_device(c->sysmmu);
+	put_device(c->dma_master);
+}
+
+static int csis_iommu_init(struct csis *c, resource_size_t receiver)
+{
+	struct device_node *node, *mmu;
+	struct platform_device *master, *provider;
+	char path[64];
+	int ret;
+
+	if (!IS_ENABLED(CONFIG_EXYNOS_IOMMU) ||
+	    IS_ENABLED(CONFIG_VIDEO_EXYNOS_FIMC_IS2))
+		return -ENODEV;
+	snprintf(path, sizeof(path), "/fimc_is_sensor@%llx", (unsigned long long)receiver);
+	node = of_find_node_by_path(path);
+	if (!node)
+		return -ENODEV;
+	master = of_find_device_by_node(node);
+	mmu = of_parse_phandle(node, "iommus", 0);
+	of_node_put(node);
+	provider = mmu ? of_find_device_by_node(mmu) : NULL;
+	of_node_put(mmu);
+	if (!master || !provider) {
+		if (master) put_device(&master->dev);
+		if (provider) put_device(&provider->dev);
+		return -EPROBE_DEFER;
+	}
+	if (master->dev.driver || !provider->dev.driver) {
+		put_device(&provider->dev);
+		put_device(&master->dev);
+		return -EBUSY;
+	}
+	/* With FIMC disabled the original master has never probed, so its
+	 * standard OF DMA setup may still be pending. Resolve its unchanged
+	 * boot-time iommus/domain-clients through the exported core helper. */
+	if (!master->dev.archdata.iommu) {
+		ret = of_dma_configure(&master->dev, master->dev.of_node);
+		if (ret || !master->dev.archdata.iommu) {
+			put_device(&provider->dev);
+			put_device(&master->dev);
+			return ret ?: -ENODEV;
+		}
+	}
+	/* vb2 uses identity DMA allocations here; the private domain translates
+	 * their physical addresses for the 32-bit hardware. */
+	if (c->dev->dma_pfn_offset || c->dev->archdata.iommu) {
+		put_device(&provider->dev);
+		put_device(&master->dev);
+		return -EINVAL;
+	}
+	c->domain = iommu_domain_alloc(&platform_bus_type);
+	if (!c->domain) {
+		put_device(&provider->dev);
+		put_device(&master->dev);
+		return -ENOMEM;
+	}
+	c->dma_master = &master->dev;
+	c->sysmmu = &provider->dev;
+	return devm_add_action_or_reset(c->dev, csis_iommu_release, c);
+}
+
+static int csis_iommu_start(struct csis *c)
+{
+	int ret;
+
+	/* The common stream mutex and disabled vendor driver protect this owner.
+	 * Refuse a SysMMU already powered by another consumer. */
+	if (c->dma_master->driver || !pm_runtime_suspended(c->sysmmu))
+		return -EBUSY;
+	ret = iommu_attach_device(c->domain, c->dma_master);
+	if (ret)
+		return ret;
+	c->iommu_active = true;
+	ret = pm_runtime_resume_and_get(c->sysmmu);
+	if (ret < 0) {
+		iommu_detach_device(c->domain, c->dma_master);
+		c->iommu_active = false;
+		return ret;
+	}
+	c->sysmmu_powered = true;
+	return 0;
+}
+
+static void csis_iommu_stop(struct csis *c)
+{
+	if (c->iommu_active) {
+		iommu_detach_device(c->domain, c->dma_master);
+		c->iommu_active = false;
+	}
+	if (c->sysmmu_powered) {
+		pm_runtime_put_sync(c->sysmmu);
+		c->sysmmu_powered = false;
+	}
 }
 
 static void rmw(void __iomem *p, u32 mask, u32 val)
@@ -234,29 +449,50 @@ static int csis_runtime_resume(struct device *dev)
 	struct csis *c = dev_get_drvdata(dev);
 	int ret, i;
 
+	/* genpd has powered ISPPRE before this callback. Program the ISPPRE
+	 * bus divider then the user mux through the exported CAL RA entry point
+	 * so all ISPPRE ACLKs reach the source-verified 400 MHz. Record the prior
+	 * rates for exact restore on suspend. */
+	c->old_bus_rate = clk_get_rate(c->clk[C_BUS]);
+	c->old_div_rate = ra_recalc_rate(CAL_ISPPRE_BUS_DIV);
+	c->old_mux_rate = ra_recalc_rate(CAL_ISPPRE_BUS_USER);
 	ret = clk_prepare_enable(c->clk[C_BUS]);
 	if (ret)
 		return ret;
-	c->old_bus_rate = clk_get_rate(c->clk[C_BUS]);
-	if (bus_hz && bus_hz != c->old_bus_rate) {
-		ret = clk_set_rate(c->clk[C_BUS], bus_hz);
-		if (ret)
-			dev_warn(dev, "cannot set the bus clock to %lu Hz: %d\n",
-				 bus_hz, ret);
-		else
-			c->rate_set = true;
+	c->rate_set = true;
+	ret = ra_set_rate(CAL_ISPPRE_BUS_DIV, CSIS_BUS_HZ);
+	if (!ret)
+		ret = ra_set_rate(CAL_ISPPRE_BUS_USER, CSIS_BUS_HZ);
+	if (ret || ra_recalc_rate(CAL_ISPPRE_BUS_USER) != CSIS_BUS_HZ ||
+	    clk_get_rate(c->clk[C_BUS]) != CSIS_BUS_HZ) {
+		dev_err(dev, "STREAMON blocked: ISPPRE bus=%lu needs %lu Hz (ra=%d div=%u mux=%u)\n",
+			clk_get_rate(c->clk[C_BUS]), CSIS_BUS_HZ, ret,
+			ra_recalc_rate(CAL_ISPPRE_BUS_DIV), ra_recalc_rate(CAL_ISPPRE_BUS_USER));
+		ret = ret ?: -ERANGE;
+		i = C_CSIS;
+		goto err;
 	}
 	for (i = C_CSIS; i <= C_MMU; i++) {
 		ret = clk_prepare_enable(c->clk[i]);
 		if (ret)
 			goto err;
 	}
+	for (i = C_CSIS; i <= C_MMU; i++) {
+		if (clk_get_rate(c->clk[i]) != CSIS_BUS_HZ) {
+			ret = -ERANGE;
+			i = C_MMU + 1;
+			goto err;
+		}
+	}
 	return 0;
 err:
 	while (i-- > C_CSIS)
 		clk_disable_unprepare(c->clk[i]);
-	if (c->rate_set)
+	if (c->rate_set) {
+		ra_set_rate(CAL_ISPPRE_BUS_USER, c->old_mux_rate);
+		ra_set_rate(CAL_ISPPRE_BUS_DIV, c->old_div_rate);
 		clk_set_rate(c->clk[C_BUS], c->old_bus_rate);
+	}
 	c->rate_set = false;
 	clk_disable_unprepare(c->clk[C_BUS]);
 	return ret;
@@ -269,8 +505,11 @@ static int csis_runtime_suspend(struct device *dev)
 
 	for (i = C_MMU; i >= C_CSIS; i--)
 		clk_disable_unprepare(c->clk[i]);
-	if (c->rate_set)
+	if (c->rate_set) {
+		ra_set_rate(CAL_ISPPRE_BUS_USER, c->old_mux_rate);
+		ra_set_rate(CAL_ISPPRE_BUS_DIV, c->old_div_rate);
 		clk_set_rate(c->clk[C_BUS], c->old_bus_rate);
+	}
 	c->rate_set = false;
 	clk_disable_unprepare(c->clk[C_BUS]);
 	return 0;
@@ -335,6 +574,59 @@ static void csis_phy_configure(struct csis *c, u32 speed)
 	}
 }
 
+/* Vendor 0502_0003 "split 2-lane" D-PHY layout for the 4HA receiver
+ * (CSI_ID_E, m0s4s4s4_mod). Unlike the 4-lane layout above, the clock-lane
+ * SC_* block lives at regs + 0x500 and the two data lanes SD0/SD1 start at
+ * regs + 0x000/0x100, and SD_ANA_CON2 (+0x010) must set RESETN_CFG_SEL
+ * (bit 15) and RXDDRCLKHS_SEL (bit 7). Source: phy-exynos-mipi.c
+ * __set_phy_cfg_0502_0003_dphy / csi_hw_s_phy_set (instance == CSI_ID_E). */
+static void csis_phy_configure_split2(struct csis *c, u32 speed)
+{
+	u32 hs_settle = settle ?: csis_settle_for(speed);
+	void __iomem *regs = c->phy;
+	u32 settle_clk_sel = 1, skew_delay_sel = 0, skew_cal_en = 0, t_clk_miss = 3;
+	u32 clk_div, clk = speed > 4500 ? 0x8000 : 0x9000;
+	u32 ana1 = speed > 4500 ? 0x8260 : speed == 4500 ? 0x9260 : 0x9000;
+	int i;
+
+	if (speed >= 1500) {
+		settle_clk_sel = 0;
+		skew_cal_en = 1;
+		if (speed < 4000)
+			skew_delay_sel = speed >= 3000 ? 1 : speed >= 2000 ? 2 : 3;
+	}
+	/* SC_* clock-lane block at +0x500. */
+	writel(0x00000001, regs + 0x0500);
+	writel(0x00001450, regs + 0x0504);
+	writel(speed > 4500 ? 0 : 4, regs + 0x0508);
+	writel(clk, regs + 0x050c);
+	writel(0x00000005, regs + 0x0510);
+	clk_div = max(0, (int)(5 - DIV_ROUND_UP(((t_clk_miss - 1) * speed) >> 2, 26)));
+	phy_bits(regs + 0x0510, 8, 2, clk_div);
+	writel(0x00000600, regs + 0x0514);
+	writel(0x00000301, regs + 0x0530);
+
+	/* SD0/SD1 data lanes at +0x000/+0x100 (2 lanes). */
+	for (i = 0; i < 2; i++) {
+		void __iomem *l = regs + i * 0x100;
+
+		writel(0x00000001, l + 0x0000);
+		writel(0x00001450, l + 0x0004);
+		writel(speed > 4500 ? 0 : 4, l + 0x0008);
+		writel(ana1, l + 0x000c);
+		writel(0x00000005, l + 0x0010);
+		phy_bits(l + 0x0010, 8, 2, skew_delay_sel);
+		phy_bits(l + 0x0010, 15, 1, 1); /* RESETN_CFG_SEL */
+		phy_bits(l + 0x0010, 7, 1, 1);  /* RXDDRCLKHS_SEL */
+		writel(0x00000600, l + 0x0014);
+		phy_bits(l + 0x0030, 0, 8, hs_settle);
+		phy_bits(l + 0x0030, 8, 1, settle_clk_sel);
+		writel(0x00000003, l + 0x0034);
+		phy_bits(l + 0x0040, 0, 1, skew_cal_en);
+		writel(0x0000081a, l + 0x0050);
+	}
+}
+
 static int csis_phy_on(struct csis *c, u32 speed)
 {
 	int ret;
@@ -346,7 +638,10 @@ static int csis_phy_on(struct csis *c, u32 speed)
 	udelay(10);
 	writel(readl(c->rst) | BIT(c->phy_reset_bit), c->rst);
 	udelay(10);
-	csis_phy_configure(c, speed);
+	if (c->phy_split_2lane)
+		csis_phy_configure_split2(c, speed);
+	else
+		csis_phy_configure(c, speed);
 	return 0;
 }
 
@@ -376,15 +671,47 @@ static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 
 	writel((min(vc0_pixel_mode, 2U) << 12) | (MIPI_DT_RAW10 << 2), c->regs + CSIS_ISP_CONFIG_CH0);
 	writel((height << 16) | width, c->regs + CSIS_ISP_RESOL_CH0);
-	if (pdaf_vc1 < 0 ? c->pdaf_vc1 : pdaf_vc1) {
+	if (c->mode5) {
+		/* Stock config_module_2l4[5]: PD_MOD3, VC_ONLY. VC1 is
+		 * received at 2016x378 but VC_NOTHING has no DMA consumer.
+		 * Configure all inputs: reset CH2/3 mappings alias VC0. */
 		writel(ISP_QUAD_PIXEL | (MIPI_DT_RAW10 << 2) | 1, c->regs + CSIS_ISP_CONFIG_CH1);
-		writel(((height / 4) << 16) | width, c->regs + CSIS_ISP_RESOL_CH1);
+		writel((378 << 16) | 2016, c->regs + CSIS_ISP_RESOL_CH1);
+		for (i = 2; i < 4; i++) {
+			writel(ISP_DUAL_PIXEL | (0x3f << 2) | i,
+			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
+			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
+		}
+	} else if (c->mode3p9 || c->mode3j1 || c->mode4ha) {
+		/* Stock config_module_3p9[10] / config_module_3j1[2] /
+		 * config_module_4ha[0..6]: VC_ONLY, PD_NONE. Only VC0
+		 * carries RAW10; the other three inputs are HW_FORMAT_UNKNOWN
+		 * (0x3f) with zero resolution, mapped as identity channels.
+		 * 4HA is 2 lanes; the lane count is taken from c->lanes. */
+		for (i = 1; i < 4; i++) {
+			writel((0x3f << 2) | i,
+			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
+			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
+		}
+	} else if (c->mode3m3) {
+		/* Stock config_module_3m3[5] (2016x1512): VC_ONLY, PD_NONE.
+		 * VC0 RAW10 2016x1512; VC1 RAW10 PDAF tail 128x736 (DUAL
+		 * pixel because PD_NONE does not select QUAD); VC2/VC3
+		 * HW_FORMAT_UNKNOWN with zero resolution. */
+		writel(ISP_DUAL_PIXEL | (MIPI_DT_RAW10 << 2) | 1,
+		       c->regs + CSIS_ISP_CONFIG_CH1);
+		writel((736 << 16) | 128, c->regs + CSIS_ISP_RESOL_CH1);
+		for (i = 2; i < 4; i++) {
+			writel((0x3f << 2) | i,
+			       c->regs + CSIS_ISP_CONFIG_CH0 + 0x10 * i);
+			writel(0, c->regs + CSIS_ISP_RESOL_CH0 + 0x10 * i);
+		}
 	}
 
 	writel(readl(c->regs + CSIS_INT_SRC0), c->regs + CSIS_INT_SRC0);
 	writel(readl(c->regs + CSIS_INT_SRC1), c->regs + CSIS_INT_SRC1);
-	writel(CSIS_ERR_MASK0, c->regs + CSIS_INT_MSK0);
-	writel(CSIS_ERR_MASK1, c->regs + CSIS_INT_MSK1);
+	writel(0, c->regs + CSIS_INT_MSK0);
+	writel(0, c->regs + CSIS_INT_MSK1);
 
 	rmw(c->regs + CSIS_CMN_CTRL, CMN_UPDATE_SHADOW, CMN_UPDATE_SHADOW);
 	rmw(c->regs + CSIS_CMN_CTRL, CMN_PHY_SEL, 0);
@@ -413,38 +740,59 @@ static void csis_dma_abort(struct csis *c)
 			break;
 		udelay(10);
 	}
-	writel(src, c->dma + DMA_INT_SRC);
+	writel(src & DMA_OWNED_STATUS, c->dma + DMA_INT_SRC);
+	readl(c->dma + DMA_INT_SRC);
 	writel(0, c->dma + DMA_CMN_CTRL);
 }
 
 static void csis_dma_start(struct csis *c, u32 width)
 {
 	unsigned int i;
+	u32 split = min(sram_split, 0x280U);
 
 	csis_dma_abort(c);
+	c->saved_mux = readl(c->isppre + c->mux_offset);
+	c->route_saved = true;
+	rmw(c->isppre + c->mux_offset, ISPPRE_DMA_MUX_MASK, 0);
+	c->start_mux = readl(c->isppre + c->mux_offset);
 
 	writel((1 << 2) | 2, c->top + TOP_ARB_PRI);
 	rmw(c->top + TOP_CTRL, TOP_IP_PROCESSING, TOP_IP_PROCESSING);
-	writel((sram_split << 16) | sram_split, c->top + TOP_SRAM_SPLIT);
+
+	writel((split << 16) | split, c->top + TOP_SRAM_SPLIT);
 	writel(0, c->top + TOP_MATRIX);
 
 	writel(0, c->dma + DMA_OTF_FORMAT);
-	writel(0, c->dma + DMA_DATA_CTRL);
-	writel(DMA_IRQ_MASK, c->dma + DMA_INT_MASK);
-	writel(readl(c->dma + DMA_INT_SRC), c->dma + DMA_INT_SRC);
+	writel(0, c->dma + DMA_DATA_CTRL); /* OTF input path (stock: CSIS_REG_DMA_INPUT_OTF=0) */
+	writel(0, c->dma + DMA_INT_MASK);
+	writel(readl(c->dma + DMA_INT_SRC) & DMA_OWNED_STATUS, c->dma + DMA_INT_SRC);
+	readl(c->dma + DMA_INT_SRC);
+	/* All advertised formats use 10 valid bits in a 16-bit container. */
 	writel(0, c->dma + DMA_FMT);
 	writel(width, c->dma + DMA_RESOL);
 
 	writel(0, c->dma + DMA_FCNTSEQ);
 	rmw(c->dma + DMA_CTRL, DMA_UPDT_FRAMEPTR, 0);
-	for (i = 0; i < CSIS_NUM_SLOTS; i++) {
-		dma_addr_t addr = c->slot[i] ? c->slot[i]->dma : c->scratch_dma;
+	for (i = 0; i < c->num_slots; i++) {
+		dma_addr_t addr = c->slot[i]->dma;
 
 		writel(lower_32_bits(addr), c->dma + DMA_ADDR(i));
 	}
-	writel(GENMASK(CSIS_NUM_SLOTS - 1, 0), c->dma + DMA_FCNTSEQ);
-	rmw(c->dma + DMA_CTRL, DMA_ENABLE | DMA_UPDT_PTR_EN,
+	writel(GENMASK(c->num_slots - 1, 0), c->dma + DMA_FCNTSEQ);
+	/* csi_hw_s_dma_addr clears UPDT_FRAMEPTR on arm. These fields are
+	 * write-only commands, not a readable bitmap of available buffers. */
+	rmw(c->dma + DMA_CTRL, DMA_ENABLE | DMA_UPDT_PTR_EN | DMA_UPDT_FRAMEPTR,
 	    DMA_ENABLE | DMA_UPDT_PTR_EN);
+	dev_info(c->dev, "dma addresses: slot0=%pad bus=%lu csis=%lu dma=%lu top_dma=%lu mmu=%lu\n",
+		 &c->slot[0]->dma,
+		 clk_get_rate(c->clk[C_BUS]), clk_get_rate(c->clk[C_CSIS]),
+		 clk_get_rate(c->clk[C_DMA]), clk_get_rate(c->clk[C_TOP_DMA]),
+		 clk_get_rate(c->clk[C_MMU]));
+	c->start_ctrl = readl(c->dma + DMA_CTRL);
+	c->start_active = readl(c->dma + DMA_ACT_CTRL);
+	dev_info(c->dev, "dma start: slots=%u ctrl=%08x active=%08x mux=%08x split=%08x\n",
+		 c->num_slots, c->start_ctrl, c->start_active, c->start_mux,
+		 readl(c->top + TOP_SRAM_SPLIT));
 }
 
 static void csis_dma_stop(struct csis *c)
@@ -453,45 +801,130 @@ static void csis_dma_stop(struct csis *c)
 	writel(0, c->dma + DMA_INT_MASK);
 }
 
+static void csis_restore_route(struct csis *c)
+{
+	if (c->route_saved) {
+		rmw(c->isppre + c->mux_offset, ISPPRE_DMA_MUX_MASK, c->saved_mux);
+		c->route_saved = false;
+	}
+}
+
+static void csis_snapshot(struct csis *c)
+{
+	unsigned int i;
+
+	c->diag_cmn = readl(c->regs + CSIS_CMN_CTRL);
+	c->diag_phy = readl(c->regs + 0x700);
+	for (i = 0; i < 4; i++) {
+		c->diag_cfg[i] = readl(c->regs + 0x80 + 0x10 * i);
+		c->diag_res[i] = readl(c->regs + 0x84 + 0x10 * i);
+		c->diag_frame[i] = readl(c->regs + 0x100 + 4 * i);
+	}
+	c->diag_dma_ctrl = readl(c->dma + DMA_CTRL);
+	c->diag_dma_act = readl(c->dma + DMA_ACT_CTRL);
+	c->diag_dma_seq = readl(c->dma + DMA_FCNTSEQ);
+	/* The eight documented common DMA registers, through VOTF_CFG. */
+	for (i = 0; i < 8; i++)
+		c->diag_top[i] = readl(c->top + i * 4);
+}
+
+/* qlock serializes the two handlers, buffer ownership and fatal transition.
+ * Mask the interrupt controller too: a stuck level must not starve STREAMOFF.
+ * Both IRQs are exclusive (not IRQF_SHARED). Balance this depth on restart. */
+static void csis_quiesce_irqs(struct csis *c)
+{
+	if (c->irqs_quiesced)
+		return;
+	c->irqs_quiesced = true;
+	disable_irq_nosync(c->irq_csis);
+	disable_irq_nosync(c->irq_dma);
+}
+
+static void csis_sync_irqs(struct csis *c)
+{
+	unsigned long flags;
+
+	spin_lock_irqsave(&c->qlock, flags);
+	csis_quiesce_irqs(c);
+	spin_unlock_irqrestore(&c->qlock, flags);
+	synchronize_irq(c->irq_csis);
+	synchronize_irq(c->irq_dma);
+}
+
+static void csis_fail_stream(struct csis *c)
+{
+	if (c->fatal_error)
+		return;
+	c->fatal_error = true;
+	csis_quiesce_irqs(c);
+	writel(0, c->regs + CSIS_INT_MSK0);
+	writel(0, c->regs + CSIS_INT_MSK1);
+	writel(0, c->dma + DMA_INT_MASK);
+	readl(c->dma + DMA_INT_MASK);
+	readl(c->regs + CSIS_INT_MSK1);
+	rmw(c->dma + DMA_CTRL, DMA_ENABLE | DMA_UPDT_PTR_EN, 0);
+	rmw(c->regs + CSIS_CMN_CTRL, CMN_CSI_EN, 0);
+	csis_snapshot(c);
+	vb2_queue_error(&c->queue);
+}
+
 /* ----------------------------------------------------------- interrupts */
 
 static irqreturn_t csis_dma_irq(int irq, void *data)
 {
 	struct csis *c = data;
 	struct csis_buffer *done = NULL;
-	u32 src = readl(c->dma + DMA_INT_SRC);
+	u32 src;
 	unsigned long flags;
 	bool err;
 
-	if (!(src & (DMA_IRQ_MASK)))
-		return IRQ_NONE;
+	spin_lock_irqsave(&c->qlock, flags);
+	if (!c->running || c->fatal_error)
+		goto out;
+	src = readl(c->dma + DMA_INT_SRC) & DMA_OWNED_STATUS;
+	/* The bank contains four VCs. Do not clear another VC's status.
+	 * Abort/line status is owned even though it is not normally unmasked. */
 	writel(src, c->dma + DMA_INT_SRC);
+	readl(c->dma + DMA_INT_SRC); /* flush the posted W1C */
+	if (!(src & (DMA_IRQ_MASK | DMA_INT_ABORT_DONE))) {
+		csis_fail_stream(c); /* asserted exclusive IRQ with no owned cause */
+		goto out;
+	}
 
-	if (src & (DMA_INT_ERROR | DMA_INT_OVERLAP)) {
+	if (src & (DMA_INT_ERROR | DMA_INT_OVERLAP | DMA_INT_DROP | DMA_INT_ABORT_DONE)) {
 		c->frame_error = true;
+		c->last_dma = src;
+		c->last_dma_error = readl(c->dma + DMA_ERR_CODE);
 		c->n_errors++;
+		/* DMA ownership is ambiguous after any error; return no good frame. */
+		csis_fail_stream(c);
+		goto out;
 	}
 
 	if (src & DMA_INT_FRM_END) {
 		unsigned int slot = c->cur_slot;
 		struct csis_buffer *next;
-		dma_addr_t addr;
 
-		spin_lock_irqsave(&c->qlock, flags);
+		if (!c->frame_active || !c->frame_ts || slot >= c->num_slots) {
+			csis_fail_stream(c);
+			goto out;
+		}
 		done = c->slot[slot];
 		next = list_first_entry_or_null(&c->queued, struct csis_buffer, list);
 		if (next) {
 			list_del(&next->list);
-			addr = next->dma;
+			c->slot[slot] = next;
+			writel(lower_32_bits(next->dma), c->dma + DMA_ADDR(slot));
+			readl(c->dma + DMA_ADDR(slot));
 		} else {
-			addr = c->scratch_dma;
+			/* Retain the completed buffer as DMA-owned and drop this frame.
+			 * Never arm address zero or return a still-armed buffer to VB2. */
+			done = NULL;
 		}
-		c->slot[slot] = next;
-		writel(lower_32_bits(addr), c->dma + DMA_ADDR(slot));
-		spin_unlock_irqrestore(&c->qlock, flags);
 
-		err = c->frame_error && rx_error_drops_frame;
+		err = c->frame_error;
 		c->frame_error = false;
+		c->frame_active = false;
 		if (done) {
 			done->vb.vb2_buf.timestamp = c->frame_ts;
 			done->vb.sequence = c->sequence;
@@ -506,36 +939,100 @@ static irqreturn_t csis_dma_irq(int irq, void *data)
 	}
 
 	if (src & DMA_INT_FRM_START) {
+		if (c->frame_active) {
+			csis_fail_stream(c);
+			goto out;
+		}
 		c->cur_slot = FIELD_GET(DMA_ACT_FRAMEPTR, readl(c->dma + DMA_ACT_CTRL));
-		if (c->cur_slot >= CSIS_NUM_SLOTS)
-			c->cur_slot = 0;
+		if (c->cur_slot >= c->num_slots) {
+			csis_fail_stream(c);
+			goto out;
+		}
 		c->frame_ts = ktime_get_ns();
+		c->frame_active = true;
 	}
+out:
+	spin_unlock_irqrestore(&c->qlock, flags);
 	return IRQ_HANDLED;
 }
 
 static irqreturn_t csis_csi_irq(int irq, void *data)
 {
 	struct csis *c = data;
-	u32 src0 = readl(c->regs + CSIS_INT_SRC0);
-	u32 src1 = readl(c->regs + CSIS_INT_SRC1);
+	u32 src0, src1;
+	u32 frame_ev, err0;
+	unsigned long flags;
 
-	if (!src0 && !src1)
-		return IRQ_NONE;
+	spin_lock_irqsave(&c->qlock, flags);
+	if (!c->running || c->fatal_error)
+		goto out;
+	src0 = readl(c->regs + CSIS_INT_SRC0);
+	src1 = readl(c->regs + CSIS_INT_SRC1);
 	writel(src0, c->regs + CSIS_INT_SRC0);
 	writel(src1, c->regs + CSIS_INT_SRC1);
-
-	c->frame_error = true;
-	if (!(c->n_csis_errors++ % 256))
-		dev_warn_ratelimited(c->dev, "receiver error src0=%08x src1=%08x (%lu so far)\n",
-				     src0, src1, c->n_csis_errors);
-	if (c->n_csis_errors > 100000) {
-		dev_err(c->dev, "error storm, masking the receiver interrupts\n");
-		writel(0, c->regs + CSIS_INT_MSK0);
-		writel(0, c->regs + CSIS_INT_MSK1);
+	readl(c->regs + CSIS_INT_SRC0);
+	readl(c->regs + CSIS_INT_SRC1);
+	if (!(src0 & CSIS_ERR_MASK0) && !(src1 & CSIS_ERR_MASK1)) {
+		csis_fail_stream(c);
+		goto out;
 	}
+
+	/* Stock v5_2 unmasks receiver FRAMEEND/FRAMESTART lane 0 (SRC0 bits
+	 * 20 and 24): frame boundaries independent of the DMA write path. */
+	frame_ev = src0 & 0x00f00000;
+	err0 = src0 & 0x000fff1f;
+
+	if (frame_ev)
+		c->n_rx_frames++;
+	if (err0 || (src1 & CSIS_ERR_MASK1)) {
+		c->last_rx0 = src0;
+		c->last_rx1 = src1;
+		c->frame_error = true;
+		c->n_csis_errors++;
+	}
+	if (c->n_csis_errors >= 16)
+		csis_fail_stream(c);
+out:
+	spin_unlock_irqrestore(&c->qlock, flags);
 	return IRQ_HANDLED;
 }
+
+/* --------------------------------------------- live register dump (diag) -- */
+
+/* Cached diagnostics only: never read unclocked or undocumented registers. */
+static int csis_regs_show(struct seq_file *m, void *v)
+{
+	struct csis *c = m->private;
+	unsigned int i;
+
+	seq_printf(m, "running=%d fatal=%d slots=%u sequence=%u done=%lu dropped=%lu dma_errors=%lu receiver_errors=%lu rx_ends=%lu\n",
+		c->running, c->fatal_error, c->num_slots, c->sequence, c->n_done,
+		c->n_dropped, c->n_errors, c->n_csis_errors, c->n_rx_frames);
+	seq_printf(m, "rx0=%08x rx1=%08x dma_src=%08x dma_error=%08x start_ctrl=%08x start_active=%08x mux=%08x saved_mux=%08x\n",
+		c->last_rx0, c->last_rx1, c->last_dma, c->last_dma_error,
+		c->start_ctrl, c->start_active, c->start_mux, c->saved_mux);
+	seq_printf(m, "cmn=%08x phy_status=%08x dma_ctrl=%08x dma_active=%08x dma_seq=%08x\n",
+		c->diag_cmn, c->diag_phy, c->diag_dma_ctrl, c->diag_dma_act, c->diag_dma_seq);
+	for (i = 0; i < 4; i++)
+		seq_printf(m, "vc%u shadow_config=%08x shadow_resolution=%08x frames=%u\n",
+			i, c->diag_cfg[i], c->diag_res[i], c->diag_frame[i]);
+	for (i = 0; i < 8; i++)
+		seq_printf(m, "top_%02x=%08x\n", i * 4, c->diag_top[i]);
+	return 0;
+}
+
+static int csis_regs_open(struct inode *inode, struct file *file)
+{
+	return single_open(file, csis_regs_show, inode->i_private);
+}
+
+static const struct file_operations csis_regs_fops = {
+	.owner = THIS_MODULE,
+	.open = csis_regs_open,
+	.read = seq_read,
+	.llseek = seq_lseek,
+	.release = single_release,
+};
 
 /* ------------------------------------------------------- CSIS subdevice */
 
@@ -551,8 +1048,8 @@ static void csis_fill_format(struct v4l2_mbus_framefmt *f, u32 code, u32 w, u32 
 	f->xfer_func = V4L2_XFER_FUNC_NONE;
 }
 
-/* get the active OR try sink format; 4.14 passes pad_config for TRY,
- * NULL for ACTIVE. */
+/* Downstream subdev ioctls pass the filehandle pad config even for
+ * ACTIVE requests. Only use the per-handle copy for explicit TRY. */
 static struct v4l2_mbus_framefmt *csis_get_sink_fmt(struct csis *c,
 						    struct v4l2_subdev_pad_config *cfg)
 {
@@ -563,13 +1060,11 @@ static struct v4l2_mbus_framefmt *csis_get_sink_fmt(struct csis *c,
 
 static int csis_init_cfg(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *cfg)
 {
-	struct csis *c = sd_to_csis(sd);
 	unsigned int i;
 
 	for (i = 0; i < CSIS_NUM_PADS; i++)
 		csis_fill_format(v4l2_subdev_get_try_format(sd, cfg, i),
 				 MEDIA_BUS_FMT_SGRBG10_1X10, 2304, 1728);
-	c->fmt_sink = *v4l2_subdev_get_try_format(sd, cfg, CSIS_PAD_SINK);
 	return 0;
 }
 
@@ -577,6 +1072,11 @@ static int csis_enum_mbus_code(struct v4l2_subdev *sd, struct v4l2_subdev_pad_co
 			       struct v4l2_subdev_mbus_code_enum *code)
 {
 	struct csis *c = sd_to_csis(sd);
+
+	if (code->which != V4L2_SUBDEV_FORMAT_TRY)
+		cfg = NULL;
+	else if (!cfg)
+		return -EINVAL;
 
 	if (code->pad == CSIS_PAD_SRC) {
 		if (code->index)
@@ -594,6 +1094,11 @@ static int csis_enum_frame_size(struct v4l2_subdev *sd, struct v4l2_subdev_pad_c
 				struct v4l2_subdev_frame_size_enum *fse)
 {
 	struct csis *c = sd_to_csis(sd);
+
+	if (fse->which != V4L2_SUBDEV_FORMAT_TRY)
+		cfg = NULL;
+	else if (!cfg)
+		return -EINVAL;
 
 	if (fse->index || !csis_find_code(fse->code))
 		return -EINVAL;
@@ -618,6 +1123,11 @@ static int csis_get_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *c
 {
 	struct csis *c = sd_to_csis(sd);
 
+	if (fmt->which != V4L2_SUBDEV_FORMAT_TRY)
+		cfg = NULL;
+	else if (!cfg)
+		return -EINVAL;
+
 	if (fmt->pad == CSIS_PAD_SRC) {
 		fmt->format = *csis_get_sink_fmt(c, cfg);
 		return 0;
@@ -634,14 +1144,24 @@ static int csis_set_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *c
 	struct v4l2_mbus_framefmt *sink, *src;
 	u32 w, h;
 
+	if (fmt->which != V4L2_SUBDEV_FORMAT_TRY)
+		cfg = NULL;
+	else if (!cfg)
+		return -EINVAL;
+
 	if (fmt->pad == CSIS_PAD_SRC)
 		return csis_get_fmt(sd, cfg, fmt);
 
-	if (c->running && fmt->which == V4L2_SUBDEV_FORMAT_ACTIVE)
-		return -EBUSY;
+	if (!cfg) {
+		mutex_lock(&c->lock);
+		if (c->running || vb2_is_busy(&c->queue)) {
+			mutex_unlock(&c->lock);
+			return -EBUSY;
+		}
+	}
 
 	f = csis_find_code(fmt->format.code) ?: &csis_formats[0];
-	w = clamp(ALIGN(fmt->format.width, CSIS_WIDTH_ALIGN), CSIS_MIN_WIDTH, CSIS_MAX_WIDTH);
+	w = clamp_t(u32, ALIGN(fmt->format.width, CSIS_WIDTH_ALIGN), CSIS_MIN_WIDTH, CSIS_MAX_WIDTH);
 	h = clamp_t(u32, fmt->format.height, CSIS_MIN_HEIGHT, CSIS_MAX_HEIGHT);
 
 	sink = csis_get_sink_fmt(c, cfg);
@@ -653,6 +1173,8 @@ static int csis_set_fmt(struct v4l2_subdev *sd, struct v4l2_subdev_pad_config *c
 	if (src != sink)
 		*src = *sink;
 	fmt->format = *sink;
+	if (!cfg)
+		mutex_unlock(&c->lock);
 	return 0;
 }
 
@@ -661,7 +1183,7 @@ static int csis_s_stream(struct v4l2_subdev *sd, int enable)
 	struct csis *c = sd_to_csis(sd);
 
 	if (enable)
-		return c->running ? 0 : 0; /* actual enable handled at start_streaming */
+		return c->running ? 0 : -EPIPE; /* enable belongs to vb2 */
 	return 0;
 }
 
@@ -683,38 +1205,90 @@ static int csis_start_streaming(struct csis *c)
 		return link_freq ? link_freq : -EINVAL;
 	}
 
+	c->mode5 = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k2l4") && fmt->width == 2016 && fmt->height == 1512 &&
+		link_freq == 676000000 && c->lanes == 4;
+	c->mode3p9 = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k3p9") && fmt->width == 2304 && fmt->height == 1728 &&
+		link_freq == 1027000000 && c->lanes == 4;
+	/* Stock config_module_3m3[5]: 2016x1512, 4 lanes, 1196 Mbps/lane
+	 * (598 MHz DDR link), CSI_MODE_VC_ONLY, PD_NONE. */
+	c->mode3m3 = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k3m3") && fmt->width == 2016 && fmt->height == 1512 &&
+		link_freq == 598000000 && c->lanes == 4;
+	/* Stock config_module_3j1[2]: 1824x1368, 4 lanes, 1807 Mbps/lane
+	 * (903.5 MHz DDR link), VC_ONLY, PD_NONE. */
+	c->mode3j1 = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k3j1") && fmt->width == 1824 && fmt->height == 1368 &&
+		link_freq == 903500000 && c->lanes == 4;
+	/* Stock config_module_4ha[0]: 3104x2326, 2 data lanes, mipi_speed 977
+	 * Mbit/s per lane -> 488.5 MHz DDR link frequency (V4L2 half-rate),
+	 * CSI_MODE_VC_ONLY, PD_NONE (fimc-is-device-module-4ha.c). */
+	c->mode4ha = of_device_is_compatible(
+		media_entity_to_v4l2_subdev(remote->entity)->dev->of_node,
+		"samsung,s5k4ha") && fmt->width == 3104 && fmt->height == 2326 &&
+		link_freq == 488500000 && c->lanes == 2;
+	/* Only source-backed physical contracts are accepted here. */
+	if ((!c->mode5 && !c->mode3p9 && !c->mode3m3 && !c->mode3j1 &&
+	     !c->mode4ha) || vc0_pixel_mode != 1 || interleave != 2)
+		return -EOPNOTSUPP;
 	ret = pm_runtime_resume_and_get(c->dev);
 	if (ret < 0)
-		return ret;
+		goto err_unlock;
 
-	c->scratch_size = fmt->width * fmt->height * 2;
-	c->scratch = dma_alloc_coherent(c->dev, c->scratch_size, &c->scratch_dma, GFP_KERNEL);
-	if (!c->scratch) {
-		ret = -ENOMEM;
+	/* Two hardware slots plus one queued replacement fit in the already
+	 * qualified three-buffer CMA budget. No fourth scratch allocation.
+	 * On starvation the IRQ retains ownership of a slot and drops it. */
+	spin_lock_irqsave(&c->qlock, flags);
+	{
+		struct csis_buffer *tmp;
+		i = 0;
+		list_for_each_entry(tmp, &c->queued, list)
+			i++;
+	}
+	if (i < CSIS_NUM_SLOTS + 1) {
+		spin_unlock_irqrestore(&c->qlock, flags);
+		ret = -ENOBUFS;
 		goto err_pm;
 	}
-
-	spin_lock_irqsave(&c->qlock, flags);
-	for (i = 0; i < CSIS_NUM_SLOTS; i++) {
-		c->slot[i] = list_first_entry_or_null(&c->queued, struct csis_buffer, list);
-		if (c->slot[i])
-			list_del(&c->slot[i]->list);
+	c->num_slots = CSIS_NUM_SLOTS;
+	for (i = 0; i < c->num_slots; i++) {
+		c->slot[i] = list_first_entry(&c->queued, struct csis_buffer, list);
+		list_del(&c->slot[i]->list);
 	}
 	spin_unlock_irqrestore(&c->qlock, flags);
 
 	c->cur_slot = 0;
 	c->sequence = 0;
+	c->frame_ts = 0;
 	c->frame_error = false;
+	c->frame_active = false;
 	c->n_done = c->n_dropped = c->n_errors = c->n_csis_errors = 0;
+	c->n_rx_frames = 0;
+	c->fatal_error = false;
+	c->last_rx0 = c->last_rx1 = c->last_dma = c->last_dma_error = 0;
 
+	ret = csis_iommu_start(c);
+	if (ret)
+		goto err_slots;
 	ret = csis_phy_on(c, div_u64(link_freq * 2, 1000000));
 	if (ret)
 		goto err_slots;
 	csis_dma_start(c, fmt->width);
 	csis_csi_enable(c, fmt->width, fmt->height);
-	c->running = true;
 	enable_irq(c->irq_dma);
 	enable_irq(c->irq_csis);
+	spin_lock_irqsave(&c->qlock, flags);
+	c->running = true;
+	c->irqs_quiesced = false;
+	writel(DMA_IRQ_MASK, c->dma + DMA_INT_MASK);
+	writel(CSIS_ERR_MASK0, c->regs + CSIS_INT_MSK0);
+	writel(CSIS_ERR_MASK1, c->regs + CSIS_INT_MSK1);
+	spin_unlock_irqrestore(&c->qlock, flags);
 
 	/* Start the sensor (remote subdev) */
 	ret = v4l2_subdev_call(media_entity_to_v4l2_subdev(remote->entity),
@@ -726,13 +1300,21 @@ static int csis_start_streaming(struct csis *c)
 	return 0;
 
 err_hw:
-	disable_irq(c->irq_csis);
-	disable_irq(c->irq_dma);
+	csis_sync_irqs(c);
+	/* Never publish the next streaming client until the IRQ owner has
+	 * observed running=false; otherwise the next STREAMON could be raced by
+	 * an old DMA/CISIS handler after its resources were reinitialised. */
+	spin_lock_irqsave(&c->qlock, flags);
 	c->running = false;
+	spin_unlock_irqrestore(&c->qlock, flags);
 	csis_csi_disable(c);
 	csis_dma_stop(c);
+	csis_dma_abort(c);
+	csis_restore_route(c);
 	csis_phy_off(c);
+	csis_iommu_stop(c);
 err_slots:
+	csis_iommu_stop(c);
 	spin_lock_irqsave(&c->qlock, flags);
 	for (i = CSIS_NUM_SLOTS; i-- > 0;)
 		if (c->slot[i]) {
@@ -740,10 +1322,9 @@ err_slots:
 			c->slot[i] = NULL;
 		}
 	spin_unlock_irqrestore(&c->qlock, flags);
-	dma_free_coherent(c->dev, c->scratch_size, c->scratch, c->scratch_dma);
-	c->scratch = NULL;
 err_pm:
 	pm_runtime_put(c->dev);
+err_unlock:
 	return ret;
 }
 
@@ -752,19 +1333,32 @@ static void csis_stop_streaming(struct csis *c)
 	struct media_pad *remote = media_pad_remote_pad_unique(&c->pads[CSIS_PAD_SINK]);
 	unsigned long flags;
 	unsigned int i;
+	int ret = -ENOLINK;
 
 	if (!IS_ERR(remote))
-		v4l2_subdev_call(media_entity_to_v4l2_subdev(remote->entity),
-				 video, s_stream, 0);
+		ret = v4l2_subdev_call(media_entity_to_v4l2_subdev(remote->entity),
+				     video, s_stream, 0);
+	if (ret) {
+		dev_err(c->dev, "sensor shutdown failed: %d; handoff fenced\n", ret);
+		mutex_lock(&csis_stream_lock);
+		csis_stop_failed = true;
+		mutex_unlock(&csis_stream_lock);
+	}
 	msleep(40);
 
-	disable_irq(c->irq_csis);
-	disable_irq(c->irq_dma);
+	csis_sync_irqs(c);
+	/* Never publish the next streaming client until the IRQ owner has
+	 * observed running=false; otherwise the next STREAMON could be raced by
+	 * an old DMA/CISIS handler after its resources were reinitialised. */
+	spin_lock_irqsave(&c->qlock, flags);
 	c->running = false;
+	spin_unlock_irqrestore(&c->qlock, flags);
 	csis_csi_disable(c);
 	csis_dma_stop(c);
 	csis_dma_abort(c);
+	csis_restore_route(c);
 	csis_phy_off(c);
+	csis_iommu_stop(c);
 
 	spin_lock_irqsave(&c->qlock, flags);
 	for (i = 0; i < CSIS_NUM_SLOTS; i++) {
@@ -780,8 +1374,6 @@ static void csis_stop_streaming(struct csis *c)
 		dev_info(c->dev, "%lu frames, %lu dropped, %lu DMA errors, %lu receiver errors\n",
 			 c->n_done, c->n_dropped, c->n_errors, c->n_csis_errors);
 
-	dma_free_coherent(c->dev, c->scratch_size, c->scratch, c->scratch_dma);
-	c->scratch = NULL;
 	pm_runtime_put(c->dev);
 }
 
@@ -840,12 +1432,43 @@ static int csis_vb2_queue_setup(struct vb2_queue *q, unsigned int *nbuffers,
 static int csis_vb2_buf_prepare(struct vb2_buffer *vb)
 {
 	struct csis *c = vb2_get_drv_priv(vb->vb2_queue);
+	struct csis_buffer *buf = to_csis_buffer(to_vb2_v4l2_buffer(vb));
+	dma_addr_t physical = vb2_dma_contig_plane_dma_addr(vb, 0);
+	size_t size = PAGE_ALIGN(vb2_plane_size(vb, 0));
+	int ret;
 
-	if (vb2_plane_size(vb, 0) < c->fmt.sizeimage)
+	if (vb2_plane_size(vb, 0) < c->fmt.sizeimage ||
+	    size > CSIS_IOVA_STRIDE || vb->index >= 32)
 		return -EINVAL;
+	if (!buf->mapped_size) {
+		buf->dma = CSIS_IOVA_BASE + (vb->index + 1) * CSIS_IOVA_STRIDE;
+		ret = iommu_map(c->domain, buf->dma, physical, size, IOMMU_WRITE);
+		if (ret)
+			return ret;
+		buf->mapped_size = size;
+		if (iommu_iova_to_phys(c->domain, buf->dma) != physical) {
+			iommu_unmap(c->domain, buf->dma, size);
+			buf->mapped_size = 0;
+			return -EIO;
+		}
+		dev_info(c->dev, "buffer %u: physical=%pad iova=%pad size=%zu\n",
+			vb->index, &physical, &buf->dma, size);
+	}
+	if (upper_32_bits(buf->dma))
+		return -ERANGE;
 	vb2_set_plane_payload(vb, 0, c->fmt.sizeimage);
-	to_csis_buffer(to_vb2_v4l2_buffer(vb))->dma = vb2_dma_contig_plane_dma_addr(vb, 0);
 	return 0;
+}
+
+static void csis_vb2_buf_cleanup(struct vb2_buffer *vb)
+{
+	struct csis *c = vb2_get_drv_priv(vb->vb2_queue);
+	struct csis_buffer *buf = to_csis_buffer(to_vb2_v4l2_buffer(vb));
+
+	if (buf->mapped_size) {
+		iommu_unmap(c->domain, buf->dma, buf->mapped_size);
+		buf->mapped_size = 0;
+	}
 }
 
 static void csis_vb2_buf_queue(struct vb2_buffer *vb)
@@ -877,12 +1500,16 @@ static void csis_return_buffers(struct csis *c, enum vb2_buffer_state state)
 static int csis_vb2_start_streaming(struct vb2_queue *q, unsigned int count)
 {
 	struct csis *c = vb2_get_drv_priv(q);
-	int ret;
+	int ret = csis_claim_stream(c);
 
+	if (ret)
+		goto err_buffers;
+	/* The media core shares this stable handle with every graph entity,
+	 * validates enabled links, and clears the pointers on stop/unwind. */
 	ret = video_device_pipeline_start(&c->vdev, &c->vdev_pipe);
 	if (ret) {
 		dev_err(c->dev, "cannot start the pipeline: %d\n", ret);
-		goto err_buffers;
+		goto err_owner;
 	}
 	ret = csis_start_streaming(c);
 	if (ret)
@@ -891,6 +1518,8 @@ static int csis_vb2_start_streaming(struct vb2_queue *q, unsigned int count)
 
 err_pipeline:
 	video_device_pipeline_stop(&c->vdev);
+err_owner:
+	csis_release_stream(c);
 err_buffers:
 	csis_return_buffers(c, VB2_BUF_STATE_QUEUED);
 	return ret;
@@ -903,12 +1532,16 @@ static void csis_vb2_stop_streaming(struct vb2_queue *q)
 	csis_stop_streaming(c);
 	video_device_pipeline_stop(&c->vdev);
 	csis_return_buffers(c, VB2_BUF_STATE_ERROR);
+	csis_release_stream(c);
 }
 
 static const struct vb2_ops csis_vb2_ops = {
 	.queue_setup = csis_vb2_queue_setup,
 	.buf_prepare = csis_vb2_buf_prepare,
+	.buf_cleanup = csis_vb2_buf_cleanup,
 	.buf_queue = csis_vb2_buf_queue,
+	.wait_prepare = vb2_ops_wait_prepare,
+	.wait_finish = vb2_ops_wait_finish,
 	.start_streaming = csis_vb2_start_streaming,
 	.stop_streaming = csis_vb2_stop_streaming,
 };
@@ -918,7 +1551,7 @@ static void csis_try_pix(struct v4l2_pix_format *p)
 	const struct csis_format *f = csis_find_fourcc(p->pixelformat) ?: &csis_formats[0];
 
 	p->pixelformat = f->fourcc;
-	p->width = clamp(ALIGN(p->width, CSIS_WIDTH_ALIGN), CSIS_MIN_WIDTH, CSIS_MAX_WIDTH);
+	p->width = clamp_t(u32, ALIGN(p->width, CSIS_WIDTH_ALIGN), CSIS_MIN_WIDTH, CSIS_MAX_WIDTH);
 	p->height = clamp_t(u32, p->height, CSIS_MIN_HEIGHT, CSIS_MAX_HEIGHT);
 	p->field = V4L2_FIELD_NONE;
 	p->colorspace = V4L2_COLORSPACE_RAW;
@@ -1021,7 +1654,7 @@ static int csis_video_link_validate(struct media_link *link)
 	if (f->width != c->fmt.width || f->height != c->fmt.height ||
 	    !csis_find_code(f->code) ||
 	    csis_find_code(f->code)->fourcc != c->fmt.pixelformat) {
-		dev_dbg(c->dev, "video format %ux%u %p4cc does not match pipeline %ux%u code %#x\n",
+		dev_err(c->dev, "video format %ux%u %p4cc does not match pipeline %ux%u code %#x\n",
 			c->fmt.width, c->fmt.height, &c->fmt.pixelformat,
 			f->width, f->height, f->code);
 		return -EPIPE;
@@ -1060,120 +1693,251 @@ static int csis_create_sensor_link(struct v4l2_subdev *sd, struct media_pad *sin
 	return 0;
 }
 
+/*
+ * Record the remote. v4l2_async_test_notify() registers it into our v4l2 device
+ * only *after* this callback returns, and that registration is what runs
+ * INIT_LIST_HEAD(&entity->links) inside media_device_register_entity(). The
+ * sensor allocates its entity with devm_kzalloc(), so before that point
+ * entity.links is a zeroed pair of pointers and any media_add_link() on it
+ * aborts. Initialise the head here as well, so linking can never hit a NULL
+ * head even if the ordering ever changes; the real links are created in
+ * csis_notify_complete(), once every remote entity is registered.
+ */
 static int csis_notify_bound(struct v4l2_async_notifier *n, struct v4l2_subdev *sd,
 			     struct v4l2_async_subdev *asd)
 {
-	struct csis *c = container_of(n, struct csis, notifier);
+	struct csis *c = container_of(n, struct csis_route, notifier)->csis;
 
-	return csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK],
-					c->nr_sensors == 1 ?
-					MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE : 0);
+	if (c->nr_bound) {
+		dev_err(c->dev, "receiver already has a sensor; hand off the peer first\n");
+		return -EBUSY;
+	}
+	c->remotes[c->nr_bound++] = sd;
+	INIT_LIST_HEAD(&sd->entity.links);
+	return 0;
 }
 
 static void csis_notify_unbind(struct v4l2_async_notifier *n, struct v4l2_subdev *sd,
 			       struct v4l2_async_subdev *asd)
 {
-	struct csis *c = container_of(n, struct csis, notifier);
+	struct csis *c = container_of(n, struct csis_route, notifier)->csis;
+	unsigned int i;
 
-	csis_unregister(c);
+	for (i = 0; i < c->nr_bound; i++) {
+		if (c->remotes[i] == sd) {
+			/* Compact so a later rebind can reuse the slot: the guarded
+			 * rear-tele hand-off unbinds one sensor and binds another on
+			 * the same receiver, and a stale nr_bound would reject it
+			 * with "more sensors bound than endpoints were parsed". */
+			c->remotes[i] = c->remotes[c->nr_bound - 1];
+			c->remotes[--c->nr_bound] = NULL;
+			break;
+		}
+	}
+	/* test_notify() registered the remote into our v4l2 device; drop it before
+	 * the media device goes away. Keep the media device itself registered:
+	 * the 4.14 media core cannot re-register the CSIS entity (its pads' graph
+	 * objects are destroyed by media_device_unregister and not restored by
+	 * media_device_register), so a later rebind through the shared-clock
+	 * hand-off would BUG_ON(!mdev) in media_gobj_create. The unbind already
+	 * unregistered the sensor entity and removed its links. */
+	v4l2_device_unregister_subdev(sd);
 }
 
 static int csis_notify_complete(struct v4l2_async_notifier *n)
 {
-	struct csis *c = container_of(n, struct csis, notifier);
+	struct csis *c = container_of(n, struct csis_route, notifier)->csis;
+	struct v4l2_subdev_format fmt = { .which = V4L2_SUBDEV_FORMAT_ACTIVE };
+	const struct csis_format *format;
+	unsigned int i;
 	int ret;
+
+	if (c->nr_bound != 1 || vb2_is_busy(&c->queue))
+		return -EBUSY;
+	ret = v4l2_subdev_call(c->remotes[0], pad, get_fmt, NULL, &fmt);
+	if (ret)
+		return ret;
+	format = csis_find_code(fmt.format.code);
+	if (!format)
+		return -EINVAL;
+	/* A new sensor has its qualified default mode. Align all three
+	 * ACTIVE formats before publishing the graph; retain link validation. */
+	c->fmt_sink = fmt.format;
+	c->fmt.width = fmt.format.width;
+	c->fmt.height = fmt.format.height;
+	c->fmt.pixelformat = format->fourcc;
+	csis_try_pix(&c->fmt);
 
 	ret = v4l2_device_register_subdev_nodes(&c->v4l2_dev);
 	if (ret)
 		return ret;
-	ret = media_device_register(&c->mdev);
-	if (ret)
-		return ret;
+	/* The media device stays registered across a sensor unbind/rebind
+	 * hand-off (see csis_notify_unbind); only register it the first time. */
+	if (!c->registered) {
+		ret = media_device_register(&c->mdev);
+		if (ret)
+			return ret;
+	}
+
+	/* Links are created only now: every remote entity is registered, so its link
+	 * list is initialised and its graph objects belong to this media device. */
+	for (i = 0; i < c->nr_bound; i++) {
+		struct v4l2_subdev *sd = c->remotes[i];
+		u32 flags;
+
+		if (!sd)
+			continue;
+		/* On a multi-endpoint receiver, exactly one active first-route
+		 * edge must connect the pipeline.  Earlier rebind/hand-off paths
+		 * created all sensor links disabled and never enabled the selected
+		 * pair, so STREAMON failed before .s_stream was called.  A newly
+		 * bound sensor is authoritative; old peers are disconnected by
+		 * v4l2_device_unregister_subdev in csis_notify_unbind. */
+		flags = c->nr_sensors == 1 ?
+			(MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE) :
+			MEDIA_LNK_FL_ENABLED;
+		ret = csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK], flags);
+		if (ret && ret != -EEXIST) {
+			dev_err(c->dev, "cannot link %s to the sink pad: %d\n", sd->name, ret);
+			return ret;
+		}
+	}
+
 	c->registered = true;
 	dev_info(c->dev, "camera ready: %s\n", video_device_node_name(&c->vdev));
 	return 0;
 }
 
+static void csis_put_remote(void *data)
+{
+	fwnode_handle_put(data);
+}
+
+/* The s5k-cis driver exports the live policy booleans; csis may load before
+ * s5k-cis, so resolve them on demand (NULL = module not loaded = policy off)
+ * instead of hard-linking, which would create a load-order dependency. */
+typedef bool (*s5k_policy_fn)(void);
+
+static bool csis_policy_armed(const char *symbol)
+{
+	s5k_policy_fn fn = (s5k_policy_fn)__symbol_get(symbol);
+	bool armed;
+
+	if (!fn)
+		return false;
+	armed = fn();
+	__symbol_put(symbol);
+	return armed;
+}
+
+/* Native CSIS routes only the qualified sensors. The shared csis2 node
+ * (17050000) lists both the front 3J1 and the rear tele 3M3 endpoints; 4.14
+ * v4l2-async only calls notifier->complete() after EVERY listed endpoint is
+ * bound, so the notifier must wait only for the policy that is actually
+ * armed (front_main and/or rear_tele). An unarmed endpoint is not waited
+ * for; otherwise a valid graph could never complete. 4HA stays unsupported. */
+static bool csis_endpoint_supported(struct fwnode_handle *ep)
+{
+	struct fwnode_handle *remote;
+	struct device_node *np;
+	bool ok;
+	bool shared_policy;
+
+	remote = fwnode_graph_get_remote_port_parent(ep);
+	if (!remote)
+		return false;
+	np = to_of_node(remote);
+	/* Both 3M3 and 3J1 endpoints are physically on CSIS2; parse them as a
+	 * pair whenever the boot policy arms either shared endpoint. The peer
+	 * remains unbound while inactive (v4l2-async list only), so this does not
+	 * make a non-selected camera appear in the media graph. */
+	shared_policy = csis_policy_armed("s5k_cis_shared_tele_front_armed");
+	ok = np && (of_device_is_compatible(np, "samsung,s5k2l4") ||
+		    of_device_is_compatible(np, "samsung,s5k3p9") ||
+		    (of_device_is_compatible(np, "samsung,s5k3m3") && shared_policy) ||
+		    (of_device_is_compatible(np, "samsung,s5k3j1") && shared_policy) ||
+		    (of_device_is_compatible(np, "samsung,s5k4ha") &&
+		     csis_policy_armed("s5k_cis_front_aux_armed")));
+	fwnode_handle_put(remote);
+	return ok;
+}
+
 static int csis_parse_dt(struct csis *c)
 {
-	struct fwnode_handle *fwnode;
-	int ret = 0;
+	struct fwnode_handle *ep = NULL;
+	unsigned int count = 0;
+	int ret;
 
-	c->lanes = 0;
-	c->nr_sensors = 0;
-	c->notifier.subdevs = NULL;
-	c->notifier.num_subdevs = 0;
+	/* The 4.14 OF iterator consumes the previous reference. Only an
+	 * early exit from the loop requires a separate put of ep. */
+	while ((ep = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), ep)))
+		if (csis_endpoint_supported(ep))
+			count++;
+	if (!count)
+		return dev_err_probe(c->dev, -EINVAL, "no supported sensor endpoint in the device tree\n");
 
-	/* Pre-count endpoints to size the subdevs array (4.14 has no
-	 * fwnode_graph_for_each_endpoint() macro). */
-	fwnode = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), NULL);
-	while (fwnode) {
-		c->nr_sensors++;
-		fwnode_handle_put(fwnode);
-		fwnode = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), fwnode);
-	}
-
-	if (!c->nr_sensors)
-		return dev_err_probe(c->dev, -EINVAL, "no sensor endpoint in the device tree\n");
-
-	c->notifier.subdevs = devm_kcalloc(c->dev, c->nr_sensors,
+	c->notifier.subdevs = devm_kcalloc(c->dev, count,
 					   sizeof(*c->notifier.subdevs), GFP_KERNEL);
 	if (!c->notifier.subdevs)
 		return -ENOMEM;
 
-	c->nr_sensors = 0;
-	fwnode = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), NULL);
-	while (fwnode) {
-		struct v4l2_fwnode_endpoint ep = { };
+	c->remotes = devm_kcalloc(c->dev, count, sizeof(*c->remotes), GFP_KERNEL);
+	if (!c->remotes)
+		return -ENOMEM;
+	c->max_sensors = count;
+
+	while ((ep = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), ep))) {
+		struct v4l2_fwnode_endpoint desc = { };
 		struct fwnode_handle *remote;
-		struct fwnode_handle *next = fwnode_graph_get_next_endpoint(dev_fwnode(c->dev), fwnode);
 		struct v4l2_async_subdev *asd;
+		unsigned int lanes;
 
-		ret = v4l2_fwnode_endpoint_parse(fwnode, &ep);
-		if (ret) {
-			dev_err_probe(c->dev, ret, "cannot parse the endpoint\n");
-			fwnode_handle_put(fwnode);
-			fwnode = next;
-			break;
-		}
-		if (ep.bus.mipi_csi2.num_data_lanes < 1 || ep.bus.mipi_csi2.num_data_lanes > 4 ||
-		    (c->lanes && c->lanes != ep.bus.mipi_csi2.num_data_lanes)) {
-			ret = dev_err_probe(c->dev, -EINVAL,
-					    "1..4 data lanes, the same for all sensors\n");
-			fwnode_handle_put(fwnode);
-			fwnode = next;
-			break;
-		}
-		c->lanes = ep.bus.mipi_csi2.num_data_lanes;
-
-		remote = fwnode_graph_get_remote_endpoint(fwnode);
-		if (!remote) {
-			fwnode_handle_put(fwnode);
-			fwnode = next;
+		if (!csis_endpoint_supported(ep))
+			continue;
+		if (c->nr_sensors >= count) {
 			ret = -EINVAL;
-			break;
+			goto err_ep;
 		}
+		ret = v4l2_fwnode_endpoint_parse(ep, &desc);
+		if (ret)
+			goto err_ep;
+		lanes = desc.bus.mipi_csi2.num_data_lanes;
+		if (lanes < 1 || lanes > 4 || (c->lanes && c->lanes != lanes)) {
+			ret = -EINVAL;
+			goto err_ep;
+		}
+		c->lanes = lanes;
 		asd = devm_kzalloc(c->dev, sizeof(*asd), GFP_KERNEL);
 		if (!asd) {
-			fwnode_handle_put(remote);
-			fwnode_handle_put(fwnode);
-			fwnode = next;
 			ret = -ENOMEM;
-			break;
+			goto err_ep;
 		}
+
+		/* v4l2-async.c matches pointer identity against dev_fwnode(sd->dev).
+		 * Matching the child endpoint would wait forever after a good ID. */
+		remote = fwnode_graph_get_remote_port_parent(ep);
+		if (!remote) {
+			ret = -ENOLINK;
+			goto err_ep;
+		}
+		ret = devm_add_action_or_reset(c->dev, csis_put_remote, remote);
+		if (ret)
+			goto err_ep;
 		asd->match_type = V4L2_ASYNC_MATCH_FWNODE;
 		asd->match.fwnode.fwnode = remote;
 		c->notifier.subdevs[c->notifier.num_subdevs++] = asd;
 		c->nr_sensors++;
-		fwnode_handle_put(fwnode);
-		fwnode = next;
 	}
-	if (ret)
-		return ret;
+	if (count != c->nr_sensors)
+		return -EINVAL;
 	c->notifier.bound = csis_notify_bound;
 	c->notifier.unbind = csis_notify_unbind;
 	c->notifier.complete = csis_notify_complete;
 	return 0;
+
+err_ep:
+	fwnode_handle_put(ep);
+	return dev_err_probe(c->dev, ret, "invalid sensor endpoint\n");
 }
 
 static void __iomem *csis_map(struct platform_device *pdev, const char *name)
@@ -1193,7 +1957,7 @@ static void __iomem *csis_map_shared(struct platform_device *pdev, const char *n
 
 static int csis_probe(struct platform_device *pdev)
 {
-	static const char * const clk_names[C_NUM] = { "csis", "dma", "mmu", "bus" };
+	static const char * const clk_names[C_NUM] = { "csis", "dma", "top_dma", "mmu", "bus" };
 	struct device *dev = &pdev->dev;
 	struct csis *c;
 	int ret, i;
@@ -1206,22 +1970,46 @@ static int csis_probe(struct platform_device *pdev)
 	mutex_init(&c->lock);
 	spin_lock_init(&c->qlock);
 	INIT_LIST_HEAD(&c->queued);
+	c->irqs_quiesced = true;
 
 	c->regs = csis_map(pdev, "csis");
 	c->top = csis_map_shared(pdev, "dma-top");
 	c->rst = csis_map_shared(pdev, "phy-reset");
-	c->phy = csis_map(pdev, "phy");
+	/* The vendor exynos-mipi-phy driver owns the PHY region (it cannot be
+	 * unbound via sysfs).  Map the PHY window shared (ioremap without an
+	 * exclusive region claim) so the native CSIS can drive the DPHY directly. */
+	c->phy = csis_map_shared(pdev, "phy");
 	c->dma = csis_map(pdev, "dma");
 	if (IS_ERR(c->regs) || IS_ERR(c->top) || IS_ERR(c->rst) || IS_ERR(c->phy) ||
 	    IS_ERR(c->dma))
 		return dev_err_probe(dev, -ENODEV, "register windows\n");
+
+	/* Derive only documented CSI-to-DMA routes from the qualified resource. */
+	{
+		struct resource *r = platform_get_resource_byname(pdev, IORESOURCE_MEM, "csis");
+
+		ret = csis_iommu_init(c, r->start);
+		if (ret)
+			return dev_err_probe(dev, ret, "ISPPRE DMA owner/domain\n");
+		switch (r->start) {
+		case 0x17030000: c->mux_offset = 0x40c; break;
+		case 0x17040000: c->mux_offset = 0x410; break;
+		case 0x17050000: c->mux_offset = 0x414; break;
+		case 0x17090000: c->mux_offset = 0x418; break;
+		default: return -ENODEV;
+		}
+	}
+	c->isppre = devm_ioremap(dev, ISPPRE_GLUE_PA, 0x500);
+	if (!c->isppre)
+		return -ENOMEM;
+
 	if (of_property_read_u32(dev->of_node, "samsung,pmu-phy-offset", &c->pmu_phy_offset) ||
 	    of_property_read_u32(dev->of_node, "samsung,phy-reset-bit", &c->phy_reset_bit) ||
 	    c->phy_reset_bit > 31)
 		return dev_err_probe(dev, -EINVAL,
 				     "samsung,pmu-phy-offset / samsung,phy-reset-bit missing\n");
 	c->phy_dc_combo = of_property_read_bool(dev->of_node, "samsung,phy-dc-combo");
-	c->pdaf_vc1 = of_property_read_bool(dev->of_node, "samsung,pdaf-vc1");
+	c->phy_split_2lane = of_property_read_bool(dev->of_node, "samsung,phy-split-2lane");
 	c->pmu = syscon_regmap_lookup_by_phandle(dev->of_node, "samsung,pmu-syscon");
 	if (IS_ERR(c->pmu))
 		return dev_err_probe(dev, PTR_ERR(c->pmu), "PMU syscon\n");
@@ -1255,6 +2043,9 @@ static int csis_probe(struct platform_device *pdev)
 	strscpy(c->mdev.model, "Exynos 9820 camera", sizeof(c->mdev.model));
 	snprintf(c->mdev.bus_info, sizeof(c->mdev.bus_info), "platform:%s", dev_name(dev));
 	media_device_init(&c->mdev);
+	/* A loadable driver can be unloaded/reloaded while the platform device
+	 * stays.  The previous mdev->devnode is released by csis_remove when
+	 * the module unloads; never reuse a stale media registration handle. */
 	c->v4l2_dev.mdev = &c->mdev;
 	ret = v4l2_device_register(dev, &c->v4l2_dev);
 	if (ret)
@@ -1283,7 +2074,7 @@ static int csis_probe(struct platform_device *pdev)
 	csis_try_pix(&c->fmt);
 
 	c->queue.type = V4L2_BUF_TYPE_VIDEO_CAPTURE;
-	c->queue.io_modes = VB2_MMAP | VB2_DMABUF;
+	c->queue.io_modes = VB2_MMAP;
 	c->queue.drv_priv = c;
 	c->queue.buf_struct_size = sizeof(struct csis_buffer);
 	c->queue.ops = &csis_vb2_ops;
@@ -1291,7 +2082,7 @@ static int csis_probe(struct platform_device *pdev)
 	c->queue.timestamp_flags = V4L2_BUF_FLAG_TIMESTAMP_MONOTONIC | V4L2_BUF_FLAG_TSTAMP_SRC_SOE;
 	c->queue.lock = &c->lock;
 	c->queue.dev = dev;
-	c->queue.min_buffers_needed = 1;
+	c->queue.min_buffers_needed = CSIS_NUM_SLOTS + 1;
 	ret = vb2_queue_init(&c->queue);
 	if (ret)
 		goto err_entity;
@@ -1326,12 +2117,35 @@ static int csis_probe(struct platform_device *pdev)
 	ret = csis_parse_dt(c);
 	if (ret)
 		goto err_reg_video;
-	ret = v4l2_async_notifier_register(&c->v4l2_dev, &c->notifier);
-	if (ret)
+	c->routes = devm_kcalloc(dev, c->nr_sensors, sizeof(*c->routes), GFP_KERNEL);
+	if (!c->routes) {
+		ret = -ENOMEM;
 		goto err_reg_video;
+	}
+	for (i = 0; i < c->nr_sensors; i++) {
+		struct csis_route *route = &c->routes[i];
+
+		route->csis = c;
+		route->notifier.subdevs = &c->notifier.subdevs[i];
+		route->notifier.num_subdevs = 1;
+		route->notifier.bound = csis_notify_bound;
+		route->notifier.unbind = csis_notify_unbind;
+		route->notifier.complete = csis_notify_complete;
+		ret = v4l2_async_notifier_register(&c->v4l2_dev, &route->notifier);
+		if (ret)
+			goto err_notifiers;
+		c->registered_routes++;
+	}
+	dev_info(dev, "shared stream owner arbitration enabled (one camera at a time)\n");
+	c->dbg = debugfs_create_dir(dev_name(dev), NULL);
+	debugfs_create_file("regs", 0444, c->dbg, c, &csis_regs_fops);
 	dev_info(dev, "waiting for the sensor (needs s10-isppre-hold.ko to keep the ISPPRE domain on)\n");
 	return 0;
 
+err_notifiers:
+	while (c->registered_routes)
+		v4l2_async_notifier_unregister(&c->routes[--c->registered_routes].notifier);
+	csis_unregister(c);
 err_reg_video:
 	video_unregister_device(&c->vdev);
 err_reg_sd:
@@ -1351,7 +2165,10 @@ static int csis_remove(struct platform_device *pdev)
 {
 	struct csis *c = platform_get_drvdata(pdev);
 
-	v4l2_async_notifier_unregister(&c->notifier);
+	debugfs_remove_recursive(c->dbg);
+
+	while (c->registered_routes)
+		v4l2_async_notifier_unregister(&c->routes[--c->registered_routes].notifier);
 	csis_unregister(c);
 	video_unregister_device(&c->vdev);
 	v4l2_device_unregister_subdev(&c->sd);
@@ -1379,6 +2196,7 @@ static struct platform_driver csis_driver = {
 		.name = DRV_NAME,
 		.of_match_table = csis_of_match,
 		.pm = &csis_pm_ops,
+		.suppress_bind_attrs = true,
 	},
 };
 module_platform_driver(csis_driver);

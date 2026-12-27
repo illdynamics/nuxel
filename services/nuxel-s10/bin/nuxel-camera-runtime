@@ -1,0 +1,761 @@
+#!/usr/bin/python3
+"""One-shot, explicitly approved kernel rear-main probe. Never unload or flash."""
+import argparse
+import fcntl
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import stat
+import struct
+import subprocess
+import sys
+import time
+
+DT = Path('/sys/firmware/devicetree/base')
+BUS = Path('/sys/bus')
+MODULE = Path('/sys/module')
+APPROVAL = Path('/etc/nuxel/camera/runtime-approved.json')
+MODEL = b'Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820\0'
+MODULES = ('s10-isppre-hold', 's10-dt-overlay', 'exynos9820-csis', 's5k-cis')
+SENSOR = 'b9a47b96c8068aebd0d386c942a53f63c78a17218edb08969374dad395a61239'
+SENSOR_3P9 = '23632888525d5cb24cf3a4fdb5cede3065eb7f445e291a9aa3f3bf7dde662a9c'
+SENSOR_3M3 = 'd7241d42d337511c98c7bc51a1d2f5aa3ba9fea4c21f04242f83cb2dc9dc5134'
+SENSOR_3J1 = 'ef8decfa6393ee9729d725e5fb2aa366391accde0d8bc24ac309041320c85c89'
+SENSOR_4HA = '07cb8b887dd8bef20594874d7e37b2ffd07869d5911694978b839536720ac48d'
+
+
+def require(ok, message):
+    if not ok:
+        raise ValueError(message)
+
+
+def digest(path):
+    st = path.stat()
+    require(st.st_uid == 0 and not st.st_mode & 0o022 and st.st_size > 0,
+            f'untrusted file {path}')
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def config_check(data):
+    lines = set(data.splitlines())
+    for name in ('OF_OVERLAY', 'OF_DYNAMIC', 'OF_RESOLVE', 'MEDIA_CONTROLLER',
+                 'VIDEO_V4L2_SUBDEV_API', 'MODULES'):
+        require(f'CONFIG_{name}=y' in lines, f'need {name}=y')
+    require(not any(s.startswith('CONFIG_VIDEO_EXYNOS_FIMC_IS2=') and s.endswith(('=y', '=m'))
+                    for s in lines), 'vendor FIMC conflict')
+    require('CONFIG_VIDEO_S10_CAMERA=y' not in lines, 'expected loadable drivers')
+
+
+def bound(bus, device, driver):
+    link = BUS / bus / 'devices' / device / 'driver'
+    return link.is_symlink() and link.resolve(strict=True).name == driver
+
+
+def clean():
+    require((DT / 'model').read_bytes() == MODEL, 'wrong model')
+    require(not any(DT.glob('camera-csis@*')) and not (DT / 'camera-isppre-hold').exists()
+            and not (DT / 'subcam-mux').exists(), 'partial or old overlay, need clean boot')
+    for name in MODULES:
+        require(not (MODULE / name.replace('-', '_')).exists(), f'{name} already loaded')
+    for device in ('0-0010', '1-002d', '2-0010', '6-002d', '6-0010'):
+        client = BUS / 'i2c/devices' / device
+        require(client.is_dir() and not (client / 'driver').is_symlink(),
+                f'missing or owned client {device}')
+    require(not Path('/etc/systemd/system/nuxel-camera-native.service').exists(),
+            'retire the ad hoc startup unit first')
+
+
+def manifest():
+    clean()
+    kernel = os.uname()
+    require(kernel.release == '4.14.253-g73727632c863-dirty' and kernel.version == '#18 SMP PREEMPT Mon Dec 21 09:47:22 CET 2026',
+            'unexpected kernel, requalify before changing baseline')
+    with gzip.open('/proc/config.gz', 'rb') as f:
+        config = f.read()
+    config_check(config.decode())
+    result = {'release': kernel.release, 'version': kernel.version,
+              'config': hashlib.sha256(config).hexdigest()}
+    for name in MODULES:
+        path = Path(subprocess.check_output(['modinfo', '-n', name], text=True).strip())
+        magic = subprocess.check_output(['modinfo', '-F', 'vermagic', str(path)], text=True)
+        require(magic.split(' ', 1)[0] == kernel.release, f'{name} release mismatch')
+        result[name] = digest(path)
+    fw = Path('/lib/firmware')
+    result['overlay'] = digest(fw / 'camera-runtime.dtbo')
+    result['2l4'] = digest(fw / 'samsung/s10/s5k2l4.s5k')
+    require(result['2l4'] == SENSOR, 'unexpected sensor data')
+    fw3p9 = fw / 'samsung/s10/s5k3p9.s5k'
+    if fw3p9.exists():
+        result['3p9'] = digest(fw3p9)
+        require(result['3p9'] == SENSOR_3P9, 'unexpected 3p9 sensor data')
+    fw3m3 = fw / 'samsung/s10/s5k3m3.s5k'
+    if fw3m3.exists():
+        result['3m3'] = digest(fw3m3)
+        require(result['3m3'] == SENSOR_3M3, 'unexpected 3m3 sensor data')
+    fw3j1 = fw / 'samsung/s10/s5k3j1.s5k'
+    if fw3j1.exists():
+        result['3j1'] = digest(fw3j1)
+        require(result['3j1'] == SENSOR_3J1, 'unexpected 3j1 sensor data')
+    fw4ha = fw / 'samsung/s10/s5k4ha.s5k'
+    if fw4ha.exists():
+        result['4ha'] = digest(fw4ha)
+        require(result['4ha'] == SENSOR_4HA, 'unexpected 4ha sensor data')
+    return result
+
+
+def check_overlay():
+    node = BUS / 'i2c/devices/0-0010/of_node'
+    require((node / 'compatible').read_bytes() == b'samsung,s5k2l4\0', 'wrong live client')
+    require((node / 'clock-names').read_bytes() == b'mclk\0mclk-mux\0', 'stale clock names')
+    clock_path = (DT / '__symbols__/clock').read_bytes().rstrip(b'\0').decode()
+    clock = DT / clock_path.lstrip('/')
+    provider = (clock / 'phandle').read_bytes()
+    require(len(provider) == 4 and (node / 'clocks').read_bytes() ==
+            provider + struct.pack('>I', 157) + provider + struct.pack('>I', 151),
+            'wrong live CIS/DFTMUX clocks')
+    require((node / 'reset-gpios').read_bytes()[4:] == struct.pack('>II', 6, 1),
+            'wrong reset pin or polarity')
+    for name in ('retention', 'avdd28', 'avdd24', 'core', 'af', 'iovdd', 'vddq'):
+        require(len((node / (name + '-supply')).read_bytes()) == 4, f'missing {name}')
+
+
+def wait_driver(bus, name, driver):
+    for _ in range(50):
+        if bound(bus, name, driver):
+            return
+        time.sleep(0.1)
+    raise ValueError(f'{name} did not bind {driver}, inspect current boot journal')
+
+
+def load(rear_extra=False, rear_tele=False, front_main=False, front_aux=False, switchable=False):
+    if switchable:
+        rear_extra = rear_tele = front_main = front_aux = True
+    digest(APPROVAL)
+    approval = json.loads(APPROVAL.read_bytes())
+    require(manifest() == approval, 'approval mismatch')
+    if rear_extra and '3p9' not in approval:
+        raise ValueError('3P9 artifacts are not in the approved manifest')
+    if rear_extra and not Path('/lib/firmware/samsung/s10/s5k3p9.s5k').exists():
+        raise ValueError('3P9 firmware missing')
+    if rear_tele:
+        require('3m3' in approval, '3M3 firmware is not in the approved manifest')
+        require(Path('/lib/firmware/samsung/s10/s5k3m3.s5k').exists(), '3M3 firmware missing')
+    if front_main:
+        require('3j1' in approval, '3J1 firmware is not in the approved manifest')
+        require(Path('/lib/firmware/samsung/s10/s5k3j1.s5k').exists(), '3J1 firmware missing')
+    if front_aux:
+        require('4ha' in approval, '4HA firmware is not in the approved manifest')
+        require(Path('/lib/firmware/samsung/s10/s5k4ha.s5k').exists(), '4HA firmware missing')
+    # No forced probes, retries, destructive detach, or unconditional success.
+    for name in ('mux-gpio', 's10-isppre-hold', 's10-dt-overlay'):
+        subprocess.run(['modprobe', name], check=True)
+    check_overlay()
+    wait_driver('platform', 'camera-isppre-hold', 's10-isppre-hold')
+    # The shared csis2 receiver (17050000) lists both the front 3J1 and the
+    # rear tele 3M3 endpoints. 4.14 v4l2-async only completes when every
+    # listed endpoint has bound, so the CSIS notifier must be parsed AFTER
+    # the policy that decides which endpoints are waited for is armed. The
+    # sensor module is therefore loaded first with its exact board policies;
+    # its probe only puts subdevs on the global async list until a receiver
+    # notifier matches. A front-armed module load uses front_main=1.
+    s5k_params = ['modprobe', 's5k-cis', 'rear_only=1']
+    if rear_extra:
+        s5k_params.append('rear_extra=1')
+    if rear_tele:
+        s5k_params.append('rear_tele=1')
+    if front_main:
+        s5k_params.append('front_main=1')
+    if front_aux:
+        s5k_params.append('front_aux=1')
+    subprocess.run(s5k_params, check=True)
+    wait_driver('i2c', '0-0010', 's5k-cis')
+    if rear_extra:
+        wait_driver('i2c', '1-002d', 's5k-cis')
+    if rear_tele and not switchable:
+        wait_driver('i2c', '6-002d', 's5k-cis')
+    if front_main:
+        wait_driver('i2c', '2-0010', 's5k-cis')
+    if front_aux and not switchable:
+        wait_driver('i2c', '6-0010', 's5k-cis')
+    subprocess.run(['modprobe', 'exynos9820-csis'], check=True)
+    wait_driver('platform', '17030000.camera-csis', 'exynos9820-csis')
+    expected = ['s5k2l4 0-0010', 'csis-17030000.camera-csis']
+    if rear_extra:
+        expected += ['s5k3p9 1-002d', 'csis-17040000.camera-csis']
+    if rear_tele and not switchable:
+        expected += ['s5k3m3 6-002d', 'csis-17050000.camera-csis']
+    if front_main:
+        expected += ['s5k3j1 2-0010', 'csis-17050000.camera-csis']
+    if front_aux and not switchable:
+        expected += ['s5k4ha 6-0010', 'csis-17090000.camera-csis']
+    names = [p.read_text().strip() for p in Path('/sys/class/video4linux').glob('v4l-subdev*/name')]
+    for name in expected:
+        require(names.count(name) == 1, f'{name} subdevice missing or ambiguous, inspect async match')
+    print('Rear-main bound and subdevices registered. Capture remains unverified.'
+          + (' Rear-extra 3P9 bound.' if rear_extra else '')
+          + (' Rear-tele 3M3 bound.' if rear_tele else '')
+          + (' Front-main 3J1 bound.' if front_main else '')
+          + (' Front-aux 4HA bound.' if front_aux else ''))
+
+
+def verify_loaded():
+    """Re-check the running stack against the approved manifest.
+
+    The one-shot --apply path can only run on a clean boot, so a runtime
+    hand-off verifies the loaded modules, kernel and firmware directly
+    instead of calling manifest() (which requires an unloaded stack)."""
+    approval = json.loads(APPROVAL.read_bytes())
+    digest(APPROVAL)
+    kernel = os.uname()
+    require(approval.get('release') == kernel.release and
+            approval.get('version') == kernel.version, 'running kernel is not the approved one')
+    with gzip.open('/proc/config.gz', 'rb') as f:
+        config = f.read()
+    require(hashlib.sha256(config).hexdigest() == approval.get('config'), 'kernel config changed')
+    for name in ('s10-isppre-hold', 's10-dt-overlay', 'exynos9820-csis', 's5k-cis'):
+        path = Path(subprocess.check_output(['modinfo', '-n', name], text=True).strip())
+        require(path.is_file() and digest(path) == approval.get(name),
+                f'{name} does not match the approved artifact')
+    fw = Path('/lib/firmware')
+    require(digest(fw / 'camera-runtime.dtbo') == approval.get('overlay'), 'overlay mismatch')
+    require(digest(fw / 'samsung/s10/s5k2l4.s5k') == approval.get('2l4'), '2l4 firmware mismatch')
+    if '3p9' in approval:
+        require(digest(fw / 'samsung/s10/s5k3p9.s5k') == approval.get('3p9'), '3p9 firmware mismatch')
+    if '3m3' in approval:
+        require(digest(fw / 'samsung/s10/s5k3m3.s5k') == approval.get('3m3'), '3m3 firmware mismatch')
+    if '3j1' in approval:
+        require(digest(fw / 'samsung/s10/s5k3j1.s5k') == approval.get('3j1'), '3j1 firmware mismatch')
+    if '4ha' in approval:
+        require(digest(fw / 'samsung/s10/s5k4ha.s5k') == approval.get('4ha'), '4ha firmware mismatch')
+    return approval
+
+
+def subdev_names():
+    return [p.read_text().strip() for p in Path('/sys/class/video4linux').glob('v4l-subdev*/name')]
+
+
+def wait_unbound(device):
+    for _ in range(50):
+        if not (BUS / 'i2c/devices' / device / 'driver').is_symlink():
+            return
+        time.sleep(0.1)
+    raise ValueError(f'{device} did not unbind, inspect the kernel journal')
+
+
+def write_sysfs(path, value):
+    path = Path(path)
+    require(path.parent in (BUS / 'i2c/drivers/s5k-cis', Path('/sys/bus/i2c/drivers/s5k-cis')),
+            'switch refuses non-s5k-cis binding path')
+    value = value.strip()
+    if path.name == 'bind':
+        require(value in [v[0] for v in SWITCHES.values()], 'unqualified bind endpoint')
+        require(not bound('i2c', value, 's5k-cis'), f'{value} is already bound')
+    elif path.name == 'unbind':
+        require(value in [v[0] for v in SWITCHES.values()], 'unqualified unbind endpoint')
+        require(bound('i2c', value, 's5k-cis'), f'{value} is not bound')
+    else:
+        raise ValueError('switch refuses non-bind sysfs write')
+    path.write_text(value + '\n')
+
+
+def tele_shared_clock_param(enable):
+    """Guard the 6-002d S5K3M3 probe behind the module's explicit rear_tele
+    policy (the exact adapter-6/address-0x2d/model check lives in the
+    driver; this only arms the module parameter)."""
+    path = MODULE / 's5k_cis' / 'parameters' / 'rear_tele'
+    require(path.exists(), 'installed s5k-cis has no rear_tele policy')
+    write_sysfs(path, 'Y' if enable else 'N')
+
+
+def front_shared_clock_param(enable):
+    """Guard the 2-0010 S5K3J1 probe behind the module's explicit front_main
+    policy (the exact adapter-2/address-0x10/model check lives in the driver;
+    this only arms the module parameter)."""
+    path = MODULE / 's5k_cis' / 'parameters' / 'front_main'
+    require(path.exists(), 'installed s5k-cis has no front_main policy')
+    write_sysfs(path, 'Y' if enable else 'N')
+
+
+def front_aux_param(enable):
+    """Guard the 6-0010 S5K4HA probe behind the module's explicit front_aux
+    policy (the exact adapter-6/address-0x10/model check lives in the
+    driver; this only arms the module parameter)."""
+    path = MODULE / 's5k_cis' / 'parameters' / 'front_aux'
+    require(path.exists(), 'installed s5k-cis has no front_aux policy')
+    write_sysfs(path, 'Y' if enable else 'N')
+
+
+# The four switchable sensors are mutually exclusive at stream time. Boot
+# already leaves 2L4 + 3P9 + one of 3J1/4HA bound; 3M3 is unbound until it
+# is selected. These descriptors cover both the gpg4-3 subcamera selector and
+# the coupled CIS_CLK0/DFTMUX0 pair. They carry no capture API and do not
+# change permissions or controller access rules.
+SWITCHES = {
+    'rear_main': ('0-0010', 's5k2l4', 0, 'CIS_CLK0/DFTMUX0', 'rear_main'),
+    'rear_wide': ('1-002d', 's5k3p9', None, 'CIS_CLK3/DFTMUX3', 'rear_wide'),
+    'rear_tele': ('6-002d', 's5k3m3', 1, 'CIS_CLK0/DFTMUX0', 'rear_tele'),
+    'front_main': ('2-0010', 's5k3j1', 0, 'CIS_CLK1/DFTMUX1', 'front_main'),
+    'front_aux': ('6-0010', 's5k4ha', None, 'CIS_CLK1/DFTMUX1', 'front_aux'),
+}
+SWITCH_DIR = '/run/nuxel-camera'
+SWITCH_UID = 0  # root-owned daemon path, overridden only by isolated unit tests
+SWITCH_MUTEX = SWITCH_DIR + '/switch.lock'
+SWITCH_OWNER = SWITCH_DIR + '/owner.json'
+
+
+def _lock_dir():
+    path = Path(SWITCH_DIR)
+    require(not path.is_symlink(), 'unsafe camera runtime lock dir')
+    path.mkdir(mode=0o755, parents=True, exist_ok=True)
+    st = path.lstat()
+    require(stat.S_ISDIR(st.st_mode) and st.st_uid == SWITCH_UID and st.st_mode & 0o022 == 0,
+            'untrusted camera runtime lock dir')
+    return path
+
+
+def switch_json():
+    path = Path(SWITCH_OWNER)
+    if not path.exists():
+        return {}
+    require(not path.is_symlink(), 'unsafe camera owner file')
+    data = json.loads(path.read_text())
+    require(isinstance(data, dict), 'invalid camera owner file')
+    return {'sensor': data.get('sensor'), 'pid': data.get('pid')}
+
+
+def _proc_alive(pid):
+    return isinstance(pid, int) and pid > 1 and Path(f'/proc/{pid}/comm').is_file()
+
+
+def _sensor_guard(sensor):
+    require(sensor in ('rear_main', 'rear_wide', 'front_main', 'front_aux', 'rear_tele'),
+            'unknown camera sensor')
+    sysdev, subdev, mux_state, clock, param = SWITCHES[sensor]
+    return sysdev, subdev, mux_state, clock, param
+
+
+def _bound_sensors():
+    result = []
+    for sensor in SWITCHES:
+        if bound('i2c', SWITCHES[sensor][0], 's5k-cis'):
+            result.append(sensor)
+    return sorted(result)
+
+
+def _require_idle():
+    """Refuse every old hot-restore path while a switch lease is live.
+
+    The owner file is audit state and may survive a killed process; the
+    inherited flock is the authoritative liveness check.  In particular, do
+    not let an old restore flag unbind a resource underneath a streaming
+    client.  A stale owner record without a held flock is not a reason to
+    block a verified clean restart."""
+    lock_path = Path(SWITCH_MUTEX)
+    if lock_path.exists():
+        _lock_dir()
+        with open(lock_path, 'a+') as lock:
+            try:
+                fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                raise ValueError('camera busy: another streaming client owns the stack')
+            fcntl.flock(lock.fileno(), fcntl.LOCK_UN)
+    # A stale audit record alone is not a live lease.
+
+
+# Conflicts include the CSIS2/mux peer as well as each shared MCLK peer.
+SWITCH_CONFLICTS = {
+    'rear_main': ('rear_tele',), 'rear_wide': (),
+    'rear_tele': ('rear_main', 'front_main'),
+    'front_main': ('rear_tele', 'front_aux'), 'front_aux': ('front_main',),
+}
+
+# The boot `--apply --switchable` policy arms every qualified endpoint.  The
+# default bound set is rear_main + rear_wide + one front sensor.  A plain
+# conflict-unbind left a displaced rear_main unbound forever after the
+# tele -> front_main -> front_aux chain: the front_main acquire unbound
+# rear_tele (its conflict) but never re-bound the 2L4 that the earlier tele
+# acquire had displaced.  Re-assert the always-on default pair here so the
+# state converges back to the boot default without any manual restore.
+DEFAULT_BOUND = ('rear_main', 'rear_wide')
+
+
+def _desired_bound(selected):
+    """The non-conflicting default endpoints that must be bound with ``selected``."""
+    desired = {selected}
+    for sensor in DEFAULT_BOUND:
+        if (sensor not in SWITCH_CONFLICTS.get(selected, ())
+                and selected not in SWITCH_CONFLICTS.get(sensor, ())):
+            desired.add(sensor)
+    return desired
+
+
+def _restore_complement(selected):
+    """Re-bind the always-on default pair when ``selected`` allows it.
+
+    Runs while the handoff fence is still asserted.  A previously selected,
+    now-idle sensor (e.g. rear_tele after front_aux is chosen) can block the
+    default pair even though it is not in the new selection's own conflict
+    list; unbind such a blocker so the state converges to the boot default
+    {rear_main, rear_wide, <selected front>}.  Returns the endpoints newly
+    bound and the endpoints unbound (both for rollback).
+    """
+    desired = _desired_bound(selected)
+    bound_now = set(_bound_sensors())
+    newly_bound, newly_unbound = [], []
+    # Release any armed, idle endpoint that blocks the desired default set.
+    for sensor in ('rear_tele', 'front_main', 'front_aux', 'rear_main', 'rear_wide'):
+        if sensor in desired or sensor not in bound_now or sensor == selected:
+            continue
+        if any(sensor in SWITCH_CONFLICTS.get(other, ()) or other in SWITCH_CONFLICTS.get(sensor, ())
+               for other in desired):
+            device = SWITCHES[sensor][0]
+            write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', device)
+            wait_unbound(device)
+            bound_now.discard(sensor)
+            newly_unbound.append(device)
+    for sensor in ('rear_main', 'rear_wide'):
+        if sensor not in desired or sensor in bound_now:
+            continue
+        if any(sensor in SWITCH_CONFLICTS.get(other, ()) or other in SWITCH_CONFLICTS.get(sensor, ())
+               for other in bound_now):
+            continue
+        device = SWITCHES[sensor][0]
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', device)
+        wait_driver('i2c', device, 's5k-cis')
+        bound_now.add(sensor)
+        newly_bound.append(device)
+    return newly_unbound, newly_bound
+
+
+def handoff_fence(enable):
+    path = MODULE / 'exynos9820_csis/parameters/handoff'
+    require(path.is_file(), 'installed receiver lacks the kernel handoff fence')
+    path.write_text('Y\n' if enable else 'N\n')
+
+
+def open_camera_clients():
+    """Find users of native nodes only; no signal, permission or device writes."""
+    nodes = set()
+    for node in Path('/sys/class/video4linux').iterdir():
+        name = (node / 'name').read_text().strip()
+        if name.startswith(('s5k', 'csis-')) or name == 'exynos9820-csis capture':
+            nodes.add('/dev/' + node.name)
+    clients = set()
+    for process in Path('/proc').glob('[0-9]*'):
+        try:
+            for fd in (process / 'fd').iterdir():
+                try:
+                    if os.readlink(fd) in nodes:
+                        clients.add(int(process.name))
+                except FileNotFoundError:
+                    pass
+        except FileNotFoundError:
+            pass
+    return sorted(clients)
+
+
+def acquire_switch(sensor):
+    """Lease the entire selection/capture/close transaction, without preemption."""
+    sysdev, subdev, mux_state, clock, param = _sensor_guard(sensor)
+    _lock_dir()
+    lock = open(SWITCH_MUTEX, 'a+')
+    try:
+        fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        lock.close()
+        raise ValueError('camera busy: another streaming client owns the stack')
+    moved = []
+    restored_unbound = []
+    restored = []
+    added = False
+    fenced = False
+    rollback_failed = False
+    try:
+        approval = verify_loaded()
+        require(subdev[3:] in approval, 'sensor firmware is not approved')
+        if sensor in ('rear_tele', 'front_main', 'front_aux') and not bound('i2c', sysdev, 's5k-cis'):
+            policy = MODULE / 's5k_cis/parameters' / param
+            require(policy.exists() and policy.read_text().strip() == 'Y',
+                    f'{sensor} was not armed by the boot policy; load --switchable')
+        handoff_fence(True)
+        fenced = True
+        require(not open_camera_clients(), 'camera busy: close native camera clients before switching')
+        for peer in SWITCH_CONFLICTS[sensor]:
+            device = SWITCHES[peer][0]
+            if bound('i2c', device, 's5k-cis'):
+                write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', device)
+                moved.append(device)
+                wait_unbound(device)
+        if not bound('i2c', sysdev, 's5k-cis'):
+            write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', sysdev)
+            added = True
+            wait_driver('i2c', sysdev, 's5k-cis')
+        # Restore the armed, non-conflicting complement (boot default set)
+        # so a displaced sensor is never left unbound after a switch.
+        restored_unbound, restored = _restore_complement(sensor)
+        actual = set(_bound_sensors())
+        for selected in actual:
+            require(not actual.intersection(SWITCH_CONFLICTS[selected]),
+                    'conflicting camera endpoints remain bound')
+        require(sensor in actual, 'selected camera did not bind')
+        require(subdev_names().count(f'{subdev} {sysdev}') == 1,
+                f'{subdev} subdevice missing or ambiguous')
+        owner = {'sensor': sensor, 'pid': os.getpid(), 'clock': clock,
+                 'mux_state': mux_state, 'bound': sorted(actual)}
+        Path(SWITCH_OWNER).write_text(json.dumps(owner, sort_keys=True) + '\n')
+        handoff_fence(False)
+        fenced = False
+        return lock
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        try:
+            # Undo the complement bindings first, then the selected bind...
+            for device in reversed(restored):
+                if bound('i2c', device, 's5k-cis'):
+                    write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', device)
+                    wait_unbound(device)
+            if added and bound('i2c', sysdev, 's5k-cis'):
+                write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', sysdev)
+                wait_unbound(sysdev)
+            for device in reversed(restored_unbound):
+                if not bound('i2c', device, 's5k-cis'):
+                    write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', device)
+                    wait_driver('i2c', device, 's5k-cis')
+            # ...then restore the endpoints the switch displaced.
+            for device in reversed(moved):
+                if not bound('i2c', device, 's5k-cis'):
+                    write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', device)
+                    wait_driver('i2c', device, 's5k-cis')
+        except (OSError, ValueError, subprocess.CalledProcessError) as rb:
+            rollback_failed = True
+            raise ValueError(f'{exc}; rollback failed, streams remain fenced: {rb}') from exc
+        finally:
+            try:
+                if fenced and not rollback_failed:
+                    handoff_fence(False)
+            finally:
+                lock.close()
+        raise
+
+
+def release_switch(lock, sensor):
+    """Stop-side release. Unbinding is deliberately deferred until the next
+    acquire (or an explicit restore): the last frame's mmap buffers and the
+    CSIS links must remain intact while a client tears down VB2."""
+    _sensor_guard(sensor)
+    path = Path(SWITCH_OWNER)
+    try:
+        if path.exists() and not path.is_symlink():
+            current = json.loads(path.read_text())
+            if current.get('sensor') == sensor and current.get('pid') == os.getpid():
+                path.unlink()
+    finally:
+        lock.close()
+
+
+def switch_status():
+    if not Path(SWITCH_MUTEX).exists():
+        return {'busy': False, 'bound': _bound_sensors(), 'owner': switch_json()}
+    _lock_dir()
+    with open(SWITCH_MUTEX, 'a+') as lock:
+        try:
+            fcntl.flock(lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return {'busy': True, 'owner': switch_json()}
+        return {'busy': False, 'bound': _bound_sensors(), 'owner': switch_json()}
+
+
+def front_main():
+    """Guarded rev26 front S5K3J1 activation on the 2-0010 endpoint.
+
+    The front sensor owns CIS_CLK1/DFTMUX1 (gpc1-5) exclusively and the shared
+    sub-camera select mux (gpg4-3, state 0). It does not share the rear clock,
+    so the rear-main 2L4 stays bound. This only arms the module policy and
+    binds the exact rev26 client; the driver verifies the chip ID."""
+    _require_idle()
+    approval = verify_loaded()
+    require('3j1' in approval, '3J1 firmware is not in the approved manifest')
+    require(not bound('i2c', '2-0010', 's5k-cis'), '2-0010 is already bound')
+    front_shared_clock_param(True)
+    write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', '2-0010')
+    wait_driver('i2c', '2-0010', 's5k-cis')
+    names = subdev_names()
+    require(names.count('s5k3j1 2-0010') == 1, 's5k3j1 subdevice missing after bind')
+    require(any(n.startswith('csis-17050000') for n in names), '3J1 CSIS subdevice missing')
+    print('Front-main 3J1 bound on 2-0010 (CIS_CLK1/DFTMUX1, subcam mux state 0).')
+
+
+def front_main_restore():
+    """Stop front S5K3J1 ownership and disarm the policy."""
+    _require_idle()
+    approval = verify_loaded()
+    require('3j1' in approval, '3J1 firmware is not in the approved manifest')
+    if bound('i2c', '2-0010', 's5k-cis'):
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', '2-0010')
+        wait_unbound('2-0010')
+    front_shared_clock_param(False)
+    require(not bound('i2c', '2-0010', 's5k-cis'), '2-0010 still bound after restore')
+    print('Front-main 3J1 stopped and 2-0010 unbound.')
+
+
+def rear_tele():
+    """Serialized CIS_CLK0/DFTMUX0 hand-off from the rear-main S5K2L4 to the
+    rear-telephoto S5K3M3 on the qualified rev26 6-002d node.
+
+    The two sensors share CIS_CLK0/DFTMUX0 (gpc1-4), so only one may hold the
+    pin. The 2L4 is unbound first so its pinctrl claim is released, then the
+    3M3 is bound through the driver's exact-endpoint policy."""
+    _require_idle()
+    approval = verify_loaded()
+    require('3m3' in approval, '3M3 firmware is not in the approved manifest')
+    require(bound('i2c', '1-002d', 's5k-cis'), 'the approved stack is not loaded (1-002d unbound)')
+    require(not bound('i2c', '6-002d', 's5k-cis'), '6-002d is already bound')
+    tele_shared_clock_param(True)
+    try:
+        if bound('i2c', '0-0010', 's5k-cis'):
+            write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', '0-0010')
+            wait_unbound('0-0010')
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', '6-002d')
+        wait_driver('i2c', '6-002d', 's5k-cis')
+    finally:
+        pass
+    require(bound('i2c', '1-002d', 's5k-cis'), '3P9 lost its binding')
+    names = subdev_names()
+    require(names.count('s5k3m3 6-002d') == 1, 's5k3m3 subdevice missing after hand-off')
+    require(any(n.startswith('csis-17050000') for n in names), '3M3 CSIS subdevice missing')
+    print('Rear-tele 3M3 bound on 6-002d (CIS_CLK0/DFTMUX0 handed off from 2L4).')
+
+
+def rear_tele_restore():
+    """Stop telephoto ownership and hand CIS_CLK0/DFTMUX0 back to the 2L4."""
+    _require_idle()
+    approval = verify_loaded()
+    require('3m3' in approval, '3M3 firmware is not in the approved manifest')
+    if bound('i2c', '6-002d', 's5k-cis'):
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', '6-002d')
+        wait_unbound('6-002d')
+    tele_shared_clock_param(False)
+    if not bound('i2c', '0-0010', 's5k-cis'):
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', '0-0010')
+        wait_driver('i2c', '0-0010', 's5k-cis')
+    require(bound('i2c', '0-0010', 's5k-cis'), '2L4 did not return')
+    names = subdev_names()
+    require(names.count('s5k2l4 0-0010') == 1, 's5k2l4 subdevice missing after restore')
+    print('Rear-tele stopped; 2L4 restored and holds CIS_CLK0/DFTMUX0.')
+
+
+def front_aux():
+    """Guarded rev26 front auxiliary S5K4HA activation on the 6-0010 endpoint.
+
+    The 4HA shares CIS_CLK1/DFTMUX1 (gpc1-5) with the front main 3J1 and is
+    a separate physical sensor on hsi2c_19. Only one of the two may hold the
+    shared clock, so the 3J1 (even if currently bound) is unbound first.
+    The driver verifies the chip ID; this only arms the exact-endpoint
+    policy and binds the rev26 client."""
+    _require_idle()
+    approval = verify_loaded()
+    require('4ha' in approval, '4HA firmware is not in the approved manifest')
+    require(not bound('i2c', '6-0010', 's5k-cis'), '6-0010 is already bound')
+    front_aux_param(True)
+    if bound('i2c', '2-0010', 's5k-cis'):
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', '2-0010')
+        wait_unbound('2-0010')
+    write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', '6-0010')
+    wait_driver('i2c', '6-0010', 's5k-cis')
+    names = subdev_names()
+    require(names.count('s5k4ha 6-0010') == 1, 's5k4ha subdevice missing after bind')
+    require(any(n.startswith('csis-17090000') for n in names), '4HA CSIS subdevice missing')
+    print('Front-aux 4HA bound on 6-0010 (CIS_CLK1/DFTMUX1, 2 lanes, 977 MHz).')
+
+
+def front_aux_restore():
+    """Stop the 4HA and disarm its policy, then hand CIS_CLK1 back to 3J1."""
+    _require_idle()
+    approval = verify_loaded()
+    require('4ha' in approval, '4HA firmware is not in the approved manifest')
+    if bound('i2c', '6-0010', 's5k-cis'):
+        write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', '6-0010')
+        wait_unbound('6-0010')
+    front_aux_param(False)
+    require(not bound('i2c', '6-0010', 's5k-cis'), '6-0010 still bound after restore')
+    print('Front-aux 4HA stopped and 6-0010 unbound.')
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--switchable', action='store_true',
+                        help='arm all five qualified sensors when loading the stack')
+    parser.add_argument('--command', nargs=argparse.REMAINDER,
+                        help='run a capture worker while holding --switch ownership')
+    parser.add_argument('--apply', action='store_true', help='load a previously approved stack')
+    parser.add_argument('--rear-extra', action='store_true',
+                        help='also bind the qualified rear auxiliary S5K3P9 (rev26 1-002d)')
+    parser.add_argument('--rear-tele', action='store_true',
+                        help='hand CIS_CLK0/DFTMUX0 from 2L4 to the qualified S5K3M3 (6-002d)')
+    parser.add_argument('--rear-tele-restore', action='store_true',
+                        help='stop the telephoto hand-off and restore the rear-main 2L4')
+    parser.add_argument('--front-main', action='store_true',
+                        help='bind the qualified front S5K3J1 on rev26 2-0010 (clean-boot "load") '
+                             'or hand CIS_CLK1/DFTMUX1 to the already-qualified stack')
+    parser.add_argument('--front-main-restore', action='store_true',
+                        help='unbind the front S5K3J1 and disarm the front policy')
+    parser.add_argument('--front-aux', action='store_true',
+                        help='hand CIS_CLK1/DFTMUX1 to the qualified front auxiliary S5K4HA (6-0010)')
+    parser.add_argument('--front-aux-restore', action='store_true',
+                        help='unbind the front auxiliary S5K4HA and disarm its policy')
+    parser.add_argument('--switch', choices=tuple(SWITCHES),
+                        help='select an idle qualified sensor; reject a live previous owner')
+    parser.add_argument('--status', action='store_true',
+                        help='report switch lease, bound sensors and active client')
+    args = parser.parse_args()
+    try:
+        require(not args.command or args.switch, '--command requires --switch')
+        require(not args.switchable or args.apply, '--switchable requires --apply')
+        if args.status:
+            print(json.dumps(switch_status(), indent=2, sort_keys=True))
+        elif args.switch:
+            lease = acquire_switch(args.switch)
+            try:
+                print(json.dumps({'sensor': args.switch, 'selected': True,
+                                  'pid': os.getpid()}), flush=True)
+                if args.command:
+                    result = subprocess.run(args.command, pass_fds=(lease.fileno(),))
+                    if result.returncode:
+                        raise ValueError(f'capture worker exited {result.returncode}')
+            finally:
+                release_switch(lease, args.switch)
+        elif args.apply:
+            # A clean boot is still an activation boundary: fence it with the
+            # same lease so a concurrently started streaming client cannot
+            # observe a partially loaded/probing camera stack.
+            _lock_dir()
+            with open(SWITCH_MUTEX, 'a+') as boot_lock:
+                try:
+                    fcntl.flock(boot_lock.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    raise ValueError('camera busy: another streaming client owns the stack')
+                load(rear_extra=args.rear_extra, rear_tele=args.rear_tele,
+                     front_main=args.front_main, front_aux=args.front_aux, switchable=args.switchable)
+        elif args.rear_tele:
+            lease = acquire_switch('rear_tele')
+            release_switch(lease, 'rear_tele')
+        elif args.rear_tele_restore:
+            lease = acquire_switch('rear_main')
+            release_switch(lease, 'rear_main')
+        elif args.front_main:
+            lease = acquire_switch('front_main')
+            release_switch(lease, 'front_main')
+        elif args.front_main_restore:
+            lease = acquire_switch('front_aux')
+            release_switch(lease, 'front_aux')
+        elif args.front_aux:
+            lease = acquire_switch('front_aux')
+            release_switch(lease, 'front_aux')
+        elif args.front_aux_restore:
+            lease = acquire_switch('front_main')
+            release_switch(lease, 'front_main')
+        else:
+            print(json.dumps(manifest(), indent=2, sort_keys=True))
+    except (OSError, ValueError, subprocess.CalledProcessError) as exc:
+        sys.exit(f'camera runtime stopped: {exc}')
