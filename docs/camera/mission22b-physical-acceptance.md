@@ -448,3 +448,79 @@ FAIL / open; the mechanism is isolated to the VC1 tail line count.
 cycle level; but lifecycle for other modes, stills, controls, recording,
 GPU/DMA-BUF and app integration are still open. Intentional reboots 0;
 TWRP flashes 0; unexpected reboots 0.
+
+### 10.7 R4 full-mode certification sweep (auto bus rate, commits 6b9f54f7 / e20986fb / a6821201)
+
+Every streamable mode was run through the mandatory sequence on the handset:
+1/8/30/120/300-frame captures (zero steady-state gaps), ten 8-frame
+start/stop cycles, and a 60 s sustained run at the nominal cadence
+(30 fps → 1800 frames, 24 fps → 1440, 60 fps → 3600, 120 fps → 7200,
+112 fps → 6720). All rows below: receiver_errors=0, dma_errors=0,
+receiver abort counters zero; the sustained fps column is the measured
+`steady_fps`.
+
+**2L4 rear main (11/11 streamable; A00 4032×3024 is ENUM_ONLY by design).**
+A05 2016×1512 30.03; A01 4032×2268@60 60.06 (also 300-frame, 20 cycles,
+30↔60, uniqueness 60/60); A02 4032×2268 30.05; A08 4032×3024@24 24.03;
+A04 3024×3024 30.03; A11 3024×3024@24 24.03; A03 4032×1908 30.07;
+A10 4032×1908@24 24.03; A09 4032×2268@24 24.03; A06 2016×1134 30.03;
+A07 1504×1504 30.03.
+
+**3P9 rear ultrawide (14/14).** A10 2304×1728@60 60.05; A00 4608×3456@30
+30.02; A01 4608×2592@30 30.02; A02 4608×2240@30 30.02; A03 4608×2184@30
+30.02; A04 3456×3456@30 30.02; A05 4608×3456@24 24.02; A06 4608×2592@24
+24.02; A07 4608×2240@24 24.02; A08 4608×2184@24 24.02; A09 3456×3456@24
+24.02; A11 2304×1296@60 60.0; A12 1728×1728@60 60.0; A13 1152×864@112
+112.0 (1/8/30/120/300 + 10 cycles pass; the 60 s run hit the intermittent
+FRM_END-loss abort recorded in 10.8 and was fixed by a6821201 — re-run
+pending).
+
+**3J1 front main (19/19).** A12 3648×2736 30.24; A14 1824×1368 30.28;
+A00 3648×2736 30.07; A01 2736×2736 30.07; A02 3968×2232 30.08;
+A03 3968×1880 30.08; A04 2944×2208 30.07; A05 3216×1808 30.08;
+A06 3216×1528 30.08; A07 2208×2208 30.07; A08 1824×1368 PD 30.05;
+A13 3968×2232 nonPD 30.24; A15 1472×1104 30.05; A16 1616×904 30.05;
+A17 1616×768 30.05; A18 1104×1104 30.05; A19 3648×2736@60 60.05;
+A20 3968×2232@60 60.03 (2 buffer-starvation drops in 3600 frames);
+A21 3216×2208 30.07.
+
+**4HA front auxiliary (7/7).** A00 3104×2326@24 24.02; A01 2744×2056@30
+30.03; A02 3104×1746@24 24.09; A03 3104×1746@30 30.05; A04 3104×1472@24
+24.09; A05 2328×2328@24 24.09; A06 768×576@120 119.8 (short sequences
+1/8/30/120/300 clean; the 60 s run had 11–12 dropped frames, 3–4 % —
+buffer starvation at 120 fps with a 4-buffer queue).
+
+**3M3 rear telephoto (8/9).** A00 4032×3024 30.04; A05 2016×1512 30.06;
+A01 4032×2268 30.04; A02 4032×1960 30.04; A03 4032×1908 30.04;
+A04 3024×3024 30.04; A07 1920×1080@60 60.24; A09 2016×1134 30.05.
+A06 1504×1504 remains FAIL (VC1 PDAF-tail VRESOL_MISMATCH, §10.5).
+
+### 10.8 Intermittent DMA IRQ abort — root cause and fix
+
+Long 60 s runs (5–15 % of attempts) aborted with all error counters zero.
+A DMA_INT_SRC event ring plus fail_reason codes in the debugfs dump
+(commit e20986fb) showed the sequence: `0x101 (FRM_END+LINE_END)` →
+`0x11 (FRM_START+LINE_END)` → `0x111 (START+END+LINE_END)` → `0x11` →
+abort. The DMA status bits are level-type: when the IRQ is serviced after
+a whole frame has passed, FRM_START of the next frame and FRM_END of the
+previous share one status word, and two same-type events coalesce into a
+single bit (a lost FRM_END). The handler treated that as fatal
+(`fail_reason 4`/`3`).
+
+Fixes in e20986fb (re-read after W1C; LINE_END-only status ignored;
+start-then-end ordering when both bits are in one snapshot) and a6821201
+(a FRM_START while a frame is active now completes the in-flight frame
+and starts the new one — the vendor's LOST_FE recovery). After a6821201:
+10/10 consecutive 1800-frame 60 s runs of 3J1 1616×768 (previously failing
+~1 in 2) and 6/6 of 3P9 4608×2240@30 (previously aborting 2 in 10)
+complete; the remaining occasional gaps are single buffer-starvation
+drops (no queued replacement), not aborts.
+
+### 10.9 R4 remaining gates (not yet executed)
+
+Stills (native full-res JPEG/RAW/DNG), hardware controls (AF/OIS/EIS/
+exposure/gain/WB/HDR/flash/torch), software recording profiles, GPU/
+DMA-BUF/MemFd stage measurements, app integration (V4L2/PipeWire/portal/
+GTK/PWA), 600 s high-load and the 60 fps extra lifecycle items beyond
+the 20 cycles / 30↔60 transitions done for 2L4-A01. 3M3-A06 stays FAIL.
+`MISSION_22_BLOCKED`; no reboot/TWRP/flash this session.
