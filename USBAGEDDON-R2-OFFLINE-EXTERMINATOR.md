@@ -99,3 +99,28 @@ Confirmed from the pinned source (`sound/usb/pcm.c`):
 Await isolated ARM64 Image.gz+dtbs baseline build; then apply the native-UAC
 config to a copy of the out tree and rebuild incrementally (only
 `sound/usb/*` recompiles); record artifacts + sha256; update PR #131.
+
+## Integration validation (isolated, read-only)
+
+Fetched snapshots (see Identities). `git merge-tree --write-tree` against HEAD:
+
+- `origin/cs/pwn-tel-in-final` -> clean merge (no conflicts).
+- `origin/cs/pwn-ear-final` -> clean merge (no conflicts).
+- `origin/main` -> clean merge (no conflicts).
+- `origin/cs/pwn-cam-final` -> ONE conflict: `kernel/s10plus/build-kernel.sh`.
+
+Conflict is mechanical: both CAM and USB-C insert their own block right after the
+shared `capability fragment applied + olddefconfig` anchor. Resolution (computed and
+`bash -n` verified) is to keep BOTH blocks in order: CAM `ENABLE_CAMERA` config
+delta block first (closed with `fi`), then the USB-C `NUXEL_USBC_NATIVE` opt-in
+block. The integrated `services/nuxel-s10/bin/nuxel-audio-route.sh` (tel/ear + usbc)
+and `nuxel_audio_outputs.py` auto-merge cleanly and pass `sh -n`.
+
+Final-round reconciliation for the integration owner:
+1. Land CAM #126 first; port the `NUXEL_USBC_NATIVE` block into the CAM builder
+   directly after the camera config-delta block (keep both `fi`s).
+2. Integrate #133 telephony signalling/presentation before #132 receiver; then #131.
+3. `nuxel-usbc-native.fragment` and the candidate builder are also on this branch;
+   the CAM `cs/pwn-cam-final` tree does not yet contain them.
+4. Re-run the 47 USB tests + `bash -n`/`sh -n` after the combined merge and re-verify
+   kernel config delta on the reconciled builder.
