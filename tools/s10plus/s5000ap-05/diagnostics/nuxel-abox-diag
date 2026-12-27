@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Read-only ABOX / receiver duplex evidence collector for a handset owner.
+
+This tool is intentionally passive: it only reads ALSA state, debugfs/sysfs
+and bounded journal excerpts.  It never calls a mixer writer, never places or
+answers calls, never records audio, and never restarts a service.  Run it as a
+root diagnostic helper on the SM-G975F and compare snapshots by label:
+
+    nuxel-abox-diag --label speaker-duplex --output /tmp/abox-speaker.json
+    nuxel-abox-diag --label receiver --output /tmp/abox-receiver.json
+    nuxel-abox-diag --label receiver-mic --output /tmp/abox-receiver-mic.json
+    nuxel-abox-diag --label idle-after-call --output /tmp/abox-idle.json
+
+The output is a compact JSON object with source paths and observed values.
+No acoustic result is inferred from a counter, register value or mixer read.
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import re
+import shlex
+import subprocess
+import sys
+from pathlib import Path
+
+SCHEMA = "nuxel.abox-diagnostic/1"
+DEFAULT_CARD = "beyondmadera"
+MAX_BYTES = 400_000
+MAX_LINES = 600
+
+
+def _run(argv, timeout=12):
+    try:
+        p = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return {"rc": p.returncode, "out": _bounded(p.stdout, MAX_BYTES), "err": _bounded(p.stderr, 20000)}
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"rc": -1, "out": "", "err": str(e)}
+
+
+def _bounded(text, limit):
+    data = (text or "").encode("utf-8", "replace")
+    if len(data) <= limit:
+        return data.decode("utf-8", "replace")
+    return data[:limit].decode("utf-8", "replace") + "\n[truncated]\n"
+
+
+def _read(path, limit=MAX_BYTES):
+    try:
+        data = Path(path).read_bytes()
+    except OSError as e:
+        return {"path": str(path), "error": str(e)}
+    if len(data) > limit:
+        data = data[:limit] + b"\n[truncated]\n"
+    return {"path": str(path), "text": data.decode("utf-8", "replace")}
+
+
+def card_identity(card_id):
+    text = _read("/proc/asound/cards").get("text", "")
+    found = None
+    for line in text.splitlines():
+        m = re.match(r"\s*(\d+)\s+\[([^\]]+)\]", line)
+        if m and card_id.lower() in m.group(2).lower().replace("-", ""):
+            found = {"index": m.group(1), "bracket": m.group(2).strip(), "line": line.strip()}
+            break
+    return {"expected_id": card_id, "found": found, "raw": text[:4000]}
+
+
+def mixer_snapshot(index):
+    controls = _run(["amixer", "-c", str(index), "controls"])
+    wanted = re.compile(
+        r"NSRC[0-9]|SIFM[0-9]|SPUM ASRC[0-9]|SPUS ASRC[0-9]|UAIF[0-9]|"
+        r"RDMA1|WDMA1|SPKDAT1|SPKAMP|AMP (Mute|Enable Switch|PCM Gain)|Left AMP|Right AMP|"
+        r"HPOUT|DSP1 Firmware|DSP1 Preload", re.I)
+    readings = []
+    for line in controls.get("out", "").splitlines():
+        if not wanted.search(line):
+            continue
+        m = re.search(r"numid=(\d+)", line)
+        name = re.search(r"name='([^']+)'", line)
+        if not name:
+            continue
+        item = {"numid": int(m.group(1)) if m else None, "name": name.group(1)}
+        if m:
+            r = _run(["amixer", "-c", str(index), "cget", f"numid={m.group(1)}"])
+        else:
+            r = _run(["amixer", "-c", str(index), "cget", f"name={name.group(1)}"])
+        item["rc"] = r["rc"]
+        # Keep the value line and enum text only; the full cget is bounded.
+        item["detail"] = _bounded((r["out"] + r["err"])[:4000], 4000)
+        readings.append(item)
+    return {"controls_rc": controls["rc"], "control_count": len(controls.get("out", "").splitlines()),
+            "relevant": readings}
+
+
+def pcm_snapshot(index):
+    out = {}
+    for dev in ("1p", "13c"):
+        base = Path("/proc/asound") / f"card{index}" / f"pcm{dev}"
+        entry = {"path": str(base)}
+        for name in ("info", "sub0/status", "sub0/hw_params"):
+            p = base / name
+            if p.exists():
+                entry[name] = _bounded(p.read_text(errors="replace"), 12000)
+            else:
+                entry[name] = None
+        out[dev] = entry
+    return out
+
+
+def debug_snapshot(card_id):
+    paths = [
+        f"/sys/kernel/debug/asoc/{card_id}/dapm",
+        "/sys/kernel/debug/asoc/beyond-madera/dapm",
+        "/sys/kernel/debug/abox",
+        "/sys/kernel/debug/abox/log-00",
+        "/sys/kernel/debug/abox/dump_auto_stop",
+        "/sys/devices/platform/18c50000.abox/calliope_version",
+        "/sys/devices/platform/18c50000.abox/power/control",
+    ]
+    return {p: _read(p, 120000) for p in paths}
+
+
+def proc_grep(pattern, paths, limit=200):
+    rx = re.compile(pattern, re.I)
+    result = []
+    for raw in paths:
+        p = Path(raw)
+        if not p.exists():
+            continue
+        try:
+            with p.open("r", errors="replace") as fh:
+                for n, line in enumerate(fh):
+                    if n >= 8000 or len(result) >= limit:
+                        break
+                    if rx.search(line):
+                        result.append(line.rstrip()[:400])
+        except OSError:
+            continue
+    return result[:limit]
+
+
+def journal_snapshot():
+    # Only bounded, already-sanitized service events.  No full journal dump.
+    r = _run([
+        "journalctl", "-b", "-n", "400", "--no-pager", "-o", "cat",
+        "-u", "nuxel-radiod", "-u", "nuxel-audio-route", "-u", "nuxel-mic-route",
+    ], timeout=15)
+    lines = [x for x in r["out"].splitlines()
+             if re.search(r"audio_route|audio_call|voice_audio|NSRC|SIFM|DSP1|alsa|i2c|error|fail", x, re.I)]
+    return {"rc": r["rc"], "matches": [x[:400] for x in lines[:160]], "error": r["err"][:2000]}
+
+
+def state_files():
+    paths = [
+        "/run/nuxel-radio/call-audio.state", "/run/nuxel-call-audio.state",
+        "/run/nuxel-audio-route.state", "/run/nuxel-mic-route.state",
+    ]
+    return {p: _read(p, 8000) for p in paths}
+
+
+def status_from_snapshot(card):
+    mixer = card["mixer"]["relevant"]
+    names = {x["name"]: x for x in mixer}
+    ns = {}
+    for n, x in names.items():
+        m = re.search(r"NSRC(\d+)", n)
+        if m:
+            details = x.get("detail", "")
+            value = ""
+            mv = re.search(r"values=([^\\n]+)", details)
+            if mv:
+                value = mv.group(1).strip()
+            ns[f"NSRC{m.group(1)}"] = value
+    return {
+        "nsrc_observed": ns,
+        "evidence_scope": "read-only snapshot; not acoustic proof",
+        "required_counter_fields": ["playback_frames", "capture_frames", "playback_xruns", "capture_xruns"],
+    }
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--label", default="snapshot", help="human-readable comparison label")
+    ap.add_argument("--card-id", default=DEFAULT_CARD)
+    ap.add_argument("--output", "-o", help="write JSON atomically to this path")
+    ap.add_argument("--no-journal", action="store_true")
+    args = ap.parse_args(argv)
+    card = card_identity(args.card_id)
+    index = card["found"]["index"] if card["found"] else None
+    doc = {
+        "schema": SCHEMA,
+        "label": args.label,
+        "captured_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
+        "hostname": os.uname().nodename,
+        "kernel": os.uname().release,
+        "card": card,
+        "mixer": mixer_snapshot(index) if index is not None else {"error": "card not found"},
+        "pcm": pcm_snapshot(index) if index is not None else {},
+        "debugfs_sysfs": debug_snapshot(args.card_id),
+        "proc_audio": {
+            "asoc_cards": _read("/proc/asound/cards"),
+            "asoc_pcms": _read("/proc/asound/pcm"),
+            "asoc_devices": _read("/proc/asound/devices"),
+            "mixer_matches": proc_grep(r"NSRC|SIFM|UAIF|RDMA|WDMA|SPKDAT|AMP|DSP1", ["/proc/asound/card0/status"]),
+        },
+        "state": state_files(),
+        "radiod_errors": [] if args.no_journal else journal_snapshot(),
+    }
+    doc["observed"] = status_from_snapshot(doc["mixer"])
+    payload = json.dumps(doc, indent=2, sort_keys=True) + "\n"
+    if args.output:
+        out = Path(args.output)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        tmp = out.with_suffix(out.suffix + ".tmp")
+        tmp.write_text(payload)
+        tmp.replace(out)
+    else:
+        sys.stdout.write(payload)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
