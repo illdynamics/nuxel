@@ -38,6 +38,21 @@ class NativeTests(unittest.TestCase):
                                         env=dict(os.environ, KOUT=str(self.root)), capture_output=True)
                 self.assertEqual(result.returncode == 0, valid, (path, cfg, result.stderr))
 
+    def test_bluetooth_after_usb(self):
+        def endpoint(kind):
+            return dict(kind=kind, id=kind, stable_id=kind, available=True)
+        endpoints = [endpoint(k) for k in ('speaker', 'bluetooth', 'usb')]
+        for expected in ('usb', 'bluetooth', 'speaker'):
+            decision = policy.choose_output(endpoints, 'automatic', None, 'speaker')
+            self.assertEqual(decision['target']['kind'], expected)
+            endpoints.pop()
+        backend = Mock()
+        manager = policy.AudioOutputManager(root=str(self.root), backend=backend)
+        manager._last_sinks = [dict(name='prior', volume={'mono': {'value': 65536}})]
+        for kind in ('usb', 'bluetooth'):
+            manager._copy_volume_and_mute('prior', dict(kind=kind, node_name=kind, volume_percent=0))
+            backend.set_volume.assert_called_with(kind, 0)
+
     def test_marker(self):
         path = self.root / 'state'
         self.assertFalse(policy._active_marker(path))

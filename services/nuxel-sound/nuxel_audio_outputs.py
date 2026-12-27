@@ -426,17 +426,31 @@ def choose_output(endpoints: Iterable[Dict[str, Any]], mode: str,
                 "reason": "automatic: verified HDMI audio endpoint became available; selected %s"
                           % hdmi.get("description"),
                 "fallback": False}
+    # Bluetooth A2DP is an intentional external media route, like a wired
+    # headset: when it becomes available, prefer it over the built-in speaker.
+    # (HDMI and analog priorities above remain unchanged, and manual choices
+    # always win.)  A disconnected device simply leaves the endpoint table and
+    # the speaker fallback below is applied again.
+    bluetooth = sorted((e for e in available.values() if e.get("kind") == KIND_BLUETOOTH),
+                       key=lambda e: str(e.get("stable_id") or e.get("id")))
+    if bluetooth:
+        target = next((e for e in bluetooth if e.get("stable_id") == current_id),
+                      bluetooth[0])
+        return {"target": target, "reason_code": "automatic-bluetooth",
+                "reason": "automatic: Bluetooth audio output available; selected %s"
+                          % target.get("description"),
+                "fallback": False}
     target = pick([fallback_id, current_id])
     if target is None:
         target = speaker
     if target is None:
-        for kind in (KIND_BLUETOOTH, KIND_USB, KIND_OTHER):
+        for kind in (KIND_USB, KIND_OTHER):
             target = next((e for e in available.values() if e.get("kind") == kind), None)
             if target is not None:
                 break
     if target is not None:
         return {"target": target, "reason_code": "automatic-fallback",
-                "reason": "automatic: no HDMI audio; selected %s" % target.get("description"),
+                "reason": "automatic: no external audio; selected %s" % target.get("description"),
                 "fallback": True}
     return {"target": None, "reason_code": "automatic-no-output",
             "reason": "automatic: no usable physical output is available",
@@ -831,10 +845,23 @@ class AudioOutputManager:
         old_vol = _volume_percent(old)
         # A speaker listening level is not a safe initial headset level.
         # Preserve subsequent headset adjustments; cap only a transition in.
-        if old_vol is not None and target.get("kind") == KIND_USB:
-            target_vol = target.get("volume_percent")
-            old_vol = min(old_vol, target_vol if target_vol is not None else 20, 20)
+        if target.get("kind") == KIND_USB:
+            if old_vol is not None:
+                old_vol = min(old_vol, target.get("volume_percent") or 20, 20)
+        elif target.get("kind") == KIND_BLUETOOTH:
+            # A speaker may have been left at 100% for the phone loudspeaker;
+            # the JBL/headset has its own much louder transducer.  Never blast
+            # a newly connected Bluetooth output at full scale; preserve the
+            # device's own level when it already has a safe listening level.
+            old_vol = min(old_vol if old_vol is not None else 50,
+                          target.get("volume_percent") or 50, 50)
+            old_vol = max(old_vol, 10)
         old_mute = bool(old.get("mute", False))
+        # Neither an explicit zero on the destination nor a silent previous
+        # output is missing data. Retain silence across headset changes.
+        if target.get("kind") in (KIND_USB, KIND_BLUETOOTH):
+            if target.get("volume_percent") == 0 or _volume_percent(old) == 0:
+                old_vol = 0
         if target.get("kind") == KIND_USB:
             old_mute = old_mute or bool((self._sink_by_name(target_name) or {}).get("mute"))
         if old_vol is not None:

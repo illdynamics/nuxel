@@ -6,6 +6,8 @@ Branch cs/pwn-usbc-final started at e3b5822f72e0b040b8cb03ed000fb1ba3f0b6b03. Im
 
 ## Changed files
 
+The follow-up to 715af74df9ce0ddedf3b4be135014b1ae1296506 integrates main’s Bluetooth priority and transition cap in nuxel_audio_outputs.py and adds test_native.py coverage for fallback and preserving explicit zero levels.
+
 - kernel/s10plus/build-kernel.sh
 - tools/hardware/usb-c-audio/build-kernel-candidate.sh
 - services/nuxel-sound/nuxel-usb-audio
@@ -22,7 +24,7 @@ Digital USB Audio Class only. The historical Samsung 04e8:a05e card enumerated w
 
 Repaired both syntactically broken builders, removed duplicated build tails and gated host, dual role, gadget and UAC configuration. No new kernel patch, DT change or general PM change. The normal builder retains its patch ordering and parity checks. Static internal PipeWire nodes and WirePlumber remain in place. The helper validates USB IDs, deduplicates per card/PCM/direction, excludes monitors, creates plughw nodes at 48 kHz S16, and requires an explicit microphone source_name preference before moving capture from the former default. It leaves unrelated recordings alone. New USB sessions cap at 20% and check every channel. Previous non-USB fallback is preserved. Media health skips USB and Bluetooth defaults. Radio markers defer policy changes. Amp pause remains best effort on removal. Server auto-routing can precede userspace notification, so privacy timing still needs live testing. The launcher token gate now includes lock-controls and its fixture uses exact leg IDs.
 
-Passed 21 unittest cases and nine standalone Python test functions, including temporary Notes fixtures, authority and cleanup. pytest was unavailable so those functions ran directly. Both builders passed bash -n, the route script passed sh -n, Python compilation and diff whitespace checks passed. Config fixtures tested missing host support, missing/modular UAC and enabled/modular offload. No kernel compilation or actual downstream patch application here.
+Passed 22 unittest cases and nine standalone Python test functions, including temporary Notes fixtures, authority and cleanup. pytest was unavailable so those functions ran directly. Both builders passed bash -n, the route script passed sh -n, Python compilation and diff whitespace checks passed. Config fixtures tested missing host support, missing/modular UAC and enabled/modular offload. No kernel compilation or actual downstream patch application here.
 
 ~~~sh
 python3 -m pytest -q tests/hardware/usb-c-audio
@@ -73,7 +75,7 @@ Work only on cs/pwn-usbc-final. Read this handoff, pwn-usbc-final-implementation
 
 ## Coordination and rollback
 
-Use an exclusive device window after CAMAGEDDON. This review used main 432526f051b211a0d670d5e04b3ecc59ff437115 and incoming telephony 26709b360bbee65c196f17f22ff9b38a2c4fad6a as references. Neither was merged. Integrate camera #126 first. Preserve camera's kernel builder, capability fragments, DT and nuxel-audio-session.sh. Port only the native UAC opt-in block to that builder after olddefconfig. Preserve camera's pwn-cam-final-current-state.md and rename the historical #132 receiver ledger at integration. Integrate #133's signalling and presentation before #132, then #131. #133 owns the radio proxy, dialer, incoming watcher, lock controls and packaging. Its changed file list had no direct overlap with these new commits. Keep its call-ID semantics. Both audio changes touch services/nuxel-s10/bin/nuxel-audio-route.sh in separate hunks. A local three-way merge and sh -n passed for that file. Retain both the call lock and external sink checks. Validate the integrated tree before deployment. No whole-tree merge was tested.
+Use an exclusive device window after CAMAGEDDON. This review used main 432526f051b211a0d670d5e04b3ecc59ff437115 and incoming telephony 26709b360bbee65c196f17f22ff9b38a2c4fad6a as references. Neither was merged. Integrate camera #126 first. Preserve camera's kernel builder, capability fragments, DT and nuxel-audio-session.sh. Port only the native UAC opt-in block to that builder after olddefconfig. Preserve the existing main and camera ledgers at pwn-cam-final-current-state.md and use pwn-ear-final-current-state.md for the #132 receiver ledger. Integrate #133's signalling and presentation before #132, then #131. #133 owns the radio proxy, dialer, incoming watcher, lock controls and packaging. Its changed file list had no direct overlap with these new commits. Keep its call-ID semantics. Both audio changes touch services/nuxel-s10/bin/nuxel-audio-route.sh in separate hunks. A local three-way merge and sh -n passed for that file. Retain both the call lock and external sink checks. Validate the integrated tree before deployment. No whole-tree merge was tested.
 
 On the handset, as root with the owner present and no live call, identify the installed units and paths first. Do not copy a partial checkout over newer phone sources. Keep logs local and redact subscriber data.
 
