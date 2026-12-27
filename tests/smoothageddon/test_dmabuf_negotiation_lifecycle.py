@@ -227,6 +227,150 @@ finally:
         except OSError: pass
 
 # ---------------------------------------------------------------------------
+# 2a. Production display allocator: every error path closes descriptors, and
+#     a real host memfd is sealed/returned with the requested page-rounded size.
+# ---------------------------------------------------------------------------
+alloc_body = "\n".join(line for line in alloc.splitlines() if not line.startswith("#include "))
+err_alloc_c = r"""
+#define _GNU_SOURCE
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdarg.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <unistd.h>
+#include <linux/udmabuf.h>
+static int st_memfd = 100, st_ftruncate = 0, st_fcntl = 0;
+static int st_open = 101, st_ioctl = 102, st_ioctl_errno = 0;
+static int closed[32], nclosed = 0;
+static int st_memfd_create(const char *n, unsigned flags) {
+    (void)n; (void)flags; return st_memfd;
+}
+#define memfd_create st_memfd_create
+static int st_ftruncate_fn(int fd, off_t len) { (void)fd; (void)len; return st_ftruncate; }
+#define ftruncate st_ftruncate_fn
+static int st_fcntl_fn(int fd, int cmd, ...) { (void)fd; (void)cmd; return st_fcntl; }
+#define fcntl st_fcntl_fn
+static int st_open_fn(const char *p, int f) { (void)p; (void)f; return st_open; }
+#define open st_open_fn
+static int st_ioctl_fn(int fd, unsigned long req, void *p) {
+    (void)fd; (void)req; (void)p;
+    if (st_ioctl < 0) errno = st_ioctl_errno;
+    return st_ioctl;
+}
+#define ioctl st_ioctl_fn
+static int st_close(int fd) {
+    if (nclosed < (int)(sizeof closed / sizeof closed[0])) closed[nclosed++] = fd;
+    return 0;
+}
+#define close st_close
+""" + alloc_body + r"""
+static void reset(void) {
+    st_memfd=100; st_ftruncate=0; st_fcntl=0; st_open=101; st_ioctl=102;
+    st_ioctl_errno=0; nclosed=0;
+}
+static int closed_fd(int fd) {
+    for (int i=0; i<nclosed; i++) if (closed[i] == fd) return 1;
+    return 0;
+}
+int main(void) {
+    unsigned pitch=0; size_t size=0;
+    reset();
+    assert(nuxel_dmabuf_alloc(720, 1520, &pitch, &size) == 102);
+    assert(pitch == 2880 && closed_fd(100) && closed_fd(101));
+    reset(); st_memfd = -1;
+    assert(nuxel_dmabuf_alloc(64, 64, &pitch, &size) == -1 && nclosed == 0);
+    reset(); st_ftruncate = -1;
+    assert(nuxel_dmabuf_alloc(64, 64, &pitch, &size) == -1
+           && closed_fd(100) && !closed_fd(101));
+    reset(); st_fcntl = -1;
+    assert(nuxel_dmabuf_alloc(64, 64, &pitch, &size) == -1 && closed_fd(100));
+    reset(); st_open = -1;
+    assert(nuxel_dmabuf_alloc(64, 64, &pitch, &size) == -1 && closed_fd(100));
+    reset(); st_ioctl = -1; st_ioctl_errno = EINVAL; errno = 0;
+    assert(nuxel_dmabuf_alloc(64, 64, &pitch, &size) == -1 && errno == EINVAL
+           && closed_fd(100) && closed_fd(101));
+    return 0;
+}
+"""
+real_memfd_c = r"""
+#define _GNU_SOURCE
+#include <assert.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <limits.h>
+#include <stdint.h>
+#include <stdlib.h>
+#include <sys/eventfd.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
+#include <sys/stat.h>
+#include <unistd.h>
+#include <linux/udmabuf.h>
+static uint32_t seen_flags = 0;
+static int st_open(const char *p, int f) {
+    (void)p; (void)f;
+    return eventfd(0, EFD_CLOEXEC);
+}
+static int st_ioctl(int allocfd, unsigned long req, void *arg) {
+    (void)allocfd;
+    struct udmabuf_create *u = arg;
+    assert(req == UDMABUF_CREATE);
+    seen_flags = u->flags;
+    return dup((int)u->memfd);
+}
+#define open st_open
+#define ioctl st_ioctl
+""" + alloc_body + r"""
+int main(void) {
+    unsigned pitch=0; size_t size=0;
+    int fd = nuxel_dmabuf_alloc(720, 1520, &pitch, &size);
+    assert(fd >= 0 && pitch == 2880);
+    struct stat st;
+    assert(fstat(fd, &st) == 0 && (size_t)st.st_size == size);
+    int seals = fcntl(fd, F_GET_SEALS);
+    assert(seals >= 0 && (seals & (F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL))
+           == (F_SEAL_SHRINK | F_SEAL_GROW | F_SEAL_SEAL));
+    assert((seen_flags & UDMABUF_FLAGS_CLOEXEC) != 0);
+    long page = sysconf(_SC_PAGESIZE);
+    assert(size == ((size_t)pitch * 1520 + page - 1) / page * page);
+    close(fd);
+    return 0;
+}
+"""
+for label, code in (("display allocator error-path", err_alloc_c),
+                    ("display allocator real host memfd", real_memfd_c)):
+    cf = Path("/tmp") / ("smooth_display_alloc_%d_%s.c" % (
+        __import__("os").getpid(), label.rsplit(" ", 1)[-1].replace("-", "_")))
+    cf.write_text(code)
+    binf = cf.with_suffix("")
+    try:
+        for variant, extra in ((label, ()),
+                               ("ASan+UBSan " + label,
+                                ("-fsanitize=address,undefined", "-fno-omit-frame-pointer"))):
+            out = binf.with_name(binf.name + ("_san" if extra else ""))
+            r = subprocess.run(["cc", "-std=gnu11", "-O1", "-g", *extra,
+                                "-Wall", "-Wextra", "-Werror", str(cf), "-o", str(out)],
+                               capture_output=True, text=True)
+            check(variant + " compiles on the host", r.returncode == 0, r.stderr[-400:])
+            if r.returncode == 0:
+                rr = subprocess.run([str(out)], capture_output=True, text=True, env=san_env)
+                check(variant + (" closes every descriptor and preserves sealed memfd"
+                                 if "real host" in label else
+                                 " closes every descriptor on every error path"),
+                      rr.returncode == 0, rr.stderr[-400:])
+            try: out.unlink()
+            except OSError: pass
+    finally:
+        for x in (cf, binf):
+            try: x.unlink()
+            except OSError: pass
+
+# ---------------------------------------------------------------------------
 # 2b. Production camera gpu_dmabuf_alloc(): real error-path/descriptor cleanup.
 # ---------------------------------------------------------------------------
 isp = ISP.read_text()
