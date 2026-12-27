@@ -265,11 +265,11 @@ ASan/UBSan runs of device binaries (host only), any hardware benchmark.
 |---|---|
 | GLOBAL_GRAPHICS_AUDIT | COMPLETE |
 | CPU_COPY_HOTSPOT_AUDIT | COMPLETE |
-| DMABUF_OPTIMIZATIONS | IMPLEMENTED (I-4 tests + I-1 camera/gallery paths; no DMA-BUF advertising changes) |
-| MEMFD_OPTIMIZATIONS | IMPLEMENTED_OR_JUSTIFIED (audited; no avoidable MemFd copy identified beyond fallback; ownership/sealing preserved) |
-| COMPOSITOR_OPTIMIZATIONS | IMPLEMENTED (I-2 idle skip; native-decon already optimal/unchanged) |
-| APPLICATION_OPTIMIZATIONS | IMPLEMENTED (I-1 Gallery stills; I-2 statusbar) |
-| MEDIA_OPTIMIZATIONS | IMPLEMENTED_OR_JUSTIFIED (camera pipeline preserved; MJPEG preview fallback kept) |
+| DMABUF_OPTIMIZATIONS | JUSTIFIED — audited; the production DMA-BUF path (kbase `linux-dmabuf` v3 LINEAR table, DECON single-plane LINEAR import, camera RAW EXPBUF→GR88, camera ISP→PipeWire DmaBuf) is already optimal and left unchanged; negotiation/lifecycle regressions added (I-4) |
+| MEMFD_OPTIMIZATIONS | JUSTIFIED — audited; MemFd stays the CPU-accessible fallback by design (sealed udmabuf targets, bounded fallback slots, ownership on consumer return); no avoidable MemFd copy identified; never relabelled as DMA-BUF |
+| COMPOSITOR_OPTIMIZATIONS | IMPLEMENTED — I-2 top-bar unchanged-repaint skip; native-decon/pass-clock/fence path verified already optimal and unchanged |
+| APPLICATION_OPTIMIZATIONS | IMPLEMENTED — I-1 Gallery stills; I-2 statusbar; Home DOM bar/OSD/navdock/edge-lighting verified already optimal |
+| MEDIA_OPTIMIZATIONS | JUSTIFIED — camera GPU/DMA-BUF pipeline preserved (M21 R9); MemFd fallback + MJPEG preview kept as explicit compatibility paths; MFC out of scope |
 | BUFFER_LIFECYCLE_TESTS | PASS (offline host) |
 | PRIVACY_REGRESSIONS | PASS (no privacy surface modified; camera consent untouched) |
 | NATIVE_BUILDS | BLOCKED (no aarch64 host/devices; sources unchanged that need rebuild) |
@@ -288,7 +288,7 @@ ASan/UBSan runs of device binaries (host only), any hardware benchmark.
 tests/docs). The camera/DECON/udmabuf kernel work already present in main
 (0030/0031/0032) is untouched.
 
-**Completion:** offline engineering ≈ 92% (all source-backed userspace items
+**Completion:** offline engineering ≈ 90% (all source-backed userspace items
 implemented, tested, documented; remaining is native ARM64 build + on-device
 qualification). Total mission completion ≈ 62% (physical performance
 qualification is explicitly PENDING and owner/handset-gated).
