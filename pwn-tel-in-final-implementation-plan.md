@@ -39,3 +39,11 @@ so the existing 48k->8k path is reused unchanged.
 
 Do NOT merge to main until owner verifies a real call reaches ACTIVE with
 two-way audio.
+
+
+## R2 (2026-12-27)
+Implementation and offline gate evidence are now in
+`TELEPHONAGEDDON-R2-RESURRECTAGEDDON.md`. The remaining executable gates are
+handset presentation, manual answer/ACK/ACTIVE, acoustic duplex, locked/suspend
+and registration-recovery qualification, all requiring owner authorization.
+Do not merge PR #133 or deploy the historical x86-64 diagnostic binary.

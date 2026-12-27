@@ -2,7 +2,9 @@
 Date: 2026-12-14. Branch: cs/pwn-tel-in-final. Target: S10+ beyond2lte, native Linux, zero Android userspace.
 
 ## FINAL BOSS — PCMA/G.711 A-law answer implemented (Option 1)
-Status: IMPLEMENTED + offline-verified + deployed to Nuxel. Pending live owner test.
+Status: offline implementation and host/ARM64 build verification reconstructed;
+physical handset test remains pending. Earlier notes below about a handset
+deployment are historical and are not a claim of current physical acceptance.
 
 ### Root cause (proven, call id=3, 2026-12-14 01:10)
 KPN/Lucent IMS inbound INVITE offers AMR-NB (PT 100) and AMR-WB (PT 96)
@@ -47,3 +49,18 @@ so radiod timed out after ~32 s ("no network ACK after answer", 408).
   the PCMA 200 OK -> RTP -> ACTIVE + timer + two-way audible audio.
 
 Evidence dir (previous AMR analysis): docs/telephony/pwn-tel-in-final/evidence/finalboss-v3/
+
+
+## R2 RESURRECTAGEDDON status
+Date: 2026-12-27. Source checkpoints: `17a77f26`, `3607a1e5`, `ad6b5804`,
+`476e29d4`, `9ad171bb`.
+- Full `build.sh` host suite, focused call matrix, watcher/receiver and Python
+  presentation/lock checks pass in this reconstruction.
+- Genuine AArch64 radiod artifact built with the strict builder:
+  SHA256 `77fba13ecca7976e2a9c2d42e3044c9e1c762410df986be679bc8732574ea730`;
+  ELF64 AArch64, target-only NEEDED list. Not deployed.
+- `TELEPHONAGEDDON-R2-RESURRECTAGEDDON.md` carries the complete evidence,
+  temporary three-way AUDIOGEDDON reconciliation, physical finisher and
+  remaining gate classification.
+- Handset access in this R2 mission: NO. Real calls: NO. Physical incoming
+  qualification: PENDING/OWNER_CONFIRMATION_REQUIRED.
