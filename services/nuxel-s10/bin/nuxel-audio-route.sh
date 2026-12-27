@@ -272,6 +272,11 @@ sink_rate_ok() {
 
 route_controls_ready() {
     ok=1
+    # A live call owns the crossbar; never require the speaker route while it
+    # is active or its receiver-only isolation will look like route drift.
+    if call_active; then
+        return 0
+    fi
     want_ctl 'ABOX RDMA1_EN' 1 || ok=0
     want_ctl 'ABOX SPKAMP_EN' 1 || ok=0
     want_ctl 'ABOX SPKAMP_A' 2 '(RDMA1)' || ok=0
@@ -307,6 +312,18 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     # the CS35L41 DSP1 download instead of failing at the first millisecond.
     deadline=$(( $(date +%s) + WAIT_SECONDS ))
     while :; do
+        # A live telephony call owns the amp/crossbar state.  A read-only
+        # readiness probe must report ready from call ownership rather than
+        # falsely claiming speaker route drift while receiver isolation is
+        # intentionally active.
+        if call_active; then
+            if [ "${HEALTH_LOOP:-0}" -eq 1 ]; then
+                say "telephony call active; deferring multimedia readiness"
+                break
+            fi
+            say "READY: telephony_call_active"
+            exit 0
+        fi
         reason=
         calliope_ready || reason="Calliope core is not MUB0"
         [ -z "$reason" ] && { dsp_ready || reason="both CS35L41 DSP1 protection DSPs are not booted+running"; }
