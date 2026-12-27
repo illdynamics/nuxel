@@ -1,12 +1,19 @@
 """Offline single-flight and no-retry checks. No hardware or real credential."""
 import sys
 import threading
+import pytest
 from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'services/nuxel-bridge/src'))
 import native_tee_backend as native
 import fingerprint_provider as fp
+
+
+@pytest.fixture(autouse=True)
+def _isolate_recognition_events(tmp_path, monkeypatch):
+    import fingerprint_events as events
+    monkeypatch.setattr(events, 'PATH', str(tmp_path / 'fingerprint-events.jsonl'))
 
 
 def test_busy_gatekeeper_is_never_retried():
