@@ -1,0 +1,101 @@
+# OPERATION USBAGEDDON R2 — NATIVE UAC EXTERMINATOR ledger
+
+Offline mission ledger for `cs/pwn-usbc-final` (PR #131, draft). Handset was NOT
+accessed, modified, flashed or rebooted. No audible/duplex/suspend claim is made.
+
+## Identities
+
+- Mission start remote HEAD (independently verified): `5852659247b6d6cec1b5c744e97c39289e8bf554`.
+- Repository: https://github.com/illdynamics/nuxel, branch `cs/pwn-usbc-final`.
+- Progress: previous AUDIOGEDDON estimate 80%. Original mission baseline 45%.
+- Kernel source: https://github.com/Linux4/android_kernel_samsung_exynos9820
+  (Samsung downstream fork), pinned commit
+  `f7194c1d15eded1c2a1a4dc63825b26103435cc0`, Linux 4.14.253, defconfig
+  `exynos9820-beyond2lte_defconfig`.
+- Toolchain used for the isolated builds: `aarch64-linux-gnu-gcc (GCC) 15.2.0`,
+  `GNU ld (GNU Binutils) 2.45` (Homebrew `aarch64-unknown-linux-gnu`), host macOS
+  arm64. Conservative `-j2`.
+- CAMAGEDDON snapshot inspected: `cs/pwn-cam-final` at
+  `f588b639364b4750cd4c6dc1297c0a7c1b08230e` (moved during execution; builder and
+  kernel fragments unchanged across the inspected range). Kernel builder used is
+  the CAM builder (camera/DT/config staging) with the USB-C native-UAC opt-in
+  block from this branch.
+- Integration snapshots fetched (read-only): main
+  `432526f051b211a0d670d5e04b3ecc59ff437115`, CAM `f588b639364b4750cd4c6dc1297c0a7c1b08230e`,
+  TELEPHONAGEDDON `26709b360bbee65c196f17f22ff9b38a2c4fad6a`, EARAGEDDON
+  `ddefbb79bf9bd45417eb7008dd1e0c416c15af7f`.
+
+## Kernel patch series
+
+Source tree = pinned commit + the full Nuxel series in `kernel/s10plus/patches/`
+applied by the builder in lexical order. Patch-application log from the pinned
+CAM build tree records every patch as `ALREADY_APPLIED` (reverse-check or
+files-present) or `SKIP documentation stub` (0001). 31 `*.patch` files exist;
+19 carry `.required` markers. No malformed patch, no unresolved conflict.
+
+## Native-UAC configuration delta (verified by real olddefconfig)
+
+`./scripts/config --enable SND_USB_AUDIO --disable SND_EXYNOS_USB_AUDIO` on a
+copy of the locked baseline `.config`, then `olddefconfig` against the same
+source, produced exactly ONE changed symbol:
+
+```
+- CONFIG_SND_EXYNOS_USB_AUDIO=y
++ # CONFIG_SND_EXYNOS_USB_AUDIO is not set
+```
+
+All required capabilities remain `=y`: `SND_USB_AUDIO`, `USB`, `USB_XHCI_HCD`,
+`USB_XHCI_PLATFORM`, `USB_DWC3`, `USB_DWC3_DUAL_ROLE`, `USB_GADGET`.
+No unexpected configuration differences. Baseline config sha256
+`2fcbf301e4583402d822b00ff9a48eb355369a394a9103ddf8fd1e80f94b2df7`; native-UAC
+config sha256 `1488e0d93b06370c50d65a45487535310ab06f6800901d9d9dd7c3e4fdafc845`.
+
+## Source-level findings (Samsung offload vs native UAC)
+
+Confirmed from the pinned source (`sound/usb/pcm.c`):
+
+- With `CONFIG_SND_EXYNOS_USB_AUDIO=y`, `start_endpoints()` (which calls
+  `snd_usb_endpoint_start()` and submits the isochronous URBs) is compiled OUT of
+  `snd_usb_pcm_prepare()` (the call at the `#ifndef CONFIG_SND_EXYNOS_USB_AUDIO`
+  block) and is never invoked by the playback trigger. Playback only sets
+  `prepare_data_urb`/`retire_data_urb` and `running=1`.
+- With the offload disabled, `configure_endpoint()` runs (sets endpoint params,
+  resets `hwptr_done`/`transfer_done`, submits URBs for playback) and
+  `start_endpoints()` runs from prepare; the capture trigger also starts
+  endpoints. `match_endpoint_audioformats()`/`configure_sync_endpoint()` compile
+  back in.
+- Every other `exynos_usb_audio_*` call site (`sound/usb/card.c`, `clock.c`,
+  `drivers/usb/host/xhci-plat.c`, `drivers/usb/dwc3/host.c`) is inside
+  `#ifdef CONFIG_SND_EXYNOS_USB_AUDIO`; disabling the offload leaves USB host,
+  dual-role DWC3 and gadget intact (verified by the config delta + source scan).
+- This is the source-level basis for the hypothesis, NOT a proven root cause of
+  the historical handset stall (which showed hw_ptr stationary and EIO). The
+  physical finisher must reproduce direct ALSA first.
+
+## R2 offline deliverables
+
+- `tests/hardware/usb-c-audio/test_r2_offline.py`: 16 new deterministic tests
+  (rapid replug, stale error state, duplicate node collapse, volume readback
+  failure, deliberate zero volume, mute persistence, failed selection, call
+  insert/remove protection, previous-output restore, service restart prefs,
+  missing module index, multi-PCM discovery, malformed usbid, capture-only,
+  builder + candidate config gates).
+- Existing 31 tests retained and passing → 47 total offline USB tests.
+
+## Build results
+
+(see "Build results" section at end — populated after compilation completes)
+
+## Classification
+
+- KERNEL_PATCH_APPLICATION: PASS (all series entries present in tree)
+- NATIVE_UAC_CONFIG_DELTA: PASS (single symbol; all USB caps retained)
+- USB_REGRESSION: PASS (47 tests)
+- BASELINE_KERNEL_BUILD / NATIVE_UAC_KERNEL_BUILD: in progress → see below
+- HANDSET_REQUIRED / OWNER_ACOUSTIC_CONFIRMATION_REQUIRED: pending (unchanged)
+
+## Exact next action
+
+Await isolated ARM64 Image.gz+dtbs baseline build; then apply the native-UAC
+config to a copy of the out tree and rebuild incrementally (only
+`sound/usb/*` recompiles); record artifacts + sha256; update PR #131.
