@@ -978,9 +978,16 @@ class FingerprintProvider:
             return {"success": True, "cancelled": True}
 
     def _recognition_event(self, stage, **fields):
+        # A progress callback must never manufacture durable evidence for a
+        # recognition operation that was never submitted.  test/offline
+        # callers can drive _recognition_line directly; without the real
+        # submitted operation ID, ignore the observation.
+        operation_id = getattr(self, "_recognition_operation_id", None)
+        if not isinstance(operation_id, str) or not operation_id:
+            return
         import fingerprint_events
         try:
-            fingerprint_events.append(self._recognition_operation_id, stage, **fields)
+            fingerprint_events.append(operation_id, stage, **fields)
         except (OSError, ValueError):
             self._recognition_telemetry_failed = True
 
@@ -1008,7 +1015,14 @@ class FingerprintProvider:
             self._recognition_progress = {"stage": "authorization", "visual": "waiting"}
         try:
             if self._recognition_telemetry_failed:
-                result = {"success": False, "error": "telemetry_unavailable"}
+                # A telemetry failure is fail-closed but must retain the full
+                # non-authenticating result shape expected by callers.  It is
+                # terminal for this provider instance; no native operation is
+                # authorized after the durable event stream became unavailable.
+                self._recognition_stopped = True
+                result = {"success": False, "matched": False,
+                          "authenticated": False, "non_unlocking": True,
+                          "error": "telemetry_unavailable"}
             else:
                 try:
                     result = self._test_once(unlock, credential, wait_s)

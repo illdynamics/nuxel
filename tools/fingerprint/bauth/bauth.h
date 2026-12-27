@@ -71,24 +71,45 @@ enum bauth_cmd {
 #define BAUTH_TCI_OUT_STATUS2    0x002ee008u   /* authoritative TA app status (e.g. 0=ok, 0x33=51) */
 
 /* BAuth_Identify_Init input layout, recovered byte-for-byte from the
- * version-matched vendor libbauthtzcommon.so (BAuth_Identify_Init @ 0x4ff0)
- * and the FINGERPRINT TA dispatch at 0x18f60:
- *   - TCI[8] is the small operation word (1 for identify-init);
- *   - TCI[0xc] is the user id;
- *   - TCI[0x6410c] is checked by the TA before it validates the token; the
- *     working value is 0x64000 (the TA does not read back this input word);
- *   - TCI[0x64110] is the template set id, length at TCI[0x64114] (max 1024);
- *   - TCI[0x64518] receives the 69-byte hw_auth_token_t.
- * The earlier implementation left 0x6410c zero, so the TA rejected the request
- * before reaching Gatekeeper validation with status2=42 (allocation failure). */
-#define BAUTH_TCI_IDENTIFY_SET_ID        0x00064110u
-#define BAUTH_TCI_IDENTIFY_SET_ID_LEN    0x00064114u
-#define BAUTH_TCI_IDENTIFY_TOKEN         0x00064518u
-#define BAUTH_TCI_IDENTIFY_OUT_CAP       0x00060000u /* vendor output capacity */
-#define BAUTH_TCI_IDENTIFY_OUT_META      0x0006410cu /* observed TA metadata capacity word */
+ * version-matched vendor libbauthtzcommon.so (BAuth_Identify_Init @ 0x4ff0).
+ * The vendor ABI has EIGHT arguments:
+ *
+ *   x0 ctx, x1 challenge, w2 challenge_len, x3 user,
+ *   w4 user_len, x5 set_id, w6 set_id_len, x7 out
+ *
+ * and writes:
+ *   - TCI[0x08] = *(uint32_t *)x7 (the one-word out/result block);
+ *   - TCI[0x0c] = *(uint32_t *)x3 (user/argument word);
+ *   - TCI[0x10] = TCI[0x100] challenge bytes (when x1 != NULL, clen <= 0x100);
+ *   - TCI[0x110], length at TCI[0x6410c] (x5/x4, accepted max 0x64000);
+ *   - TCI[0x64114], length at TCI[0x64118] (x6/x5, accepted max 0x400).
+ *
+ * This version exchanges the 69-byte Gatekeeper hw_auth_token_t as the
+ * `challenge` argument itself.  Earlier code modeled a newer/different layout
+ * with TCI[0x6410c]=0x64000 and TCI[0x64518]=token; that was NOT this TA's
+ * vendor ABI and made the wrapper reject a valid token with BAD_PARAMETERS
+ * before any Identify_Init command reached Secure World. */
+#define BAUTH_TCI_IDENTIFY_CHALLENGE     0x00000010u
+#define BAUTH_TCI_IDENTIFY_CHALLENGE_MAX 0x100u
+#define BAUTH_TCI_IDENTIFY_SET_ID        0x00000110u
+#define BAUTH_TCI_IDENTIFY_SET_ID_LEN    0x0006410cu
+#define BAUTH_TCI_IDENTIFY_USER2         0x00064114u
+#define BAUTH_TCI_IDENTIFY_USER2_LEN     0x00064118u
+#define BAUTH_TCI_IDENTIFY_TOKEN         0x00000010u /* token is the challenge input */
+#define BAUTH_TCI_IDENTIFY_OUT_CAP       0x00060000u
+#define BAUTH_TCI_IDENTIFY_OUT_META      0x0006410cu
 #define BAUTH_IDENTIFY_SET_ID_MAX        0x400u
 #define BAUTH_IDENTIFY_OUT_META_MAX      0x00064000u
 #define BAUTH_IDENTIFY_DEFAULT_USER_ID   2147483648u
+
+/* The vendor wrapper uses this result-block convention for Identify_Init. */
+typedef struct bauth_identify_args {
+    uint32_t user_len;          /* w4; 0..0x64000 */
+    const void *set_id;         /* x5 */
+    uint32_t set_id_len;        /* w6; 0..0x400 */
+    uint32_t result_word;       /* *x7; written to TCI[0x08] */
+    uint32_t user_word;         /* *x3; written to TCI[0x0c] */
+} bauth_identify_args;
 
 /* tciMessage_t header (input region, low addresses). */
 #define BAUTH_TCI_CMD            0x0000u        /* uint32 command id */
@@ -183,8 +204,8 @@ tg_result bauth_enroll_do(bauth_session *bs, const void *in, uint32_t in_len,
     void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin);
 tg_result bauth_enroll_final(bauth_session *bs, void *out, uint32_t *out_len,
     bauth_result *res, uint32_t *origin);
-tg_result bauth_identify_init(bauth_session *bs, const hw_auth_token_t *token,
-    const void *set_id, uint32_t set_id_len, uint32_t user_id,
+tg_result bauth_identify_init(bauth_session *bs, const void *challenge,
+    uint32_t challenge_len, const bauth_identify_args *args,
     bauth_result *res, uint32_t *origin);
 tg_result bauth_identify_do(bauth_session *bs, const void *in, uint32_t in_len,
     void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin);

@@ -1,6 +1,7 @@
 """Offline negative-only tests: no test constitutes physical authentication."""
 import os
 import sys
+import pytest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,6 +9,13 @@ SRC = Path(__file__).resolve().parents[2] / "services/nuxel-bridge/src"
 sys.path.insert(0, str(SRC))
 import fingerprint_provider as fp
 import security_provider as sec
+
+
+@pytest.fixture(autouse=True)
+def _isolate_durable_recognition_events(tmp_path, monkeypatch):
+    """Keep offline recognition tests off the device's real event stream."""
+    import fingerprint_events as events
+    monkeypatch.setattr(events, "PATH", str(tmp_path / "fingerprint-events.jsonl"))
 
 
 def test_probe_and_metadata_never_establish_readiness(tmp_path):

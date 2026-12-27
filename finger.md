@@ -1,289 +1,165 @@
-# OPERATION PWN FINGER FINAL — BAD PARAMETER BAMAGEDDON
+# OPERATION DARK FORCE WoNQ — FINAL FINGERPRINT BAMAGEDDON
 
-## MISSION: ACTION ONLY — COMPLETE NATIVE FINGERPRINT RECOGNITION AND PRODUCTION LOCKSCREEN UNLOCK
+ACTION ONLY. START NOW.
 
-Repository: `illdynamics/nuxel`
+Repository: illdynamics/nuxel
+Branch: cs/pwn-finger-finisher
+PR: #138
+Device: Samsung Galaxy S10+ beyond2lte
 
-Device: Samsung Galaxy S10+ / beyond2lte / QBT2000
+Read and execute `docs/pwn-finger-finisher.md` in its entirety, including the latest recognition-first update.
 
-Final feature branch: `cs/pwn-finger-final`
+The owner is physically present and ready.
 
-Final pull request: #130
+## 01 — RESUME FROM CURRENT STATE
 
-Experimental breakthrough branch: `cs/pwn-finger-breakthrough`
+Reuse all existing implementation, monitoring, evidence and regression infrastructure pushed in commit 9f1d324a and subsequent finisher commits.
 
-Experimental pull request: #134
+Do not reopen or consolidate historical PRs #130 and #134. Both are merged.
 
-Execute the mission. Do not merely produce another plan, diagnostic report, implementation proposal or list of future actions. Perform all safe implementation, investigation, testing, deployment, integration and qualification work available.
+Do not repeat completed investigations unnecessarily.
 
-The owner is present and available for legitimate physical fingerprint and PIN interactions.
+Review `evidence/fp-monitor-20261218/investigation.md` and the historical Identify failure evidence.
 
-## 01 — Preserve and consolidate all existing work
+Historical prompt files are evidence, not current instructions. Never use or reproduce any credentials found in them.
 
-Immediately inspect all fingerprint-related local worktrees, branches, uncommitted changes, remote references and deployed runtime versions.
+Preserve existing fingerprint enrollment, Gatekeeper credentials, PIN fallback and secure-world state.
 
-Known remote heads at mission preparation:
+## 02 — IMMEDIATE LIVE READINESS
 
-- `cs/pwn-finger-final`: `7d83af16`
-- `cs/pwn-finger-breakthrough`: `379e7641`
+Connect to the actual physical device.
 
-Latest reported local commit: `a3c0ad8a`.
+Confirm deployed source/runtime parity, native service health, legitimate storage readiness and current authentication safety state.
 
-Do not assume the remote contains the latest implementation.
+Reuse the existing metadata-only live monitor, protected Settings monitoring probe and persistent fingerprint-events.jsonl infrastructure.
 
-Preserve all unpublished changes and relevant evidence. Reconcile local and remote history without destructive resets, force pushes or loss of work.
+Establish a fresh event cursor. Never mistake historical events for current results.
 
-Consolidate the breakthrough implementation into `cs/pwn-finger-final`, preserving all valid fixes.
+Open the actual Nuxel Settings → Security → Fingerprint page visibly.
 
-Make PR #130 the single authoritative fingerprint PR. Resolve PR #134 through integration into the final branch. Retain recovery references until consolidation is verified.
+Confirm monitoring corresponds to the actual Settings frontend and HTTP backend processing the owner's request.
 
-Do not merge into main before final qualification.
+Never capture PIN entry, credential material, raw authentication request bodies, tokens or biometric data.
 
-## 02 — Retrieve the historical physical recognition failure
+Use the existing legitimate bounded trusted-storage lifecycle only when its prerequisites are satisfied. Ensure cleanup.
 
-Before requesting another fingerprint verification, retrieve and examine:
+Respect firmware cooldown. Do not claim clearance solely from elapsed time or software counters.
 
-`/var/lib/nuxel/security/fingerprint-events.jsonl`
+## 03 — PHYSICAL RECOGNITION NOW
 
-Also inspect relevant historical journal entries, bridge events, existing evidence directories, driver diagnostics and previous mission ledgers.
+Once genuinely ready, tell me exactly:
 
-The historical physical test at approximately 17:06 CET produced:
+**LIVE MONITORING ACTIVE — PRESS VERIFY FINGER NOW AND ENTER YOUR PIN PRIVATELY. FOLLOW THE ON-SCREEN FINGERPRINT INSTRUCTIONS.**
 
-- `secure_world_identify_failed`
-- Driver exit: `4`
-- TEE result: `0xffff0006`
-- TEE origin: `0x00000001`
-- Status2: `0x00000000`
-- Authentication granted: false
+Wait silently and actively for up to 120 seconds.
 
-Standard interpretation: `TEEC_ERROR_BAD_PARAMETERS`, `TEEC_ORIGIN_API`.
+If I begin within that window, continue monitoring until the operation completes or reaches its legitimate timeout.
 
-Determine whether the historical telemetry still exists and correlate it with the exact implementation deployed during that test.
-
-Establish whether the failure occurred during local API validation, authorization, recognition initialization, secure-world communication or another stage.
-
-Verify that the reported result and origin are correctly propagated rather than synthesized or incorrectly translated by an intermediate wrapper.
-
-Do not assume the historical failure is still present. Equally, do not assume newer regression tests have resolved it.
-
-## 03 — Resolve confirmed software defects before physical testing
-
-Review the current native fingerprint implementation against available legitimate API contracts, existing validated implementation evidence and regression coverage.
-
-Investigate the historical error through source review, safe offline validation and mocked regression tests.
-
-Correct confirmed API usage, initialization, lifecycle, error propagation, synchronization or integration defects.
-
-Add a regression test covering the historical failure wherever reproducible offline.
-
-Validate that legitimate authorization remains mandatory and that all unsuccessful or ambiguous results fail closed.
-
-Do not experiment blindly against live authentication commands. Do not weaken credential checks or secure-world protections to obtain a successful result.
-
-Run the complete existing regression suite, including the latest reported 64-test suite, native builds, Settings behavioral tests, packaging and source/runtime parity checks.
-
-Deploy validated corrections persistently.
-
-## 04 — Preserve existing enrollment and security state
-
-The owner previously completed fingerprint enrollment successfully.
-
-Do not delete or replace the existing enrollment merely because recognition failed.
-
-Investigate the historical `enrolled: true` and `slots: []` discrepancy through truthful inventory reporting. An unsupported enumeration operation must not be interpreted as proof of missing enrollment.
-
-Preserve:
-
-- Existing owner PIN.
-- Existing Gatekeeper state.
-- Existing fingerprint enrollment.
-- Trusted storage.
-- Secure-world firmware and trusted applications.
-- Independent PIN fallback.
-
-No fabricated authentication results, synthetic matches, credential replay, throttle circumvention, secure-storage modification or authentication bypass.
-
-Maintain zero Android userspace dependencies in the production implementation.
-
-## 05 — Establish physical test readiness
-
-Confirm the actual running device and deployed implementation.
-
-Verify:
-
-- Native fingerprint services are healthy.
-- Required legitimate trusted-storage services are available.
-- Current enrollment state is reported accurately.
-- No known unresolved software defect invalidates the upcoming test.
-- Persistent event monitoring is operational.
-- Authentication remains fail-closed.
-- No known active firmware throttle prohibits the test.
-
-The owner reports that sufficient cooldown time has elapsed. Treat this as useful context, not independent proof of firmware readiness.
-
-If throttling is explicitly reported, stop physical authentication attempts and respect the natural cooldown. Continue safe offline work where possible.
-
-## 06 — Open the real Settings screen and monitor it
-
-Open Nuxel Settings on the physical phone.
-
-Navigate visibly to:
-
-Settings → Security → Fingerprint.
-
-Verify that monitoring corresponds to the actual active screen, current boot and current backend.
-
-Establish durable, timestamped monitoring before requesting owner interaction.
-
-Monitor relevant service events, driver status, legitimate authentication lifecycle events and UI state.
-
-Suspend screen capture during private PIN entry. Never capture, log, request or expose the owner's PIN, authentication tokens, biometric templates or other credential material.
-
-Ensure monitoring survives an agent interruption or usage-limit exhaustion.
-
-## 07 — Perform the owner-authorized recognition test
-
-Once all preceding readiness checks pass, display exactly:
-
-**PRESS VERIFY FINGER NOW AND ENTER YOUR PIN PRIVATELY. FOLLOW THE ON-SCREEN FINGERPRINT INSTRUCTIONS.**
-
-Wait silently for up to 120 seconds or until a definitive result arrives.
-
-Do not interrupt the owner with additional instructions while authentication is in progress.
+Do not terminate the agent session while the operation is in progress.
 
 Capture the sanitized outcome immediately.
 
-Determine whether:
+Determine whether authorization, recognition initialization, physical acquisition and genuine matching succeeded.
 
-- Owner authorization succeeded.
-- Recognition initialization succeeded.
-- Physical acquisition occurred.
-- A genuine trusted fingerprint match was returned.
-- Authentication was correctly granted or denied.
+## 04 — FIX CONFIRMED FAILURES
 
-If the historical error recurs, retrieve the complete sanitized event sequence and diagnose the actual failure stage.
+The historical BAD_PARAMETERS failure is not yet proven resolved.
 
-Do not automatically repeat failed authentication attempts.
+Use the improved diagnostics to identify the actual current failure stage.
 
-A further physical attempt is permitted only with owner consent after a confirmed software failure has been corrected and no active throttle or ambiguous authentication state remains.
+Correct confirmed normal-world implementation defects. Run focused regression tests and deploy reversibly.
 
-Stop physical attempts immediately on firmware throttling, credential rejection or uncertain security state.
+Do not blindly experiment against live authentication commands.
 
-## 08 — Complete genuine fingerprint recognition
+Request another physical attempt only with explicit owner consent after a confirmed software defect has been corrected and no throttle, rejection or ambiguous authentication state remains.
 
-Require a genuine trusted recognition result from the enrolled owner's physical fingerprint.
+Stop physical attempts immediately on throttling, credential rejection or ambiguous security state. Continue independent offline work.
 
-A successful service response, sensor activation, UI animation or enrollment metadata alone is not sufficient.
+No counter manipulation, credential replay, fabricated tokens, secure-storage modification or authentication bypass.
 
-Keep production fingerprint unlocking disabled until the recognition and authorization contract is qualified.
+## 05 — GENUINE RECOGNITION BAM
 
-Fix confirmed remaining implementation defects and complete all relevant regression coverage.
+Require genuine trusted fingerprint recognition of the existing enrolled finger.
 
-## 09 — Finish Blue Pulse and Settings integration
+Successful transport, enrollment metadata, process exit or UI animation alone does not qualify.
 
-Complete the existing Nuxel Blue Pulse fingerprint experience.
+Complete Settings verification and Blue Pulse using actual backend events.
 
-Ensure accurate visual states for:
+Validate cancellation, timeout, failure reporting and persistent configuration.
 
-- Ready.
-- Awaiting owner authorization.
-- Awaiting finger.
-- Acquisition in progress.
-- Successful recognition.
-- Failed recognition.
-- Cancellation.
-- Firmware cooldown.
-- Sensor or service unavailable.
+## 06 — PRODUCTION LOCKSCREEN BAM
 
-The UI must reflect genuine backend events and must never display authentication success prematurely.
+Only after genuine recognition and security qualification, complete native production lockscreen fingerprint unlocking.
 
-Ensure settings persist and remain truthful after service restarts and reboot.
+Require fresh trusted authentication for the current unlock operation.
 
-## 10 — Finish production lockscreen integration
+Preserve independent PIN fallback, fail-closed behavior, replay rejection and first-unlock security policy.
 
-Integrate the qualified native fingerprint provider into the actual Nuxel lockscreen.
+Ask me to perform the actual physical lockscreen unlock.
 
-Require a fresh, legitimate trusted authentication result for the current unlock operation.
+Validate successful unlock, rejection handling and suspend/resume.
 
-Preserve independent PIN fallback and first-unlock security policy.
+## 07 — FINAL REBOOT BAM
 
-Verify that cancellation, stale results, service failures, rejected fingerprints and invalid authentication states cannot unlock the device.
+Ensure persistent packaging, recovery readiness and service startup correctness.
 
-Do not weaken the existing security model.
+Close temporary storage windows.
 
-Perform owner-assisted lockscreen qualification using the enrolled fingerprint.
+Perform a controlled normal reboot when qualified.
 
-Complete the existing ten-successful-unlock acceptance target where safely achievable within the device's authentication policy.
+Preserve the first-unlock PIN requirement. After the first legitimate unlock, lock the device again.
 
-## 11 — Persistence, suspend and reboot qualification
+Tell me when to perform the final fingerprint unlock and give me another monitored 120-second interaction window.
 
-Persist the complete implementation through normal Nuxel packaging and service configuration.
+Verify genuine post-reboot fingerprint unlocking and independent PIN fallback.
 
-Verify operation after service restart and suspend/resume.
+No TWRP unless a demonstrated kernel defect requires it and recovery readiness and separate owner approval are established.
 
-A normal reboot is authorized when recovery readiness and persistent deployment have been established.
+## 08 — FINAL QUALIFICATION
 
-Do not flash the device unless a demonstrated kernel-level requirement makes it necessary and a verified recovery path exists.
+Run the updated offline preflight, UBSan preflight, recognition diagnostics, monitoring regressions, Settings behavioral tests and lockscreen regressions.
 
-After reboot:
+Verify current-commit CI.
 
-- Verify native services start correctly.
-- Verify enrollment persists.
-- Respect the existing first-unlock PIN requirement.
-- Lock the phone again.
-- Perform genuine owner-assisted fingerprint unlocking.
-- Verify PIN fallback remains functional.
+Clean up temporary diagnostics and deployment overrides.
 
-Complete negative security tests through safe regression testing and controlled owner-assisted qualification without deliberately exhausting authentication limits.
+Record sanitized evidence and update the run ledger.
 
-## 12 — Final regression, cleanup and merge
+Commit and push all qualified changes to cs/pwn-finger-finisher.
 
-Remove temporary diagnostics, experimental deployment overrides and unnecessary debug instrumentation.
+Merge PR #138 only after genuine recognition, production lockscreen, negative security tests, reboot persistence and required CI/review checks pass.
 
-Close temporary trusted-storage lifecycle windows through the legitimate service mechanism.
+Otherwise leave the PR open with the exact remaining blocker.
 
-Retain sanitized evidence and useful production diagnostics.
+All routine legitimate implementation, builds, deployments, service restarts and necessary normal reboot are authorized.
 
-Verify:
+Do not stop at intermediate milestones.
 
-- Complete regression suite passes.
-- Native implementation builds successfully.
-- Source/runtime/package parity passes.
-- No Android userspace runtime dependency exists.
-- No authentication bypass or fail-open path exists.
-- Existing unrelated Nuxel functionality is preserved.
-- Git diff is clean and contains no credentials or sensitive device data.
+ZERO ANDROID USERSPACE DEPENDENCIES.
 
-Commit and push all qualified changes to `cs/pwn-finger-final`.
+NO PREMATURE COMPLETION. NO FABRICATED BAMS.
 
-Update PR #130 with actual physical evidence, security qualification results, persistence results and remaining limitations, if any.
+**ACTION ACTION ACTION — FINISH THE FLIPPERPRINT!**
 
-Merge PR #130 into main only when all mandatory production acceptance criteria and required CI/review checks pass.
+STOP the new vendor-library shim development. Preserve your findings for later.
 
-Do not merge an incomplete or unqualified fingerprint authentication implementation.
+We are doing the LIVE VERIFY FINGER TEST NOW using the existing native implementation.
 
-## DEFINITION OF DONE
+I am physically present with Settings → Security → Fingerprint open.
 
-The mission is complete only when:
+1. Establish existing live monitoring with a fresh event cursor.
+2. Confirm runtime health and authentication readiness.
+3. Open the legitimate bounded storage window when safe.
+4. Tell me to press Verify Finger and privately enter my PIN.
+5. Keep monitoring for 120 seconds and through any in-flight operation.
+6. Capture the genuine result.
 
-- Historical BAD_PARAMETERS failure is resolved or demonstrated obsolete.
-- Existing enrollment is preserved.
-- Genuine physical fingerprint recognition works.
-- Nuxel Settings verification works.
-- Blue Pulse reflects real authentication events.
-- Native production lockscreen unlocking works.
-- PIN fallback works independently.
-- Security rejection paths remain fail-closed.
-- Suspend/resume works.
-- Reboot persistence is physically verified.
-- Zero Android userspace dependencies remain.
-- All mandatory regression and qualification tests pass.
-- One consolidated fingerprint PR is successfully merged into main.
+Only investigate further implementation changes if the fresh physical test demonstrates a defect.
 
-Continue executing through intermediate milestones. Do not stop merely because an offline test passes or a service starts.
+Respect throttle and authentication safety gates.
 
-If a genuine security, hardware or firmware-throttle blocker prevents completion, preserve the device, complete all remaining safe work, and report the exact blocker with evidence.
+No unnecessary redesign. No permanent Android/Bionic dependency. No re-enrollment. No TWRP.
 
-No fabricated BAMs.
+Resume the full finisher mission after the physical result.
 
-**FINAL TARGET: GENUINE NATIVE FINGERPRINT UNLOCK — 100% QUALIFIED.**
+ACTION NOW.
