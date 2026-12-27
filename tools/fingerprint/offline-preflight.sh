@@ -73,7 +73,7 @@ compile_run context-reply tests/pwn-finger/test_context_reply.c
 compile_run context-lifecycle tests/pwn-finger/test_context_lifecycle.c
 compile_run client-abi tests/pwn-finger/test_teegris_client_abi.c
 compile_run uuid-parse tests/pwn-finger/test_tzts_uuid_parse.c
-compile_run bauth-token tests/pwn-finger/test_bauth_token.c tools/fingerprint/bauth/bauth.c tools/fingerprint/teegris-client.c
+compile_run bauth-token -Wl,--wrap=tg_invoke_command tests/pwn-finger/test_bauth_token.c tools/fingerprint/bauth/bauth.c tools/fingerprint/teegris-client.c
 compile_run gatekeeper-client tests/pwn-finger/test_gatekeeper_client.c tools/fingerprint/gatekeeper/gatekeeper.c tools/fingerprint/bauth/bauth.c tools/fingerprint/teegris-client.c
 compile_run propcore-msg tests/pwn-finger/test_propcore_msg.c
 compile_run relay-fixture tests/pwn-finger/test_storage_relay_fixture.c
@@ -81,17 +81,21 @@ compile_run client-rejections tests/pwn-finger/test_teegris_client_rejections.c 
 compile_run memory-lifetime tests/pwn-finger/test_teegris_memory_lifetime.c tools/fingerprint/teegris-client.c -Wl,--wrap=open,--wrap=close,--wrap=ioctl,--wrap=sysconf,--wrap=mmap,--wrap=munmap
 phase=python-and-js-syntax
 export PYTHONPYCACHEPREFIX="$build/pycache"
-python3 -m py_compile services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/native_tee_backend.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
+python3 -m py_compile services/nuxel-bridge/src/fingerprint_events.py tools/fingerprint/live-monitor.py services/nuxel-bridge/src/fingerprint_provider.py services/nuxel-bridge/src/security_provider.py services/nuxel-bridge/src/native_tee_backend.py services/nuxel-bridge/src/api.py tools/a80/fingerprint-enroll.py
 node --check pwa/nuxel-apps/settings/pwange45000-settings.js
 node --check pwa/nuxel-home/js/lockscreen-auth.js
 phase=python-regression
-python3 -m pytest -q -p no:cacheprovider tests/pwn-finger/test_fail_closed.py tests/pwn-finger/test_vendor_inputs.py tests/pwnage110000/test_security_provider_pin_fallback.py tests/v086/test_lock_security.py tests/perf02/test_lock_state.py
+python3 -m pytest -q -p no:cacheprovider tests/pwn-finger/test_fail_closed.py tests/pwn-finger/test_vendor_inputs.py tests/pwn-finger/test_identify_failure_surface.py tests/pwn-finger/test_recognition_events.py tests/pwn-finger/test_one_shot.py tests/pwn-finger/test_identify_contract.py tests/pwn-finger/test_monitor_cursor.py tests/pwnage110000/test_security_provider_pin_fallback.py tests/v086/test_lock_security.py tests/perf02/test_lock_state.py
 phase=a80
 python3 tests/pwnage_a80/test_a80_lockscreen.py
 phase=a84
 python3 tests/pwnage_a84/test_a84_security_presets.py
+phase=fingerprint-enrollment-ui-regression
+node tests/pwn-finger/test_fp_enroll_ui.js
 phase=lockscreen-pin-regression
 node tests/pwnage110000/test_lockscreen_pin_verify_as.js
+phase=lockscreen-mode-regression
+node tests/pwnage110000/test_lockscreen_mode_reconcile.js
 phase=diff-check
 git diff --check
 phase=complete
