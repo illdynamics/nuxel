@@ -102,6 +102,7 @@ static void dialer_set_in_call_layout(NuxelDialer *dialer, gboolean in_call);
 static gboolean dialer_autodial_tick(gpointer user);
 static gboolean dialer_selftest_press(gpointer user);
 static void dialer_refresh_audio_controls(NuxelDialer *dialer);
+static void dialer_reset_call_audio_state(NuxelDialer *dialer);
 static void on_mute_toggled(GtkToggleButton *b, gpointer user);
 static void on_speaker_toggled(GtkToggleButton *b, gpointer user);
 static void on_keypad_toggled(GtkToggleButton *b, gpointer user);
@@ -226,7 +227,9 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
     dialer->refreshing = FALSE;
     dialer->refresh_status_inflight = FALSE;
     if (!reply || error) {
+        gboolean was_call = dialer->in_call;
         dialer->in_call = FALSE; dialer->incoming = FALSE;
+        if (was_call) dialer_reset_call_audio_state(dialer);
         dialer_stop_duration(dialer);
         gtk_label_set_text(GTK_LABEL(dialer->call_status), error ? error->message : "Call state unknown");
     } else {
@@ -263,7 +266,9 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             g_variant_get_child(list, (gsize)pick, "(u&s&sb)", &id, &state, &number, &incoming);
             dialer->in_call = TRUE;
             dialer->incoming = !strcmp(state, "incoming") || !strcmp(state, "waiting");
-            if (dialer->call_id != id || g_strcmp0(dialer->native_state, state)) {
+            gboolean new_call = dialer->call_id != id;
+            if (new_call) dialer_reset_call_audio_state(dialer);
+            if (new_call || g_strcmp0(dialer->native_state, state)) {
                 dialer_log_call(dialer, number, state);
                 dialer->call_id = id;
                 g_free(dialer->native_state);
@@ -323,6 +328,7 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             if (was_call) {
                 g_free(dialer->current_number);
                 dialer->current_number = NULL;
+                dialer_reset_call_audio_state(dialer);
             }
             if (!dialer->command_pending)
                 gtk_label_set_text(GTK_LABEL(dialer->call_status), "No active call");
@@ -353,7 +359,9 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     if (!reply || error) {
         dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
         dialer->modem_ready = FALSE;
+        gboolean was_call = dialer->in_call;
         dialer->in_call = FALSE; dialer->incoming = FALSE;
+        if (was_call) dialer_reset_call_audio_state(dialer);
         if (getenv("NUXEL_DIALER_TRACE"))
             g_message("[DialerProbe] status unavailable: %s", error ? error->message : "no reply");
         gtk_label_set_text(GTK_LABEL(dialer->call_status),
@@ -447,7 +455,9 @@ native_status(GVariant *reply, const GError *error, gpointer user)
         g_message("[DialerProbe] status valid=%d modem_ready=%d", valid, dialer->modem_ready);
     if (!valid) {
         dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
+        gboolean was_call = dialer->in_call;
         dialer->in_call = FALSE; dialer->incoming = FALSE;
+        if (was_call) dialer_reset_call_audio_state(dialer);
         gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call list unavailable");
         dialer_update_ui(dialer);
         return;
@@ -564,6 +574,19 @@ native_answer(GtkWidget *button, gpointer user)
         native_command(dialer, "AnswerCallById", g_variant_new("(u)", dialer->call_id), "call:initiate");
     else if (dialer->in_call && dialer->call_id)
         native_command(dialer, "HangupCallById", g_variant_new("(u)", dialer->call_id), "call:end");
+}
+
+static void
+dialer_reset_call_audio_state(NuxelDialer *dialer)
+{
+    if (!dialer) return;
+    /* Invalidate any in-flight route/mute reply from the previous call and
+     * restore the per-call defaults.  radiod resets its software mute on
+     * teardown and starts every new call on the earpiece. */
+    dialer->audio_op_gen++;
+    dialer->muted = FALSE;
+    g_clear_pointer(&dialer->route_pending, g_free);
+    dialer->route_req_gen = 0;
 }
 
 /* ---- in-call controls ----------------------------------------------------

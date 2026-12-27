@@ -220,6 +220,39 @@ def _run_mock_radio():
     loop.run()
 
 
+def _run_mock_mobile_radio():
+    """Own nl.nuxel.Radio1 on the system bus with radiod's mobile-only vtable.
+
+    This reproduces production: radiod's full call/audio API is on the root
+    session bus, while the same well-known name exists on the system bus with
+    only GetSimState/data-session methods.  The bridge must prefer the full
+    root-session vtable, not accidentally forward to this stub.
+    """
+    import dbus
+    import dbus.mainloop.glib
+    import dbus.service
+    from gi.repository import GLib
+
+    dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+    bus = dbus.bus.BusConnection(os.environ["MOCK_BUS_ADDRESS"])
+
+    class MobileRadio(dbus.service.Object):
+        IFACE = "nl.nuxel.Radio1"
+
+        @dbus.service.method(IFACE, in_signature="", out_signature="s")
+        def GetSimState(self):
+            return "mobile-vtable-only"
+
+    radio = MobileRadio(bus, "/nl/nuxel/Radio1")
+    name = dbus.service.BusName("nl.nuxel.Radio1", bus)
+    loop = GLib.MainLoop()
+    import signal
+    signal.signal(signal.SIGTERM, lambda *_: loop.quit())
+    signal.signal(signal.SIGINT, lambda *_: loop.quit())
+    loop.run()
+    _ = (radio, name)
+
+
 class DbusIntegrationTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -257,6 +290,11 @@ class DbusIntegrationTests(unittest.TestCase):
         cls._spawn("mock-control", [SYSTEM_PYTHON, str(Path(__file__).resolve()),
                                     "--mock-radio"], mock_env,
                    cls.root_addr, "nl.nuxel.MockControl")
+        mobile_env = os.environ.copy()
+        mobile_env["MOCK_BUS_ADDRESS"] = cls.system_addr
+        cls._spawn("mock-mobile-radio", [SYSTEM_PYTHON, str(Path(__file__).resolve()),
+                                         "--mock-mobile-radio"], mobile_env,
+                   cls.system_addr, "nl.nuxel.Radio1")
 
         bridge_env = os.environ.copy()
         bridge_env["NUXEL_ROOT_BUS"] = cls.root_addr
@@ -387,6 +425,13 @@ class DbusIntegrationTests(unittest.TestCase):
         return result.stdout.strip()
 
     def test_radio_bridge_call_control_and_volume_contract(self):
+        # Prove the mobile-only system-bus owner is really present, then make
+        # sure full call/audio calls still reach the root-bus full vtable.
+        mobile = self.assert_call_ok(
+            self.system_addr, "nl.nuxel.Radio1", "/nl/nuxel/Radio1",
+            "nl.nuxel.Radio1", "GetSimState")
+        self.assertEqual(mobile, 's "mobile-vtable-only"')
+
         idle = self.assert_call_ok(
             self.system_addr, "nl.nuxel.Radio1Bridge", "/nl/nuxel/Radio1",
             "nl.nuxel.Radio1", "GetVoiceStatus")
@@ -534,5 +579,7 @@ class DbusIntegrationTests(unittest.TestCase):
 if __name__ == "__main__":
     if "--mock-radio" in sys.argv:
         _run_mock_radio()
+    elif "--mock-mobile-radio" in sys.argv:
+        _run_mock_mobile_radio()
     else:
         unittest.main()

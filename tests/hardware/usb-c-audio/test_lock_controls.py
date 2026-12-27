@@ -16,13 +16,17 @@ class FakeBus:
     def Pause(self, **k): self.actions.append('pause')
     def AnswerCall(self, **k): self.actions.append('answer'); return True
     def HangupCall(self, **k): self.actions.append('hangup'); return True
+    def AnswerCallById(self, ident, **k):
+        self.actions.append(('answer', int(ident))); return True
+    def HangupCallById(self, ident, **k):
+        self.actions.append(('hangup', int(ident))); return True
     def close(self): self.closed = True
 
 class LockControlTests(unittest.TestCase):
     def setUp(self):
         self.bus = FakeBus()
         fake = types.SimpleNamespace(bus=types.SimpleNamespace(BusConnection=lambda _: self.bus),
-            Interface=lambda obj, _: obj, DBusException=RuntimeError)
+            Interface=lambda obj, _: obj, DBusException=RuntimeError, UInt32=int)
         self.patch = patch.dict(sys.modules, dbus=fake); self.patch.start(); self.addCleanup(self.patch.stop)
         spec = importlib.util.spec_from_file_location('controls', ROOT / 'services/nuxel-bridge/src/lock_controls.py')
         self.mod = importlib.util.module_from_spec(spec); spec.loader.exec_module(self.mod)
@@ -48,8 +52,8 @@ class LockControlTests(unittest.TestCase):
         self.assertFalse(self.request('answer', call_id=8)['success'])
         self.assertTrue(self.request('answer', call_id=9)['success'])
         self.bus.calls.append((10, 'active', 'other private', False))
-        self.assertFalse(self.request('hangup', call_id=9)['success'])
-        self.assertEqual(self.bus.actions, ['answer'])
+        self.assertTrue(self.request('hangup', call_id=9)['success'])
+        self.assertEqual(self.bus.actions, [('answer', 9), ('hangup', 9)])
     def test_status_omits_caller_and_closes_bus(self):
         self.bus.calls = [(9, 'incoming', 'private caller', True)]
         result = self.request('status')

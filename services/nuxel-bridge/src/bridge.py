@@ -2903,10 +2903,15 @@ class NuxelBridgeService(dbus.service.Object):
     # the system bus) forwards these as root and re-checks the caller's real
     # EUID.  These methods are the channel the Dialer actually uses for its
     # call list, call state, mute and earpiece/speaker route.
+    @staticmethod
+    def _radio_ok(reply):
+        """True only for a real D-Bus success reply, not an error dictionary."""
+        return isinstance(reply, int) and bool(reply)
+
     def _radio_call(self, method, *args):
         try:
             bus = dbus.SystemBus()
-            obj = bus.get_object('nl.nuxel.Radio1Control', '/nl/nuxel/Radio1')
+            obj = bus.get_object('nl.nuxel.Radio1Control', '/nl/nuxel/Radio1Control')
             iface = dbus.Interface(obj, 'nl.nuxel.Radio1')
             return getattr(iface, method)(*args, timeout=15)
         except dbus.exceptions.DBusException as e:
@@ -2955,16 +2960,18 @@ class NuxelBridgeService(dbus.service.Object):
         if not self._check_capability(app_id, 'call:initiate'):
             return json.dumps({'success': False, 'error': 'Capability not granted: call:initiate',
                                'error_code': 'CAPABILITY_DENIED'})
-        r = self._radio_call('AnswerCall')
-        return json.dumps({'success': bool(r), 'answer': bool(r)})
+        ok = self._radio_ok(self._radio_call('AnswerCall'))
+        return json.dumps({'success': ok, 'answer': ok})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='sb', out_signature='s')
     def CallSetMute(self, app_id, muted):
         if not self._check_capability(app_id, 'call:status'):
             return json.dumps({'success': False, 'error': 'Capability not granted: call:status',
                                'error_code': 'CAPABILITY_DENIED'})
-        r = self._radio_call('SetMute', bool(muted))
-        return json.dumps({'success': bool(r), 'muted': bool(muted)})
+        ok = self._radio_ok(self._radio_call('SetMute', bool(muted)))
+        if not ok:
+            return json.dumps({'success': False, 'error': 'call mute rejected'})
+        return json.dumps({'success': True, 'muted': bool(muted)})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CallSetAudioRoute(self, app_id, route):
@@ -2974,8 +2981,7 @@ class NuxelBridgeService(dbus.service.Object):
         route = str(route or 'earpiece')
         if route not in ('earpiece', 'speaker'):
             return json.dumps({'success': False, 'error': 'invalid route'})
-        r = self._radio_call('SetAudioRoute', route)
-        if not bool(r):
+        if not self._radio_ok(self._radio_call('SetAudioRoute', route)):
             return json.dumps({'success': False, 'error': 'route rejected', 'route': route})
         # The boolean is a request acknowledgement, not proof of the live
         # route. Only publish success after the authoritative readback agrees.
@@ -2999,8 +3005,7 @@ class NuxelBridgeService(dbus.service.Object):
             return json.dumps({'success': False, 'error': 'invalid call volume'})
         if level < 0 or level > 100:
             return json.dumps({'success': False, 'error': 'call volume out of range'})
-        r = self._radio_call('SetCallVolume', level)
-        if not bool(r):
+        if not self._radio_ok(self._radio_call('SetCallVolume', level)):
             return json.dumps({'success': False, 'error': 'call volume rejected', 'level': level})
         # Match the route method: an acknowledgement alone is not a state.
         status = self._radio_call('GetVoiceStatus')

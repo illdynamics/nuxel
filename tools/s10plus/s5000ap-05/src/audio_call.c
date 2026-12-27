@@ -1290,11 +1290,8 @@ static bool route_apply_locked(const char *card, enum rtp_audio_route route)
      * daemon is killed mid-transaction the route may be partial, but the
      * marker keeps multimedia and tunnel services from re-enabling the
      * speaker until teardown/recovery. */
-    if (route == RTP_ROUTE_EARPIECE && getenv("NUXEL_NSRC0_DUPLEX_CANDIDATE")) {
-        /* The opt-in candidate is deliberately not enabled by presence alone. */
-        if (strcmp(getenv("NUXEL_NSRC0_DUPLEX_CANDIDATE"), "1"))
-            return false;
-    }
+    const char *duplex_env = getenv("NUXEL_NSRC0_DUPLEX_CANDIDATE");
+    bool duplex_candidate = duplex_env && !strcmp(duplex_env, "1");
     /* A renumbered amp control must never become an arbitrary write. */
     if (system("timeout -k 1 3 amixer -c 0 cget numid=642 | grep -F \"name='Left AMP Mute'\" >/dev/null") ||
         system("timeout -k 1 3 amixer -c 0 cget numid=662 | grep -F \"name='Right AMP Mute'\" >/dev/null"))
@@ -1346,8 +1343,7 @@ static bool route_apply_locked(const char *card, enum rtp_audio_route route)
            * Only the explicitly supported NSRC1 -> SIFM1 -> WDMA1 pair is
            * selectable here; never time-slice the mux and never guess an enum. */
           && enum_set_verify("ABOX NSRC0", "9")   /* UAIF1 */
-          && (getenv("NUXEL_NSRC0_DUPLEX_CANDIDATE") == NULL ||
-              strcmp(getenv("NUXEL_NSRC0_DUPLEX_CANDIDATE"), "1") != 0 ||
+          && (!duplex_candidate ||
               (enum_set_verify("ABOX NSRC1", "8") &&  /* UAIF0 mic source */
                enum_set_verify("ABOX SIFM1", "0") &&  /* WDMA */
                enum_set_verify("ABOX WDMA1_EN", "1")))
@@ -1481,6 +1477,20 @@ static bool discard_playback(struct audio_call *a)
 }
 #endif
 
+/* A speaker-level request must not carry into the much more sensitive
+ * receiver when the owner switches back.  Keep explicit same-route levels;
+ * cap only a speaker -> earpiece transition at the call's safe initial trim. */
+static unsigned route_transition_volume(enum rtp_audio_route from,
+                                        enum rtp_audio_route to,
+                                        unsigned volume,
+                                        unsigned safe_initial)
+{
+    if (to == RTP_ROUTE_EARPIECE && from == RTP_ROUTE_SPEAKER &&
+        volume > safe_initial)
+        return safe_initial;
+    return volume;
+}
+
 bool audio_call_cm_set_route(void *user, enum rtp_audio_route route)
 {
     struct audio_call *a = user;
@@ -1504,9 +1514,9 @@ bool audio_call_cm_set_route(void *user, enum rtp_audio_route route)
 #endif
         if (applied) {
             /* Store the request only once the hardware confirmed it. */
-            if (route == RTP_ROUTE_EARPIECE && a->route == RTP_ROUTE_SPEAKER &&
-                a->volume > a->initial_volume)
-                a->volume = a->initial_volume;
+            a->volume = route_transition_volume(a->route, route,
+                                                atomic_load(&a->volume),
+                                                a->initial_volume);
             a->desired_route = route;
             a->stats.route_applies++;
             a->route = route;

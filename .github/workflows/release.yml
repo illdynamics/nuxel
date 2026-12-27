@@ -455,12 +455,11 @@ jobs:
       - name: Build S10+ telephony engine and Messages app from source (s10plus)
         if: matrix.device == 's10plus'
         run: |
-          # The Fedora phone rootfs builder installs nuxel-radiod,
-          # nuxel-radio-bridge, nuxel-ofono-bridge and nuxel-messages from
-          # repo-built bytes; it does not compile them.  They contain the
-          # earpiece, SMS delivery, call-lifecycle and bridge fixes, so rebuild
-          # them from this checkout and fail closed if any source or ABI gate
-          # breaks.
+          # Independently rebuild nuxel-radiod, nuxel-radio-bridge,
+          # nuxel-ofono-bridge and nuxel-messages from this checkout.  They
+          # contain the earpiece, SMS delivery, call-lifecycle and bridge fixes;
+          # fail closed here if any source or AArch64 ABI gate breaks.  The
+          # Fedora rootfs builder also calls the same canonical script.
           #
           # The link libraries are not in the host cross sysroot, so the build
           # runs in the same aarch64 Fedora 43 container as the rootfs build.

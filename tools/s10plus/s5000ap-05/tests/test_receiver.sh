@@ -35,9 +35,28 @@ int main(void)
 {
     assert(internal_card());
     assert(default_route() == RTP_ROUTE_EARPIECE);
+    assert(route_transition_volume(RTP_ROUTE_EARPIECE, RTP_ROUTE_EARPIECE, 90, 20) == 90);
+    assert(route_transition_volume(RTP_ROUTE_SPEAKER, RTP_ROUTE_EARPIECE, 90, 20) == 20);
+    assert(route_transition_volume(RTP_ROUTE_SPEAKER, RTP_ROUTE_EARPIECE, 15, 20) == 15);
+    assert(route_transition_volume(RTP_ROUTE_EARPIECE, RTP_ROUTE_SPEAKER, 90, 20) == 90);
+    struct audio_call_cfg safe_cfg = { .codec = AUDIO_CALL_NB, .volume = 20 };
+    struct audio_call *safe = audio_call_open(&safe_cfg);
+    assert(safe != NULL);
+    assert(atomic_load(&safe->volume) == 20 && safe->initial_volume == 20);
+    audio_call_cm_set_volume(safe, 90);
+    audio_call_cm_close(safe);
+    assert(atomic_load(&safe->volume) == 20);
+    audio_call_close(safe);
     assert(!route_apply("hw:0", RTP_ROUTE_BLUETOOTH));
     assert(!route_apply("hw:0", RTP_ROUTE_HEADSET));
     assert(route_apply("hw:0", RTP_ROUTE_EARPIECE));
+    /* A numeric "off" value must disable the opt-in duplex candidate, not
+     * make the receiver route fail closed. */
+    assert(!setenv("NUXEL_NSRC0_DUPLEX_CANDIDATE", "0", 1));
+    assert(route_apply("hw:0", RTP_ROUTE_EARPIECE));
+    assert(!setenv("NUXEL_NSRC0_DUPLEX_CANDIDATE", "1", 1));
+    assert(route_apply("hw:0", RTP_ROUTE_EARPIECE));
+    unsetenv("NUXEL_NSRC0_DUPLEX_CANDIDATE");
     assert(route_apply("hw:0", RTP_ROUTE_SPEAKER));
     assert(route_apply("hw:0", RTP_ROUTE_EARPIECE));
     assert(!setenv("FAIL", "name=ABOX UAIF1 Switch", 1));

@@ -864,9 +864,13 @@ class AudioOutputManager:
             # the JBL/headset has its own much louder transducer.  Never blast
             # a newly connected Bluetooth output at full scale; preserve the
             # device's own level when it already has a safe listening level.
+            target_vol = target.get("volume_percent")
             old_vol = min(old_vol if old_vol is not None else 50,
-                          target.get("volume_percent") or 50, 50)
-            old_vol = max(old_vol, 10)
+                          target_vol if target_vol is not None else 50, 50)
+            # Preserve explicit silence; only lift a non-zero transition to a
+            # quiet, still-audible starting point.
+            if old_vol > 0:
+                old_vol = max(old_vol, 10)
         old_mute = bool(old.get("mute", False))
         if old_vol is not None:
             if self.backend.set_volume(target_name, old_vol):

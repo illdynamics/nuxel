@@ -1,11 +1,10 @@
 #!/usr/bin/env bash
 # Build the S10+ telephony userspace binaries from repository sources.
 #
-# The Fedora phone rootfs builder installs nuxel-radiod, nuxel-radio-bridge,
-# nuxel-ofono-bridge and nuxel-messages from exact repo-built bytes; it does
-# NOT compile them.  A release that changes any of these sources must therefore
-# rebuild them explicitly, or the published image keeps the previous telephony
-# behaviour.
+# The Fedora phone rootfs builder and the release workflow both call this exact
+# script so nuxel-radiod, nuxel-radio-bridge, nuxel-ofono-bridge and
+# nuxel-messages cannot drift from repository source.  Every output is checked
+# as a genuine AArch64 ELF before it can enter the image.
 #
 # Usage:
 #   tools/s10plus/a43/build-sms-userspace.sh [OUT_DIR]
