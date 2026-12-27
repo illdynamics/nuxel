@@ -65,6 +65,9 @@ with tarfile.open(payload, 'r:gz') as tf:
         'services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf',
         'services/nuxel-bridge/src/bridge.py',
         'services/nuxel-bridge/src/api.py',
+        'services/nuxel-bridge/src/pwa_store.py',
+        'pwa/nuxel-apps/photos/js/photos.js',
+        'tools/performance/nuxel-smooth-sample.py',
         'services/nuxel-metrics/nuxel-metrics.service',
         'services/nuxel-metrics/nuxel-metrics.socket',
     }

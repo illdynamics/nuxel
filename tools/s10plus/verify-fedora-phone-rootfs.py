@@ -69,6 +69,7 @@ FILES=(
     # under /usr/share/nuxel/boot (not the static webroot) and its bytes are
     # checked against the checkout by SOURCE_PARITY below.
     '/usr/share/nuxel/doc/PWNAGE-31000.md',
+    '/usr/lib/nuxel/nuxel-smooth-sample.py',
     # PWNAGE-46000 orientation owner: executable, importable package, policy,
     # schema, continuous unit and the exact console-indicator artwork.
     '/usr/libexec/nuxel/nuxel-orientationd',
@@ -183,6 +184,9 @@ SOURCE_PARITY = {
     '/usr/share/nuxel/pwa/nuxel-apps/settings/wifi-settings.js': 'pwa/nuxel-apps/settings/wifi-settings.js',
     '/usr/lib/nuxel/nuxel-bridge/bridge.py': 'services/nuxel-bridge/src/bridge.py',
     '/usr/lib/nuxel/nuxel-bridge/api.py': 'services/nuxel-bridge/src/api.py',
+    '/usr/lib/nuxel/nuxel-bridge/pwa_store.py': 'services/nuxel-bridge/src/pwa_store.py',
+    '/usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js': 'pwa/nuxel-apps/photos/js/photos.js',
+    '/usr/lib/nuxel/nuxel-smooth-sample.py': 'tools/performance/nuxel-smooth-sample.py',
     '/usr/lib/nuxel/nuxel-bridge/interface_state.py': 'services/nuxel-bridge/src/interface_state.py',
     '/usr/lib/nuxel/nuxel-interface-state': 'services/nuxel-s10/bin/nuxel-interface-state',
     '/etc/systemd/system/nuxel-bluetooth.service': 'services/nuxel-s10/systemd/nuxel-bluetooth.service',

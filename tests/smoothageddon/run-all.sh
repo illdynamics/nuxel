@@ -8,5 +8,7 @@ run() { echo; echo "==== $* ===="; "$@" || fail=1; }
 run python3 tests/smoothageddon/test_statusbar_idle_redraw.py
 run python3 tests/smoothageddon/test_perf_toolkit.py
 run python3 tests/smoothageddon/test_dmabuf_negotiation_lifecycle.py
+run python3 tests/smoothageddon/test_gallery_waveform_cache.py
+run python3 tests/smoothageddon/test_userspace_packaging.py
 if [ "$fail" -eq 0 ]; then echo; echo 'SMOOTHAGEDDON OFFLINE TESTS: ALL PASS'; else echo; echo 'SMOOTHAGEDDON OFFLINE TESTS: FAILURES'; fi
 exit "$fail"
