@@ -66,6 +66,8 @@ typedef struct {
     guint ring_restart_id;
     gboolean ring_use_asset;
     guint note_serial;
+    gboolean note_pending;
+    guint note_generation;
     gboolean subscribed;
     gboolean ringing;
     gboolean call_active;
@@ -216,10 +218,39 @@ static void ring_stop(void)
 }
 
 /* ---- notification ---- */
+static void close_note(GDBusConnection *bus, guint serial)
+{
+    if (!serial || !bus || g_dbus_connection_is_closed(bus)) return;
+    g_dbus_connection_call(bus, "org.freedesktop.Notifications",
+        "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
+        "CloseNotification", g_variant_new("(u)", serial), NULL,
+        G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, NULL, NULL);
+}
+
+static void notify_done(GObject *source, GAsyncResult *result, gpointer user)
+{
+    GError *error = NULL;
+    GVariant *reply = g_dbus_connection_call_finish(G_DBUS_CONNECTION(source), result, &error);
+    guint generation = GPOINTER_TO_UINT(user), serial = 0;
+    if (reply) { g_variant_get(reply, "(u)", &serial); g_variant_unref(reply); }
+    if (generation == W.note_generation) {
+        W.note_pending = FALSE;
+        W.note_serial = serial;
+    } else {
+        /* Cancellation may precede a slow Notify reply. Close on the bus
+         * that created it, even after the watcher has reconnected. */
+        close_note(G_DBUS_CONNECTION(source), serial);
+    }
+    if (error && !W.logged_note) {
+        fprintf(stderr, "notification unavailable\n");
+        W.logged_note = TRUE;
+    }
+    g_clear_error(&error);
+}
+
 static void notify_post(void)
 {
-    if (!W.bus || W.note_serial) return;
-    GError *e = NULL;
+    if (!W.bus || W.note_serial || W.note_pending) return;
     GVariantBuilder actions;
     GVariantBuilder hints;
     g_variant_builder_init(&actions, G_VARIANT_TYPE("as"));
@@ -229,17 +260,11 @@ static void notify_post(void)
     GVariant *params = g_variant_new("(susssasa{sv}i)",
         "nuxel-incoming-call-watch", 0u, "call-incoming", "Incoming call",
         "Answer on the lockscreen, or open Phone when unlocked", &actions, &hints, -1);
-    GVariant *r = g_dbus_connection_call_sync(W.bus, "org.freedesktop.Notifications",
+    W.note_pending = TRUE;
+    g_dbus_connection_call(W.bus, "org.freedesktop.Notifications",
         "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
-        params, G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 3000, NULL, &e);
-    if (r) { g_variant_get(r, "(u)", &W.note_serial); g_variant_unref(r); }
-    if (e) {
-        if (!W.logged_note) {
-            fprintf(stderr, "{\"svc\":\"incoming-call-watch\",\"event\":\"notification_unavailable\"}\n");
-            W.logged_note = TRUE;
-        }
-        g_clear_error(&e);
-    }
+        params, G_VARIANT_TYPE("(u)"), G_DBUS_CALL_FLAGS_NONE, 3000, NULL,
+        notify_done, GUINT_TO_POINTER(W.note_generation));
     /* Native presentation is separately lock-gated. Home owns the restricted
      * Answer/End surface while locked. */
 }
@@ -248,11 +273,9 @@ static void notify_clear(void)
 {
     guint serial = W.note_serial;
     W.note_serial = 0;
-    if (!serial || !W.bus || g_dbus_connection_is_closed(W.bus)) return;
-    g_dbus_connection_call(W.bus, "org.freedesktop.Notifications",
-        "/org/freedesktop/Notifications", "org.freedesktop.Notifications",
-        "CloseNotification", g_variant_new("(u)", serial), NULL,
-        G_DBUS_CALL_FLAGS_NO_AUTO_START, 2000, NULL, NULL, NULL);
+    W.note_generation++;
+    W.note_pending = FALSE;
+    close_note(W.bus, serial);
 }
 
 /* Pause the existing player through its supported IPC; never auto-resume. */

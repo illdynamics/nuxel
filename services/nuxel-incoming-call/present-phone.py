@@ -5,6 +5,8 @@ Run only as the incoming-call watcher child. Never answer, unlock, or
 launch via a raw systemd-run. No caller number, token or secret is logged.
 """
 import json
+import os
+import stat
 import sys
 import urllib.request
 from pathlib import Path
@@ -13,11 +15,39 @@ BASE = "http://127.0.0.1:8080/api/v1"
 LOCK = Path("/run/nuxel/security/lock-state.json")
 SECRET = Path("/etc/nuxel/keyring-launcher.secret")
 RADIO_BUS = "unix:path=/run/nuxel-wayland/bus"
+SCREEN_CONTROL = "/run/nuxel-wl-fb.cmd"
+
+
+def wake_screen():
+    """Ask the existing presentation owner to show a fresh composed frame.
+
+    This does not change lock state, inject input, or access the framebuffer.
+    Nonblocking open prevents a missing display owner from delaying calls.
+    """
+    try:
+        fd = os.open(SCREEN_CONTROL, os.O_WRONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            info = os.fstat(fd)
+            if not stat.S_ISFIFO(info.st_mode) or info.st_uid != 0:
+                return False
+            return os.write(fd, b"screen-on\n") == len(b"screen-on\n")
+        finally:
+            os.close(fd)
+    except OSError:
+        print("incoming screen wake unavailable", file=sys.stderr, flush=True)
+        return False
 
 
 def unlocked():
     try:
         return json.loads(LOCK.read_text()).get("locked") is False
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
+def confirmed_locked():
+    try:
+        return json.loads(LOCK.read_text()).get("locked") is True
     except (OSError, ValueError, AttributeError):
         return False
 
@@ -45,8 +75,17 @@ def post(path, body, headers, timeout):
 def main():
     try:
         call_id = int(sys.argv[1])
-        if call_id <= 0 or not unlocked() or not offered(call_id):
+        if call_id <= 0:
             return 2
+        if not unlocked():
+            # Unknown lock state remains fail-closed. A confirmed lock may
+            # wake to its restricted surface, never to the native app.
+            if confirmed_locked() and offered(call_id):
+                wake_screen()
+            return 2
+        if not offered(call_id):
+            return 2
+        wake_screen()
         secret = SECRET.read_text().strip()
         if len(secret) != 64:
             return 1

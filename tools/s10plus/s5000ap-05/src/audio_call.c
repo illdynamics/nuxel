@@ -2228,6 +2228,19 @@ static void *audio_open_worker(void *user)
     pthread_mutex_lock(&a->open_lock);
     int rc = audio_call_media_open(a);
     (void)rc;
+    /* audio_call_media_open may have failed part-way. Clear every context /
+     * stream pointer it could have populated so the next start cannot inherit
+     * a half-open Pulse graph; the call simply stays fail-closed and retries. */
+#ifdef NUXEL_HAVE_PULSE
+    bool ok = a->available && a->pplay_ready &&
+#ifdef NUXEL_HAVE_ALSA
+               a->cap != NULL
+#else
+               a->pcap_ready
+#endif
+               && a->mic_ring && a->spk_ring;
+    if (!ok && a->ml) audio_io_stop(a);
+#endif
     a->open_pending = false;
     pthread_mutex_unlock(&a->open_lock);
     return NULL;
@@ -2237,6 +2250,12 @@ bool audio_call_cm_open(void *user)
 {
     struct audio_call *a = user;
     if (!a) return false;
+#ifdef NUXEL_HAVE_PULSE
+    /* Every call starts from a clean, fully-owned audio session.  Clearing a
+     * stale stop flag is safe only here, after the previous teardown joined
+     * workers; it lets a subsequent call recover after one audio failure. */
+    a->io_stop = false;
+#endif
     /* (Re)open the call media streams now (call start), not at daemon boot.
      * The open is ASYNCHRONOUS: the Pulse/PipeWire connect can take a couple
      * of seconds, and doing it synchronously on Dial stalled the radio loop
@@ -2326,4 +2345,10 @@ void audio_call_cm_close(void *user)
     a->route = default_route();
     a->desired_route = a->route;
     a->pq_head = a->pq_tail = a->pq_count = 0;
+    /* Keep idle call state clear of stale per-call pointers/readiness. */
+    a->open_pending = false;
+#ifdef NUXEL_HAVE_PULSE
+    a->pplay_ready = false;
+    a->pcap_ready = false;
+#endif
 }

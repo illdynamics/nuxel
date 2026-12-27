@@ -6,6 +6,7 @@
 #include "../src/ims_sip.h"
 #include "../src/sdp.h"
 #include "../src/amr_codec.h"
+#include "../src/pcm_codec.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -122,11 +123,15 @@ static void test_sdp_parse(void)
     CHECK(s.media_port == 49170);
     CHECK(!strcmp(s.conn_addr, "127.0.0.1"));
     CHECK(s.dir == SDP_SENDRECV);
-    CHECK(s.ncodecs == 2);
+    CHECK(s.ncodecs == 3);
     CHECK(s.codecs[0].id == SDP_CODEC_AMR_NB && s.codecs[0].pt == 98);
     CHECK(s.codecs[1].id == SDP_CODEC_AMR_WB && s.codecs[1].pt == 99);
+    CHECK(s.codecs[2].id == SDP_CODEC_PCMA && s.codecs[2].pt == 8);
     CHECK(s.ptime == 20);
-    /* Incoming negotiation picks NB+WB. */
+    /* Incoming negotiation PREFERS PCMA (PT 8) over AMR when both are offered:
+     * G.711 A-law has no octet-align/framing semantics and sidesteps the
+     * bandwidth-efficient AMR mismatch that made the carrier MGW drop our 200
+     * OK.  The answer must select PCMA ALONE. */
     struct sdp_offer_cfg caps;
     memset(&caps, 0, sizeof caps);
     caps.addr = "10.0.0.2"; caps.ipv6 = false; caps.amr_nb = true; caps.amr_wb = true;
@@ -134,19 +139,67 @@ static void test_sdp_parse(void)
     struct sdp_neg_result neg;
     CHECK(sdp_negotiate_incoming(&s, &caps, &acfg, &neg));
     CHECK(neg.accepted);
-    CHECK(neg.nchosen == 2);
+    CHECK(neg.nchosen == 1);
+    CHECK(neg.chosen_codec == SDP_CODEC_PCMA);
     CHECK(neg.ptime == 20);
-    CHECK(acfg.naccept == 2);
+    CHECK(acfg.naccept == 1);
+    CHECK(acfg.accept[0].id == SDP_CODEC_PCMA && acfg.accept[0].pt == 8);
     char ans[1024];
     size_t n = sdp_build_answer(&acfg, ans, sizeof ans);
     CHECK(n > 0);
-    CHECK(strstr(ans, "m=audio 0 RTP/AVP 98 99") != NULL);
-    CHECK(strstr(ans, "a=fmtp:98 mode-set=0,1,2,3,4,5,6,7;octet-align=1") != NULL);
+    CHECK(strstr(ans, "m=audio 0 RTP/AVP 8") != NULL);
+    CHECK(strstr(ans, "a=rtpmap:8 PCMA/8000") != NULL);
     CHECK(strstr(ans, "a=sendrecv") != NULL);
+    /* PCMA has no fmtp; the answer must NOT emit a bogus AMR fmtp line. */
+    CHECK(strstr(ans, "fmtp:8") == NULL);
     struct sdp_session s2;
     CHECK(sdp_parse(ans, n, &s2));
-    CHECK(s2.ncodecs == 2);
+    CHECK(s2.ncodecs == 1);
+    CHECK(s2.codecs[0].id == SDP_CODEC_PCMA && s2.codecs[0].pt == 8);
     CHECK(s2.media_port == 0);   /* caller rewrites to bound port */
+}
+
+/* G.711 PCMA A-law companding: canonical vectors + monotonic round-trip. */
+static void test_pcma_alaw(void)
+{
+    /* Canonical G.711 A-law decode vectors (Sun g711.c, 16-bit output). */
+    CHECK(pcm_alaw_to_linear(0xD5) == 8);
+    CHECK(pcm_alaw_to_linear(0x55) == -8);
+    CHECK(pcm_alaw_to_linear(0xAA) == 32256);
+    CHECK(pcm_alaw_to_linear(0x2A) == -32256);
+    CHECK(pcm_alaw_to_linear(0xFF) == 848);
+
+    /* Canonical encode: zero -> 0xD5 (positive sign, segment 0). */
+    CHECK(pcm_linear_to_alaw(0) == 0xD5);
+    /* Positive/negative symmetry of the A-law sign bit (segment/step match). */
+    CHECK(pcm_linear_to_alaw(3000) == (uint8_t)(pcm_linear_to_alaw(-3000) ^ 0x80));
+
+    /* Stateless round-trip: encode then decode preserves sign and stays within
+     * a generous A-law quantization tolerance (G.711 is intentionally lossy). */
+    for (int32_t v = -32000; v <= 32000; v += 157) {
+        uint8_t a = pcm_linear_to_alaw((int16_t)v);
+        int16_t r = pcm_alaw_to_linear(a);
+        int32_t d = (int32_t)r - v;
+        if (d < 0) d = -d;
+        /* A-law step is ~|v|/8 worst case; allow 2x for segment transitions. */
+        int32_t tol = (v < 0 ? -v : v) / 8 + 512;
+        CHECK(d <= tol);
+        if (v > 512) CHECK(r > 0);
+        if (v < -512) CHECK(r < 0);
+    }
+
+    /* Full-frame conversions: 160 samples <-> 160 bytes, exact byte count. */
+    int16_t in[PCM_G711_FRAME_SAMPLES];
+    for (size_t i = 0; i < PCM_G711_FRAME_SAMPLES; i++)
+        in[i] = (int16_t)((i % 2 ? -1 : 1) * (int16_t)(i * 400));
+    uint8_t wire[PCM_G711_FRAME_BYTES];
+    size_t wl = 0;
+    CHECK(pcm_linear_to_alaw_frame(in, PCM_G711_FRAME_SAMPLES, wire, sizeof wire, &wl));
+    CHECK(wl == PCM_G711_FRAME_BYTES);
+    int16_t outp[PCM_G711_FRAME_SAMPLES];
+    size_t os = 0;
+    CHECK(pcm_alaw_to_linear_frame(wire, wl, outp, PCM_G711_FRAME_SAMPLES, &os));
+    CHECK(os == PCM_G711_FRAME_SAMPLES);
 }
 
 static void test_sdp_rejects(void)
@@ -155,11 +208,31 @@ static void test_sdp_rejects(void)
     /* Missing connection. */
     const char bad1[] = "v=0\r\no=- 1 1 IN IP4 1.2.3.4\r\ns=-\r\nt=0 0\r\nm=audio 5 RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\n";
     CHECK(!sdp_parse(bad1, sizeof bad1 - 1, &s));
-    /* Non-octet-aligned AMR must not be negotiated. */
+    /* A bandwidth-efficient AMR offer (octet-align=0, the RFC 4867 default
+     * when the parameter is absent) is KPN/Lucent's real terminating offer.
+     * It must PARSE and NEGOTIATE, with the answer declaring octet-align=1
+     * (the framing our media engine implements), and never be rejected with a
+     * spurious 488 for sharing no codec. */
     const char bad2[] =
         "v=0\r\no=- 1 1 IN IP4 1.2.3.4\r\ns=-\r\nc=IN IP4 1.2.3.4\r\nt=0 0\r\n"
         "m=audio 4000 RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=0\r\n";
-    CHECK(!sdp_parse(bad2, sizeof bad2 - 1, &s));
+    CHECK(sdp_parse(bad2, sizeof bad2 - 1, &s));
+    CHECK(s.ncodecs == 1 && s.codecs[0].id == SDP_CODEC_AMR_NB);
+    CHECK(s.codecs[0].octet_align == false);  /* offer was bandwidth-efficient */
+    {
+        struct sdp_offer_cfg c2;
+        memset(&c2, 0, sizeof c2);
+        c2.addr = "10.0.0.2"; c2.amr_nb = true; c2.amr_wb = true;
+        struct sdp_answer_cfg a2;
+        struct sdp_neg_result n2;
+        CHECK(sdp_negotiate_incoming(&s, &c2, &a2, &n2));
+        CHECK(n2.accepted);
+        CHECK(n2.remote_bandwidth_efficient);
+        char ans[512];
+        size_t an = sdp_build_answer(&a2, ans, sizeof ans);
+        CHECK(an > 0);
+        CHECK(strstr(ans, "a=fmtp:98 octet-align=1") != NULL);
+    }
     /* Garbage. */
     const char bad3[] = "hello";
     CHECK(!sdp_parse(bad3, sizeof bad3 - 1, &s));
@@ -238,12 +311,94 @@ static void test_amr_frames(void)
     CHECK(!strcmp(amr_kind_name(AMR_KIND_WB), "AMR-WB"));
 }
 
+static void test_response_routing_and_termination(void)
+{
+    char msg[8192], to[256], via[1600];
+    memset(msg, 0xa5, sizeof msg);
+    strcpy(via, "SIP/2.0/UDP proxy.test;branch=z9hG4bKfirst");
+    for (unsigned i = 0; i < 10; i++) strcat(via, ", SIP/2.0/UDP upstream.test;branch=z9hG4bKhop");
+    struct ims_sip_vresp_build b = {
+        .local_ip="127.0.0.1", .local_port=5071, .branch="z9hG4bKfirst",
+        .from="<sip:caller@test>;tag=caller", .to="\"Nuxel\" <sip:callee@test>",
+        .to_tag="local", .call_id="test", .cseq=7, .cseq_method="INVITE",
+        .via=via, .body="v=0\r\n", .body_len=5
+    };
+    size_t n = ims_sip_vresp_build(msg, sizeof msg, 200, "OK", &b);
+    CHECK(n > 0 && n < sizeof msg);
+    CHECK(msg[n] == 0 && strlen(msg) == n);
+    CHECK(ims_sip_header(msg, n, "To", to, sizeof to));
+    CHECK(!strcmp(to, "\"Nuxel\" <sip:callee@test>;tag=local"));
+    struct ims_sip_vreq parsed;
+    CHECK(ims_sip_vparse(msg, n, &parsed));
+    CHECK(!strcmp(parsed.via, via));
+    CHECK(parsed.body_len == 5);
+}
+
+static void test_response_via_3581(void)
+{
+    char inv[2048];
+    const char *msg =
+        "INVITE sip:callee@ims.test SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP proxy.test:6000;branch=z9hG4bKtop;rport\r\n"
+        "Via: SIP/2.0/UDP upstream.test:5060;branch=z9hG4bKup\r\n"
+        "v: SIP/2.0/UDP compact.test:5070;branch=z9hG4bKcompact\r\n"
+        "From: <sip:caller@ims.test>;tag=caller\r\n"
+        "To: <sip:callee@ims.test>\r\n"
+        "Call-ID: via-1\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n";
+    struct ims_sip_vreq req;
+    CHECK(ims_sip_vparse(msg, strlen(msg), &req));
+    CHECK(!strcmp(req.via, "SIP/2.0/UDP proxy.test:6000;branch=z9hG4bKtop;rport, SIP/2.0/UDP upstream.test:5060;branch=z9hG4bKup, SIP/2.0/UDP compact.test:5070;branch=z9hG4bKcompact"));
+    struct ims_sip_vresp_build b = {0};
+    b.request = &req; b.branch = "z9hG4bKtop"; b.from = req.from; b.to = req.to;
+    b.to_tag = "local"; b.call_id = req.call_id; b.cseq = req.cseq;
+    b.cseq_method = "INVITE"; b.source_ip = "192.0.2.44";
+    size_t n = ims_sip_vresp_build(inv, sizeof inv, 200, "OK", &b);
+    CHECK(n > 0);
+    CHECK(strstr(inv, "Via: SIP/2.0/UDP proxy.test:6000;branch=z9hG4bKtop;rport;received=192.0.2.44\r\n") != NULL);
+    CHECK(strstr(inv, "Via: SIP/2.0/UDP upstream.test:5060;branch=z9hG4bKup\r\n") != NULL);
+    CHECK(strstr(inv, "v: SIP/2.0/UDP compact.test:5070;branch=z9hG4bKcompact\r\n") != NULL);
+    /* preserved rport and received are not duplicated */
+    b.source_ip = "198.51.100.7";
+    b.request = NULL; b.via = "SIP/2.0/UDP proxy.test;branch=z9hG4bKtop;received=192.0.2.44;rport=6000";
+    n = ims_sip_vresp_build(inv, sizeof inv, 481, "Call/Transaction Does Not Exist", &b);
+    CHECK(n > 0);
+    CHECK(strstr(inv, ";received=192.0.2.44;rport=6000\r\n") != NULL);
+    CHECK(strstr(inv, "198.51.100.7") == NULL);
+}
+
+static void test_addr_format_matrix(void)
+{
+    struct { const char *in, *want; } cases[] = {
+        { "sip:user@ims", "<sip:user@ims>;tag=abc" },
+        { "<sip:user@ims>", "<sip:user@ims>;tag=abc" },
+        { "Alice <sip:user@ims>", "Alice <sip:user@ims>;tag=abc" },
+        { "Alice <sip:user@ims>;tag=old;foo=1", "Alice <sip:user@ims>;tag=abc" },
+        { "sip:user@ims;transport=udp", "<sip:user@ims;transport=udp>;tag=abc" },
+        { "<sip:user@ims;transport=udp>;tag=old", "<sip:user@ims;transport=udp>;tag=abc" },
+        { "\"Alice; B <x>\" <sip:user@ims>", "\"Alice; B <x>\" <sip:user@ims>;tag=abc" },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char out[512];
+        size_t n = ims_sip_addr_format(out, sizeof out, cases[i].in, "abc");
+        CHECK(n > 0 && !strcmp(out, cases[i].want));
+    }
+    char out[512];
+    CHECK(ims_sip_addr_format(out, sizeof out, "sip:user@ims", NULL) > 0 &&
+          !strcmp(out, "<sip:user@ims>"));
+    CHECK(ims_sip_addr_format(out, sizeof out, "Alice <sip:user@ims>;tag=old", "abc") > 0 &&
+          !strstr(out, "tag=old") && strstr(out, "tag=abc") != NULL);
+}
+
 int main(void)
 {
+    test_addr_format_matrix();
+    test_response_via_3581();
+    test_response_routing_and_termination();
     test_vreq_build_parse();
     test_vresp_and_addr();
     test_sdp_parse();
     test_sdp_rejects();
+    test_pcma_alaw();
     test_amr_frames();
     if (fails) { printf("test_ims_voice: %d failures\n", fails); return 1; }
     printf("IMS voice codec/SDP/dialog-wire: PASS\n");

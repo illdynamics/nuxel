@@ -37,10 +37,9 @@ build() {
     file "$OUT/$out"
 }
 
-build nuxel-radiod "libsystemd sqlite3" \
-    "$RADIOD_DIR/radiod.c" \
-    "$RADIOD_DIR/sms_service.c" "$RADIOD_DIR/sms_store.c" "$RADIOD_DIR/sms_pdu.c" \
-    "$RADIOD_DIR/fmt_sms.c" "$RADIOD_DIR/fmt_tx.c"
+# SMS and voice share the production daemon. Never substitute a partial
+# SMS-only link for the complete IMS/call/audio implementation.
+bash "$ROOT/tools/s10plus/s5000ap-05/build-radiod.sh" "$OUT/nuxel-radiod"
 
 build nuxel-radio-bridge "gio-2.0 glib-2.0" \
     "$ROOT/services/nuxel-radio-bridge/nuxel-radio-bridge.c"

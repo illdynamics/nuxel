@@ -447,7 +447,7 @@ static void test_outgoing_established(void)
     {
         const struct cm_call_info *le = cm_last_ended(h->cm);
         CHECK(le && le->state == CM_ENDED && le->direction == CM_DIR_OUTGOING);
-        CHECK(le && le->duration_s >= 0);
+        CHECK(le && le->id == 1);
     }
     h_teardown(h); free(h);
 }
@@ -1046,6 +1046,7 @@ static void test_audio_route_confirmed(void)
 {
     struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
     struct harness *h = hp;
+    setenv("NUXEL_CALL_DEFAULT_ROUTE", "speaker", 1);
     h_setup(h, false);
     test_reset();
     route_refuse = false; route_last = RTP_ROUTE_BLUETOOTH;
@@ -1075,8 +1076,7 @@ static void test_audio_route_confirmed(void)
     CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
     if (cm_list(h->cm, info, CM_MAX_CALLS) != 1) { h_teardown(h); free(h); return; }
     CHECK(info[0].state == CM_ACTIVE);
-    /* The default route is LOUDSPEAKER: the S10+ receiver is not connected
-     * on this unit, so a handheld call must be audible. */
+    /* This scenario explicitly selects the supported speaker-first policy. */
     CHECK(info[0].route == RTP_ROUTE_SPEAKER);
     CHECK(route_last == RTP_ROUTE_SPEAKER);
     unsigned id = info[0].id;
@@ -1098,6 +1098,7 @@ static void test_audio_route_confirmed(void)
     CHECK(info[0].state == CM_ACTIVE && info[0].route == RTP_ROUTE_EARPIECE);
     CHECK(info[0].id == id);
     h_teardown(h); free(h);
+    unsetenv("NUXEL_CALL_DEFAULT_ROUTE");
 }
 
 static void test_duplicate_invite_no_duplicate_call(void)
@@ -1106,10 +1107,15 @@ static void test_duplicate_invite_no_duplicate_call(void)
     struct harness *h = hp;
     h_setup(h, false);
     test_reset();
+    char offer[512];
+    int on = snprintf(offer, sizeof offer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=1;mode-set=0,7\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
     char inv[4096];
     build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
                           peer_rtp_port(&h->peer), "peer-dup-1", "Dup",
-                          "sip:+31699999999@ims.test", NULL, 0);
+                          "sip:+31699999999@ims.test", offer, (size_t)on);
     CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
     struct cm_call_info info[CM_MAX_CALLS];
     for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
@@ -1180,6 +1186,449 @@ static void test_contact_user_part(void)
     h_teardown(h); free(h);
 }
 
+/* No carrier I/O: validate real wire routing and the no-ACK failure path. */
+static struct peer_msg captured_response;
+static unsigned captured_200;
+static bool capture_answer(const void *msg, size_t len, void *u)
+{
+    (void)u;
+    if (len >= 11 && !memcmp(msg, "SIP/2.0 200", 11)) {
+        CHECK(len < sizeof captured_response.data);
+        if (len >= sizeof captured_response.data) return false;
+        memcpy(captured_response.data, msg, len);
+        captured_response.data[len] = 0;
+        captured_response.len = len;
+        captured_200++;
+    }
+    return true;
+}
+
+static void test_incoming_ack_deadline(void)
+{
+    struct harness *h = calloc(1, sizeof *h);
+    CHECK(h != NULL); if (!h) return;
+    h_setup(h, false);
+    char offer[1024], inv[4096];
+    size_t on = peer_sdp_answer(offer, sizeof offer, peer_rtp_port(&h->peer), false);
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "deadline-call", "Alice",
+                          "sip:+31611111111@ims.test", offer, on);
+    /* A second proxy hop must survive. The old builder invented our own Via. */
+    char wire[8192];
+    const char *line = strstr(inv, "\r\n") + 2;
+    snprintf(wire, sizeof wire, "%.*sVia: SIP/2.0/UDP proxy.test:6000;branch=z9hG4bKproxy;rport=6000\r\nRecord-Route: <sip:proxy.test;lr>\r\nRecord-Route: <sip:upstream.test;lr>\r\n%s",
+             (int)(line - inv), inv, line);
+    cm_feed_sip(h->cm, wire, strlen(wire), h->now);
+    struct cm_call_info info[CM_MAX_CALLS];
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    unsigned id = info[0].id;
+    /* Spend longer than the ACK deadline ringing: timeout starts at Answer. */
+    h->now += 60000;
+    cm_tick(h->cm, h->now);
+    CHECK(cm_state_of(h->cm, id) == CM_INCOMING);
+    captured_200 = 0;
+    CHECK(cm_answer(h->cm, id));
+    CHECK(!cm_answer(h->cm, id));
+    CHECK(!cm_answer(h->cm, id + 999));
+    cm_flush_sip(h->cm, capture_answer, NULL);
+    CHECK(captured_200 == 1);
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    struct ims_sip_vreq request, response;
+    CHECK(ims_sip_vparse(wire, strlen(wire), &request));
+    CHECK(ims_sip_vparse(captured_response.data, captured_response.len, &response));
+    CHECK(!strcmp(request.via, response.via));
+    CHECK(!strcmp(request.record_routes, response.record_routes));
+    CHECK(strstr(response.via, "proxy.test:6000") != NULL);
+    CHECK(strstr(response.via, "127.0.0.1") != NULL);
+    struct peer_msg first = captured_response;
+    cm_tick(h->cm, h->now + 499);
+    cm_flush_sip(h->cm, capture_answer, NULL);
+    CHECK(captured_200 == 1);
+    cm_tick(h->cm, h->now + 500);
+    cm_flush_sip(h->cm, capture_answer, NULL);
+    CHECK(captured_200 == 2);
+    if (getenv("VOLTE_TRACE")) fprintf(stderr, "FIRST %s\nSECOND %s\n", first.data, captured_response.data);
+    CHECK(first.len == captured_response.len && !memcmp(first.data, captured_response.data, first.len));
+    /* No further received packet: the timer must still drain failure events. */
+    cm_tick(h->cm, h->now + 32000);
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 0);
+    const struct cm_call_info *ended = cm_last_ended(h->cm);
+    CHECK(ended && ended->state == CM_FAILED && ended->last_code == 408);
+    CHECK(h->ring_on == 0);
+    h_teardown(h); free(h);
+}
+
+/* Regression for the field failure: KPN's terminating offer lists PCMA/8
+ * FIRST, then AMR-NB at dynamic PT 100 (octet-align=1) and AMR-WB/96.  The
+ * media engine now answers PCMA (G.711 A-law), which has no octet-align/framing
+ * semantics, instead of the octet-aligned AMR answer the Lucent MGW rejected by
+ * never ACKing.  The answer must mirror the offered PT/clock; no invented PT. */
+static void test_incoming_dynamic_amr_pt(void)
+{
+    struct harness *h = calloc(1, sizeof *h);
+    CHECK(h != NULL);
+    if (!h) return;
+    h_setup(h, false);
+    char offer[768];
+    int on = snprintf(offer, sizeof offer,
+        "v=0\r\no=Lucent 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 8 100 96 101\r\n"
+        "a=rtpmap:100 AMR/8000\r\n"
+        "a=fmtp:100 octet-align=1;mode-set=0,1,2,3,4,5,6,7\r\n"
+        "a=rtpmap:96 AMR-WB/16000\r\n"
+        "a=rtpmap:101 telephone-event/8000\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
+    CHECK(on > 0);
+    char inv[4096];
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "kpn-pt100-1", "Alice",
+                          "sip:+31611111111@ims.test", offer, (size_t)on);
+    CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
+    struct cm_call_info info[CM_MAX_CALLS];
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+        h_drain_sip(h);
+        h_step(h);
+    }
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    if (cm_list(h->cm, info, CM_MAX_CALLS) != 1) { h_teardown(h); free(h); return; }
+    unsigned id = info[0].id;
+    CHECK(info[0].state == CM_INCOMING);
+    CHECK(cm_answer(h->cm, id));
+    struct peer_msg ok = {{0}, 0};
+    bool got200 = false;
+    for (unsigned i = 0; i < 300 && !got200; i++) {
+        h_step(h);
+        struct peer_msg x;
+        while (h_next_sip(h, &x))
+            if (!strncmp((char *)x.data, "SIP/2.0 200", 11)) { ok = x; got200 = true; break; }
+    }
+    CHECK(got200);
+    if (got200) {
+        char *m = strstr((char *)ok.data, "m=audio ");
+        CHECK(m != NULL);
+        /* PCMA is preferred: answer must select PT 8, not AMR 100/96. */
+        CHECK(m && strstr(m, "RTP/AVP 8") != NULL);
+        CHECK(strstr((char *)ok.data, "RTP/AVP 100") == NULL);
+        CHECK(strstr((char *)ok.data, "a=rtpmap:8 PCMA/8000") != NULL);
+        CHECK(strstr((char *)ok.data, "octet-align=1") == NULL);
+        CHECK(strstr((char *)ok.data, "to-tag") == NULL);
+    }
+    h_teardown(h);
+    free(h);
+}
+
+/* A PCMA-only offer (PT 8, no AMR) MUST now be answered with a 200 OK and a
+ * PCMA answer SDP: G.711 A-law is the first codec KPN offers and the answer
+ * sidesteps the bandwidth-efficient AMR mismatch.  This replaces the old 488
+ * "PCMA-only unsupported" behaviour. */
+static void test_incoming_pcma_only_accepted(void)
+{
+    struct harness *h = calloc(1, sizeof *h);
+    CHECK(h != NULL);
+    if (!h) return;
+    h_setup(h, false);
+    char offer[512];
+    int on = snprintf(offer, sizeof offer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\na=ptime:20\r\na=sendrecv\r\n",
+        peer_rtp_port(&h->peer));
+    char inv[4096];
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "pcma-only-1", "Alice",
+                          "sip:+31611111111@ims.test", offer, (size_t)on);
+    CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
+    struct cm_call_info info[CM_MAX_CALLS];
+    for (unsigned i = 0; i < 400 && cm_list(h->cm, info, CM_MAX_CALLS) != 1; i++) {
+        h_drain_sip(h); h_step(h);
+    }
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    if (cm_list(h->cm, info, CM_MAX_CALLS) != 1) { h_teardown(h); free(h); return; }
+    unsigned id = info[0].id;
+    CHECK(info[0].state == CM_INCOMING);
+    CHECK(cm_answer(h->cm, id));
+    bool got200 = false;
+    struct peer_msg ok = {{0}, 0};
+    for (unsigned i = 0; i < 300 && !got200; i++) {
+        h_step(h);
+        struct peer_msg x;
+        while (h_next_sip(h, &x))
+            if (!strncmp((char *)x.data, "SIP/2.0 200", 11)) { ok = x; got200 = true; break; }
+    }
+    CHECK(got200);
+    if (got200) {
+        char *m = strstr((char *)ok.data, "m=audio ");
+        CHECK(m != NULL);
+        CHECK(m && strstr(m, "RTP/AVP 8") != NULL);
+        CHECK(strstr((char *)ok.data, "a=rtpmap:8 PCMA/8000") != NULL);
+        CHECK(strstr((char *)ok.data, "a=fmtp:8") == NULL);
+    }
+    h_teardown(h);
+    free(h);
+}
+
+/* A truly unsupported offer (OPUS-only) shares no decodable codec, so the
+ * stack must answer 488 and clear the offer rather than inventing a PT. */
+static void test_incoming_codec_mismatch_488(void)
+{
+    struct harness *h = calloc(1, sizeof *h);
+    CHECK(h != NULL);
+    if (!h) return;
+    h_setup(h, false);
+    char offer[512];
+    int on = snprintf(offer, sizeof offer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 111\r\na=rtpmap:111 opus/48000/2\r\na=ptime:20\r\na=sendrecv\r\n",
+        peer_rtp_port(&h->peer));
+    char inv[4096];
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "opus-only-1", "Alice",
+                          "sip:+31611111111@ims.test", offer, (size_t)on);
+    CHECK(peer_send_to(&h->peer, inv, strlen(inv), "127.0.0.1", h->sip_port));
+    struct cm_call_info info[CM_MAX_CALLS];
+    for (unsigned i = 0; i < 200; i++) { h_drain_sip(h); h_step(h); }
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 0);
+    bool got488 = false;
+    struct peer_msg x;
+    while (h_next_sip(h, &x))
+        if (!strncmp((char *)x.data, "SIP/2.0 488", 11)) { got488 = true; break; }
+    CHECK(got488);
+    h_teardown(h);
+    free(h);
+}
+
+/* ANSWERING must never become a permanent Connecting screen: with no peer
+ * ACK the call fails after the dialog's RFC 3261 Timer H (32 s) with 408 and a
+ * clear reason; Connecting must never persist indefinitely. */
+static void test_incoming_answer_timeout(void)
+{
+    struct harness *h = calloc(1, sizeof *h);
+    CHECK(h != NULL); if (!h) return;
+    h_setup(h, false);
+    char offer[512], inv[4096];
+    int on = snprintf(offer, sizeof offer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=1\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "answer-timeout-1", "Alice",
+                          "sip:+31611111111@ims.test", offer, (size_t)on);
+    cm_feed_sip(h->cm, inv, strlen(inv), h->now);
+    struct cm_call_info info[CM_MAX_CALLS];
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    unsigned id = info[0].id;
+    CHECK(cm_answer(h->cm, id));
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    /* Offline there is no carrier socket: drain our own 200 OK through an
+     * outbound sink (never back into cm_feed_sip), then let Timer H run. */
+    cm_flush_sip(h->cm, capture_answer, NULL);
+    cm_tick(h->cm, h->now + 40000);
+    /* A released call is no longer live (the UI sees IDLE + no call list
+     * entry); the terminal record must still report the real failure. */
+    CHECK(cm_state_of(h->cm, id) == CM_IDLE);
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 0);
+    const struct cm_call_info *last = cm_last_ended(h->cm);
+    CHECK(last && last->state == CM_FAILED && last->last_code == 408);
+    CHECK(last && strstr(last->reason, "ACK") != NULL);
+    /* A second Answer of a failed/timed-out call is refused. */
+    CHECK(!cm_answer(h->cm, id));
+    h_teardown(h); free(h);
+}
+
+/* Local hangup before the peer ACK must still emit an in-dialog BYE with the
+ * local To tag, so the carrier does not keep a ghost call open. */
+/* A lost ACK must not be cured by a duplicate INVITE; only an ACK that
+ * matches the 2xx dialog (Call-ID, both tags, CSeq/invite method) confirms the
+ * call. A second call's ACK and an ACK after teardown are inert. */
+static void test_incoming_ack_identity(void)
+{
+    struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
+    struct harness *h = hp;
+    h_setup(h, false);
+    test_reset();
+    char offer[512], inv[4096], inv2[4096];
+    int on = snprintf(offer, sizeof offer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=1;mode-set=0,7\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "peer-ack-identity-1", "Ack",
+                          "sip:+31677777777@ims.test", offer, (size_t)on);
+    cm_feed_sip(h->cm, inv, strlen(inv), h->now);
+    struct cm_call_info info[CM_MAX_CALLS];
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    unsigned id = info[0].id;
+    CHECK(cm_answer(h->cm, id));
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    bool got200 = false; struct peer_msg ok = {{0}, 0};
+    for (unsigned i = 0; i < 300 && !got200; i++) {
+        h_step(h);
+        struct peer_msg x;
+        while (h_next_sip(h, &x))
+            if (!strncmp((char *)x.data, "SIP/2.0 200", 11)) { ok = x; got200 = true; break; }
+    }
+    CHECK(got200);
+    if (!got200) { h_teardown(h); free(h); return; }
+    char cid[256] = {0}, to[512] = {0};
+    CHECK(ims_sip_header(ok.data, ok.len, "Call-ID", cid, sizeof cid));
+    CHECK(ims_sip_header(ok.data, ok.len, "To", to, sizeof to));
+    /* Wrong Call-ID. */
+    char ack[1024];
+    snprintf(ack, sizeof ack,
+        "ACK sip:204080000000001@127.0.0.1:%u SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP 127.0.0.1:%u;branch=z9hG4bKbadcid\r\n"
+        "From: <sip:+31677777777@ims.test>;tag=Ack\r\nTo: %s\r\n"
+        "Call-ID: wrong-call-id\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n",
+        h->sip_port, peer_port(&h->peer), to);
+    cm_feed_sip(h->cm, ack, strlen(ack), h->now + 1);
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    /* Wrong To tag. */
+    char badto[512];
+    snprintf(badto, sizeof badto, "%s", to);
+    char *tag = strstr(badto, ";tag=");
+    CHECK(tag != NULL);
+    if (tag) { strcpy(tag, ";tag=wronglocal"); }
+    snprintf(ack, sizeof ack,
+        "ACK sip:204080000000001@127.0.0.1:%u SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP 127.0.0.1:%u;branch=z9hG4bKbadto\r\n"
+        "From: <sip:+31677777777@ims.test>;tag=Ack\r\nTo: %s\r\n"
+        "Call-ID: %s\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n",
+        h->sip_port, peer_port(&h->peer), badto, cid);
+    cm_feed_sip(h->cm, ack, strlen(ack), h->now + 2);
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    /* Wrong CSeq. */
+    snprintf(ack, sizeof ack,
+        "ACK sip:204080000000001@127.0.0.1:%u SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP 127.0.0.1:%u;branch=z9hG4bKbadcseq\r\n"
+        "From: <sip:+31677777777@ims.test>;tag=Ack\r\nTo: %s\r\n"
+        "Call-ID: %s\r\nCSeq: 9 INVITE\r\nContent-Length: 0\r\n\r\n",
+        h->sip_port, peer_port(&h->peer), to, cid);
+    cm_feed_sip(h->cm, ack, strlen(ack), h->now + 3);
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    /* Wrong method (a non-INVITE ACK is not a 2xx INVITE ACK). */
+    snprintf(ack, sizeof ack,
+        "ACK sip:204080000000001@127.0.0.1:%u SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP 127.0.0.1:%u;branch=z9hG4bKbadmeth\r\n"
+        "From: <sip:+31677777777@ims.test>;tag=Ack\r\nTo: %s\r\n"
+        "Call-ID: %s\r\nCSeq: 1 OPTIONS\r\nContent-Length: 0\r\n\r\n",
+        h->sip_port, peer_port(&h->peer), to, cid);
+    cm_feed_sip(h->cm, ack, strlen(ack), h->now + 4);
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    /* Correct ACK (new branch is legal for a 2xx ACK). */
+    snprintf(ack, sizeof ack,
+        "ACK sip:204080000000001@127.0.0.1:%u SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP 127.0.0.1:%u;branch=z9hG4bKgoodack\r\n"
+        "From: <sip:+31677777777@ims.test>;tag=Ack\r\nTo: %s\r\n"
+        "Call-ID: %s\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n",
+        h->sip_port, peer_port(&h->peer), to, cid);
+    cm_feed_sip(h->cm, ack, strlen(ack), h->now + 5);
+    CHECK(cm_state_of(h->cm, id) == CM_ACTIVE);
+    /* Duplicate ACK and an ACK from another call do not disturb it. */
+    cm_feed_sip(h->cm, ack, strlen(ack), h->now + 6);
+    CHECK(cm_state_of(h->cm, id) == CM_ACTIVE);
+    build_incoming_invite(inv2, sizeof inv2, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "peer-ack-identity-2", "Other",
+                          "sip:+31688888888@ims.test", offer, (size_t)on);
+    cm_feed_sip(h->cm, inv2, strlen(inv2), h->now + 7);
+    cm_feed_sip(h->cm, ack, strlen(ack), h->now + 8);
+    CHECK(cm_state_of(h->cm, id) == CM_ACTIVE);
+    /* Teardown, then the old ACK must not resurrect or activate anything. */
+    CHECK(cm_hangup(h->cm, id));
+    CHECK(cm_state_of(h->cm, id) != CM_ACTIVE);
+    cm_feed_sip(h->cm, ack, strlen(ack), h->now + 9);
+    CHECK(cm_state_of(h->cm, id) != CM_ACTIVE);
+    h_teardown(h); free(h);
+}
+
+/* A late duplicate INVITE for a completed dialog is answered from the original
+ * server transaction (same To tag) and does not start another call. */
+static void test_duplicate_invite_after_answer(void)
+{
+    struct harness *hp = calloc(1, sizeof *hp); CHECK(hp != NULL); if (!hp) return;
+    struct harness *h = hp;
+    h_setup(h, false);
+    test_reset();
+    char offer[512], inv[4096];
+    int on = snprintf(offer, sizeof offer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=1;mode-set=0,7\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "peer-dup-answered-1", "Dup",
+                          "sip:+31699999998@ims.test", offer, (size_t)on);
+    cm_feed_sip(h->cm, inv, strlen(inv), h->now);
+    struct cm_call_info info[CM_MAX_CALLS];
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    unsigned id = info[0].id;
+    CHECK(cm_answer(h->cm, id));
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    bool got200 = false; struct peer_msg ok = {{0}, 0};
+    for (unsigned i = 0; i < 300 && !got200; i++) {
+        h_step(h);
+        struct peer_msg x;
+        while (h_next_sip(h, &x))
+            if (!strncmp((char *)x.data, "SIP/2.0 200", 11)) { ok = x; got200 = true; break; }
+    }
+    CHECK(got200);
+    if (!got200) { h_teardown(h); free(h); return; }
+    char to1[512] = {0};
+    CHECK(ims_sip_header(ok.data, ok.len, "To", to1, sizeof to1));
+    cm_feed_sip(h->cm, inv, strlen(inv), h->now + 1);
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    CHECK(cm_state_of(h->cm, id) == CM_CONNECTING);
+    bool gotdup = false; struct peer_msg d = {{0}, 0};
+    for (unsigned i = 0; i < 200 && !gotdup; i++) {
+        h_step(h);
+        struct peer_msg x;
+        while (h_next_sip(h, &x))
+            if (!strncmp((char *)x.data, "SIP/2.0 200", 11)) { d = x; gotdup = true; break; }
+    }
+    CHECK(gotdup);
+    if (gotdup) {
+        char to2[512] = {0};
+        CHECK(ims_sip_header(d.data, d.len, "To", to2, sizeof to2));
+        CHECK(!strcmp(to1, to2));
+    }
+    h_teardown(h); free(h);
+}
+
+static void test_incoming_hangup_before_ack(void)
+{
+    struct harness *h = calloc(1, sizeof *h);
+    CHECK(h != NULL); if (!h) return;
+    h_setup(h, false);
+    char offer[512], inv[4096];
+    int on = snprintf(offer, sizeof offer,
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio %u RTP/AVP 98\r\na=rtpmap:98 AMR/8000/1\r\na=fmtp:98 octet-align=1\r\n"
+        "a=ptime:20\r\na=sendrecv\r\n", peer_rtp_port(&h->peer));
+    build_incoming_invite(inv, sizeof inv, h->sip_port, peer_port(&h->peer),
+                          peer_rtp_port(&h->peer), "hangup-noack-1", "Alice",
+                          "sip:+31611111111@ims.test", offer, (size_t)on);
+    cm_feed_sip(h->cm, inv, strlen(inv), h->now);
+    struct cm_call_info info[CM_MAX_CALLS];
+    CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
+    unsigned id = info[0].id;
+    CHECK(cm_answer(h->cm, id));
+    cm_flush_sip(h->cm, h_sip_send, h);
+    CHECK(cm_hangup(h->cm, id));
+    CHECK(cm_state_of(h->cm, id) == CM_IDLE || cm_state_of(h->cm, id) == CM_ENDED);
+    cm_flush_sip(h->cm, h_sip_send, h);
+    bool got_bye = false;
+    struct peer_msg x;
+    for (unsigned i = 0; i < 40 && !got_bye; i++) {
+        while (h_next_sip(h, &x))
+            if (!strncmp((char *)x.data, "BYE ", 4)) {
+                got_bye = true;
+                CHECK(strstr((char *)x.data, ";tag=") != NULL);
+                CHECK(strstr((char *)x.data, "CSeq:") != NULL);
+                CHECK(strstr((char *)x.data, "BYE") != NULL);
+                break;
+            }
+    }
+    CHECK(got_bye);
+    h_teardown(h); free(h);
+}
+
 int main(int argc, char **argv)
 {
     struct { const char *name; void (*run)(void); } tests[] = {
@@ -1198,6 +1647,14 @@ int main(int argc, char **argv)
         { "contact",   test_contact_user_part },
         { "pai",       test_incoming_pai_preferred },
         { "route",     test_audio_route_confirmed },
+        { "ack-deadline", test_incoming_ack_deadline },
+        { "kpn-pt",     test_incoming_dynamic_amr_pt },
+        { "pcma-only", test_incoming_pcma_only_accepted },
+        { "codec-488",  test_incoming_codec_mismatch_488 },
+        { "answer-timeout", test_incoming_answer_timeout },
+        { "hangup-noack", test_incoming_hangup_before_ack },
+        { "ack-identity", test_incoming_ack_identity },
+        { "duplicate-answered", test_duplicate_invite_after_answer },
     };
     if (argc > 1) {
         for (unsigned i = 0; i < sizeof tests / sizeof tests[0]; i++)

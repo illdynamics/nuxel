@@ -179,6 +179,7 @@ typedef struct {
     GDBusConnection *system_upstream; /* system bus name owner, if any */
     GDBusConnection *local;      /* system bus: the bridge is published here */
     GMainLoop *loop;
+    gboolean failed;
     /* The root-bus connection is created synchronously at startup; if the
      * compositor session bus is replaced later (session restart) the cached
      * connection is dead and every forwarded call answers "The connection is
@@ -307,9 +308,21 @@ handle_method_call(GDBusConnection *connection, const char *sender,
             "No bus currently owns nl.nuxel.Radio1");
         return;
     }
+    gboolean property_read = !strcmp(interface_name, "org.freedesktop.DBus.Properties") &&
+        (!strcmp(method_name, "Get") || !strcmp(method_name, "GetAll"));
+    if (property_read) {
+        GVariant *arg = g_variant_get_child_value(parameters, 0);
+        gboolean valid = !strcmp(g_variant_get_string(arg, NULL), IFACE);
+        g_variant_unref(arg);
+        if (!valid) {
+            g_dbus_method_invocation_return_dbus_error(invocation,
+                "org.freedesktop.DBus.Error.InvalidArgs", "Unknown property interface");
+            return;
+        }
+    }
     /* One handler serves both exported names; the caller's interface is the
      * same, so allow the union and refuse anything else. */
-    if (!read_method_allowed(method_name) && !control_method_allowed(method_name)) {
+    if (!property_read && !read_method_allowed(method_name) && !control_method_allowed(method_name)) {
         g_dbus_method_invocation_return_dbus_error(invocation,
             "nl.nuxel.Radio1.Error.NotAllowed",
             "This method is not forwarded by the per-user radio bridge");
@@ -322,38 +335,12 @@ handle_method_call(GDBusConnection *connection, const char *sender,
      * unrelated GetCalls replies behind it. GDBus owns the connection for
      * this request; the callback only owns the invocation, not Bridge. */
     g_dbus_connection_call(forward_bus, UPSTREAM_BUS, OBJ_PATH,
-        IFACE, method_name, parameters, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START,
+        interface_name, method_name, parameters, NULL, G_DBUS_CALL_FLAGS_NO_AUTO_START,
         15000, NULL, forward_done, g_object_ref(invocation));
 }
 
-static GVariant *
-handle_get_property(GDBusConnection *connection, const char *sender,
-                    const char *object_path, const char *interface_name,
-                    const char *property_name, GError **error,
-                    gpointer user_data)
-{
-    Bridge *b = user_data;
-    (void)connection; (void)sender; (void)object_path;
-    GVariant *v;
-    GDBusConnection *forward_bus = upstream_connection(b);
-    if (!forward_bus) {
-        g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED,
-                    "no bus currently owns nl.nuxel.Radio1");
-        return NULL;
-    }
-    v = g_dbus_connection_call_sync(forward_bus, UPSTREAM_BUS, OBJ_PATH,
-            "org.freedesktop.DBus.Properties", "Get",
-            g_variant_new("(ss)", interface_name, property_name),
-            G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NO_AUTO_START,
-            -1, NULL, error);
-    if (!v) return NULL;
-    GVariant *out = g_variant_get_child_value(v, 0);
-    g_variant_unref(v);
-    return out;
-}
-
 static const GDBusInterfaceVTable VTABLE = {
-    handle_method_call, handle_get_property, NULL, { 0 }
+    handle_method_call, NULL, NULL, { 0 }
 };
 
 static void
@@ -414,10 +401,22 @@ system_radio_owner_changed(GDBusConnection *connection, const char *sender,
 }
 
 static void
+local_closed(GDBusConnection *connection, gboolean vanished, GError *error, gpointer user)
+{
+    (void)connection; (void)vanished; (void)error;
+    Bridge *b = user;
+    /* Restart=on-failure recreates names, objects and subscriptions after
+     * system-bus loss. Never remain alive with an unusable local connection. */
+    b->failed = TRUE;
+    g_main_loop_quit(b->loop);
+}
+
+static void
 on_bus_ready(GObject *source, GAsyncResult *result, gpointer user)
 {
     (void)source;
     Bridge *b = user;
+    b->failed = TRUE;
     GError *error = NULL;
     b->local = g_dbus_connection_new_for_address_finish(result, &error);
     if (!b->local) {
@@ -427,6 +426,7 @@ on_bus_ready(GObject *source, GAsyncResult *result, gpointer user)
         return;
     }
     g_dbus_connection_set_exit_on_close(b->local, FALSE);
+    g_signal_connect(b->local, "closed", G_CALLBACK(local_closed), b);
 
     GDBusNodeInfo *node = g_dbus_node_info_new_for_xml(IFACE_XML, &error);
     if (!node) {
@@ -463,6 +463,7 @@ on_bus_ready(GObject *source, GAsyncResult *result, gpointer user)
         return;
     }
     g_dbus_node_info_unref(node);
+    b->failed = FALSE;
 
     g_bus_own_name_on_connection(b->local, BUS_NAME,
         G_BUS_NAME_OWNER_FLAGS_NONE, on_name_acquired, NULL, NULL, NULL);
@@ -537,10 +538,13 @@ main(void)
     connect_upstream(&bridge);
 
     bridge.loop = g_main_loop_new(NULL, FALSE);
-    g_dbus_connection_new_for_address("unix:path=/run/dbus/system_bus_socket",
+    gchar *system_address = g_dbus_address_get_for_bus_sync(G_BUS_TYPE_SYSTEM, NULL, NULL);
+    if (!system_address) return EXIT_FAILURE;
+    g_dbus_connection_new_for_address(system_address,
         G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
         G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
         NULL, NULL, on_bus_ready, &bridge);
+    g_free(system_address);
     guint reconnect_id = g_timeout_add_seconds(2, reconnect_tick, &bridge);
     g_main_loop_run(bridge.loop);
     g_source_remove(reconnect_id);
@@ -549,5 +553,5 @@ main(void)
     if (bridge.upstream) g_object_unref(bridge.upstream);
     g_free(bridge.root_addr);
     g_free(bridge.system_radio_owner);
-    return 0;
+    return bridge.failed ? EXIT_FAILURE : EXIT_SUCCESS;
 }

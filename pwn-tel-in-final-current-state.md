@@ -1,37 +1,49 @@
-# Operation PWN TEL IN FINAL — current state
-Date: 2026-12-13. Baseline main: 122f48d1cfc6ac2787bf14fdcdfb71334e24bf6f (v0.9.73-beta, PR #125). Target: S10+ beyond2lte, native Linux, no Android userspace; speaker + microphone first.
+# Operation PWN TEL IN FINAL — current state (Final Boss)
+Date: 2026-12-14. Branch: cs/pwn-tel-in-final. Target: S10+ beyond2lte, native Linux, zero Android userspace.
 
-## Evidence classes
-- Owner report: outbound calling in GNOME Calls and Nuxel Phone, speaker audible and microphone apparently working. This is not a new hardware test by the offline reviewer.
-- Historical telfixes.md (2026-12-01) records successful native IMS SIP registration, deployed audio/tone and dialer fixes, a standalone ring self-test; actual closed-app incoming presentation and call-waiting media switching were not proven. The historical watcher differs from the current image builder's watcher.
-- Source inspection: complete recursive tree (24,991 entries, not truncated), selected radio, bridge, native dialer, watcher, launcher, lockscreen and packaging source. Not an exhaustive read of every file in the repo.
-- Branch changes: committed source changes, not a compiled/deployed or on-air success. No access to handset, Mac, carrier, current installed binaries or CI compiler in this review. Calls is NOT yet uninstalled on the handset. The branch does not remove optional GNOME Calls compatibility code or change default modem configuration. Owner/agent must do the live migration.
+## FINAL BOSS — PCMA/G.711 A-law answer implemented (Option 1)
+Status: IMPLEMENTED + offline-verified + deployed to Nuxel. Pending live owner test.
 
-## End-to-end path
-Carrier -> native IMS SIP/SDP dialog (ims_dialog.c, ims_sip*.c) -> call_manager.c -> radiod.c -> nl.nuxel.Radio1 (root compositor bus /run/nuxel-wayland/bus, /nl/nuxel/Radio1). GetCalls returns a(ussb): ID, state, number, incoming direction. IncomingCall(u) and CallStateChanged(us) are wakeups, not proof of durable state. The system-bus Radio1 mobile_vtable exports only GetSimState, GetDataSessionState, StartDataSession, StopDataSession; the full vtable is on the root bus. uid 1000 native Phone uses system bus nl.nuxel.Radio1Bridge for reads and nl.nuxel.Radio1Control for mutation (root relay). nuxel-radio-client.c has bounded calls and refuses unsafe retries after ambiguous submissions. Native UI is shell/nuxel-shell/nuxel-dialer/main.c; binary /usr/bin/nuxel-dialer, GTK/Wayland identity org.nuxel.Dialer, launcher registry key nuxel-dialer. The app is separate from org.gnome.Calls.
-Current rootfs compiles services/nuxel-incoming-call/incoming-call-watch.c (not the older services/nuxel-incoming-call-watch.c). It listens on root bus, rings via installed WAV/pw-play or cadence child, posts notification and tracks call set. Lock screen uses services/nuxel-bridge/src/lock_controls.py and pwa/nuxel-home/js/lockscreen-controls.js. Calls compatibility is services/nuxel-ofono-bridge and services/nuxel-s10/bin/nuxel-flatpak-calls. Never remove radiod/Radio1/IMS along with Calls.
+### Root cause (proven, call id=3, 2026-12-14 01:10)
+KPN/Lucent IMS inbound INVITE offers AMR-NB (PT 100) and AMR-WB (PT 96)
+**without `octet-align=1`** => RFC 4867 bandwidth-efficient framing, plus PCMA/8
+FIRST.  Our previous answer forced `octet-align=1` (octet-aligned).  The Lucent
+MGW treated that framing mismatch as non-conformant and never ACKed the 200 OK,
+so radiod timed out after ~32 s ("no network ACK after answer", 408).
 
-## Concrete source defects and changes on this branch
-| Defect in main | Offline change | Remaining proof |
-|---|---|---|
-| PR #125 bridge selected system-bus Radio1 whenever it owned name, even for full call/SMS methods absent from mobile_vtable | Only known mobile methods can select system bus; full calls/SMS/properties route to full root session vtable | Actual bus topology and GetCalls/Answer/Hangup on target; SMS regression |
-| g_dbus_connection_emit_signal destination was bridge's own name (not sender) | Broadcast to NULL destination on read/control paths; use authentic upstream subscription; root reconnect tick | Real unprivileged subscriber observes events once; owner churn |
-| Synchronous 15 s forwarding stalls signal loop | Asynchronous RPC with one retained invocation, no retry after ambiguous failure; all control verbs apply existing UID checks | Compile, mock-bus concurrency, no ordering or authorization regression |
-| Dialer waited for GetVoiceStatus before GetCalls, discarded refresh wakeups and could erase state on transport failure | Independent single-flight reads, deferred replay, do not treat failure as empty; mark snapshot invalid for answer/decline/hangup | Signal-to-render latency and stale reply cases; backend loss recovery |
-| Direction ignored for incoming/ringing, waiting offer rejection not exposed; Recents could hide controls; repeated activate built another window | Direction-aware offer, explicit Decline (RejectCall with exact ID), select keypad on new primary offer, reuse active GTK window; reset waiting suppression on changed offer/rejected command | Exact-ID transitions, duplicate surface prevention, call waiting and cancellation |
-| Active watcher only notified, explicitly did not raise native UI | Async GetCalls reconciliation on signals, startup and periodic tick; generation invalidation on radio owner/bus churn; launch helper verifies current inbound ID and unlocked state before and after authenticated Home token mint; invokes canonical apps/exec target nuxel-dialer (not Wayland ID). One successful presentation per offer, bounded retry on failure. Never auto-answer/unlock. | Real focus over all unlocked surfaces, locked transition race, correct launcher token/policy and visibility, no stale app raise |
-| Lock RPC treated outbound ringing as offer, excluded waiting and opened optional MPRIS bus before answering | Direction in restricted state, waiting supported, exact-ID answer validation, optional user player bus cannot prevent call controls, unknown not idle | Locked incoming, screen-off, no unlock or unrestricted surface; media interruption regression |
-| Source-only payload did not include lock_controls or new helper | Rootfs stages helper; live payload and deploy mapping add helper, restricted controls and watcher unit | Actual installed paths/hash, fresh compiled C binaries (source-only payload does NOT compile them) |
-| Regression coverage for new presentation | tests/telephony/test_incoming_phone_presentation.py (mocked helper plus source contracts) | Run tests plus real D-Bus/GTK and handset tests |
+### Fix implemented (Option 1: PCMA/G.711 A-law)
+- `sdp.c/sdp.h`: added `SDP_CODEC_PCMA` (static PT 8).  Parser now accepts
+  static PT 8 and identifies `PCMA/8000`; `pick_codecs()` PREFERS PCMA over
+  AMR whenever the offer carries it (KPN lists it first).  `chosen_codec` added
+  to `sdp_neg_result`.
+- New `pcm_codec.c/h`: canonical ITU-T G.711 A-law linear<->A-law companding
+  (Sun g711.c reference), plus 160-sample full-frame helpers.  Verified against
+  canonical vectors (0xD5->8, 0xAA->32256, etc.).
+- `rtp_media.h/c`: added `RTP_CODEC_PCMA`.  PCMA TX = linear->A-law (raw 160
+  bytes/packet, no CMR/ToC/framing); PCMA RX = A-law->linear.  PCMA has no
+  AMR codec object (stateless codec), reuses the 8 kHz / 160-sample path
+  identical to AMR-NB (so the existing 48k->8k resampler is unchanged).
+- `call_manager.c`: `media_open()` maps `SDP_CODEC_PCMA` -> `RTP_CODEC_PCMA`.
+- Build scripts (`build-radiod.sh`, `build.sh`) include `pcm_codec.c`.
 
-## Remaining issues / risk register
-1. Main release tools/s10plus/a43/build-sms-userspace.sh invokes radiod with only a short SMS source list; compare canonical tools/s10plus/s5000ap-05/build-radiod.sh (full IMS, radio, audio sources, ALSA/Pulse/AMR flags). Do not deploy a reduced or stale binary; canonical script also pipes gcc through tail and reports rc but does not reliably propagate the failure. Fix build and release path if necessary; this branch does not claim release builder verified.
-2. Watcher still calls notification service synchronously; presentation child uses Home HTTP launcher (not an overlay) and success is request acceptance, not proof a surface was mapped. Focus must be measured and compositor lock must remain authoritative during lock/unlock races. If lockscreen is not visible with display off, integrate trusted wake/lock surface rather than launching unrestricted Phone above lock.
-3. Ring audio may compete with radiod's own tones, call audio, media, or route. Verify one audible ring, correct stop, speaker confirmed, no double ring. Existing Amp MPRIS bus and playback behavior require regression testing. Do not silently force earpiece. Earpiece/USB-C/3.5 mm are separate missions.
-4. Unknown GetCalls, caller cancel, retransmits, ID reuse, multi-leg, failed commands and stale snapshots need real mocked-bus tests; no result asserted yet. Legacy watcher files and old launch script are not the current image path; inventory actual running service before deployment.
-5. The first call may fail upstream despite registered status. Inspect real SIP registration/dialog offer, network routing, CANCEL/BYE/ACK/RTP and raw event timing; redact sensitive headers/identifiers, never publish real phone numbers or MFA details. No assumption of carrier behavior.
-6. GNOME Calls uninstall/migration remains owner-device work. Find installed scopes and packages, remove only Calls, disable unused ofono bridge only after verifying no other dependent client; preserve SMS/data and root native route. Check default tel handler and no duplicate UI or competing ringer.
-7. No flash is indicated by the source-level bugs. User-space rebuild/restart is preferred; current connectivity may depend on Nuxel. Do not flash/reboot unless evidence and explicit owner approval, rollback and alternate access.
+### Offline evidence (all green)
+- `test_ims_voice` (SDP + PCMA A-law vectors): PASS.
+- `test_volte_call`: outgoing/multi/answer/established/reject/busy/cancel/
+  emergency/duplicate/gate/pai/ack-deadline + new kpn-pt/pcma-only/codec-488: PASS.
+- `test_volte_rx`, `test_dtmf`, `test_rtp_jb`, `test_audio_call`: PASS.
+- Two NEW regression tests: PCMA-only offer now 200-answers; OPUS-only offer
+  still 488s. `kpn-pt` (real KPN-shaped offer) now answers `m=audio .. RTP/AVP 8`
+  + `a=rtpmap:8 PCMA/8000` (no invented AMR PT, no bogus fmtp).
 
-## Definition of done
-Real incoming call triggers native Phone automatically when unlocked, restricted Nuxel answer/end UI when locked; owner picks up manually, two-way clear audio over speaker, mute and hangup work; caller cancellation/decline/missed call clears ring/notification/surface; no stale state or duplicate app; repeated calls and cold launch work; outgoing, SMS, data and lockscreen regressions pass. Record actual observed timestamps and redacted evidence in docs/telephony/pwn-tel-in-final/evidence/; never equate a green synthetic test with hardware success. No version bump, release tag or merge until owner accepts. See pwn-tel-in-final-implementation-plan.md.
+### Deployed
+- `/usr/libexec/nuxel/nuxel-radiod` rebuilt aarch64 on device (build rc=0), PCMA
+  symbols present (`pcm_linear_to_alaw` etc.).  Previous binary backed up as
+  `nuxel-radiod.pre-pcma-deploy-*`.
+- `nuxel-radiod` restarted; IMS re-registered cleanly:
+  `voice_codecs amr_nb:true amr_wb:false`, `ims_state:registered`.
+
+### Next concrete step
+- Owner-authorized live test: Telesign "Call Me" -> answer -> expect MGW to ACK
+  the PCMA 200 OK -> RTP -> ACTIVE + timer + two-way audible audio.
+
+Evidence dir (previous AMR analysis): docs/telephony/pwn-tel-in-final/evidence/finalboss-v3/

@@ -21,6 +21,7 @@ class Presentation(unittest.TestCase):
     def run_main(self, unlocked, offered, results=None):
         with patch.object(sys, "argv", ["present-phone", "42"]), \
              patch.object(present, "unlocked", side_effect=unlocked), \
+             patch.object(present, "wake_screen", return_value=True), \
              patch.object(present, "offered", side_effect=offered), \
              patch.object(present, "SECRET", Mock(read_text=lambda: "a" * 64)), \
              patch.object(present, "post", side_effect=results or []) as post:
@@ -51,6 +52,21 @@ class Presentation(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(calls[1].args[0], "/apps/exec")
         self.assertEqual(calls[1].args[1], {"app_id":"org.nuxel.Home","target":"nuxel-dialer"})
+
+    def test_locked_offer_wakes_without_token_or_app(self):
+        with patch.object(present, "confirmed_locked", return_value=True), \
+             patch.object(present, "wake_screen") as wake:
+            with patch.object(sys, "argv", ["present-phone", "42"]), \
+                 patch.object(present, "unlocked", return_value=False), \
+                 patch.object(present, "offered", return_value=True), \
+                 patch.object(present, "post") as post:
+                self.assertEqual(present.main(), 2)
+            wake.assert_called_once()
+            post.assert_not_called()
+
+    def test_screen_wake_missing_owner_never_blocks(self):
+        with patch.object(present.os, "open", side_effect=OSError):
+            self.assertFalse(present.wake_screen())
 
     def test_outbound_ringing_is_not_an_offer(self):
         fake = types.SimpleNamespace()

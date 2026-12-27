@@ -30,6 +30,7 @@
       el('pause').disabled = s.playback !== 'Playing';
       el('call').hidden = !call;
       el('answer').hidden = !call || !offered(call);
+      el('hangup').textContent = call && offered(call) ? 'Decline' : 'End call';
       el('call-state').textContent = call ? 'Call · ' + call.state : '';
       root.hidden = el('amp').hidden && el('call').hidden;
     } catch (_) { root.hidden = true; }

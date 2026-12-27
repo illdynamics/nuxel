@@ -173,7 +173,7 @@ static void test_401_resume(void)
              "nonce=\"%s\", algorithm=AKAv1-MD5, qop=\"auth\"\r\n",
              nonce);
     /* The peer only needs to emit a 401 with that header. */
-    char r[2048];
+    char r[4096];
     snprintf(r, sizeof r,
         "SIP/2.0 401 Unauthorized\r\nVia: %.*s\r\nFrom: %.*s\r\nTo: %.*s\r\n"
         "Call-ID: %s\r\nCSeq: %s\r\n%sContent-Length: 0\r\n\r\n",

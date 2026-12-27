@@ -9,6 +9,7 @@
  * for the owner, inbound datagrams are fed via ims_dialog_feed().
  */
 #include "ims_dialog_internal.h"
+#include "ims_sip_trace.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -52,7 +53,9 @@ struct ims_tx {
     char to_tag[IMS_DLG_TAG_MAX];
     char from[IMS_SIP_ADDR_MAX];
     char to[IMS_SIP_ADDR_MAX];
-    char via[IMS_SIP_ADDR_MAX];
+    char via[IMS_SIP_VIAS_MAX];
+    const void *raw;
+    size_t raw_len;
     struct ims_tx_req req;
     uint64_t interval_ms;
     uint64_t next_ms;
@@ -74,6 +77,7 @@ struct ims_dialog {
     char     remote_display_name[IMS_SIP_ADDR_MAX];
     char     local_target[IMS_DLG_URI_MAX];
     char     remote_target[IMS_DLG_URI_MAX];
+    char     incoming_record_routes[IMS_SIP_VIAS_MAX];
     char     route[IMS_DLG_ROUTES_MAX][IMS_DLG_URI_MAX];
     unsigned route_count;
     uint32_t local_cseq;
@@ -127,6 +131,8 @@ struct dlg_impl {
     unsigned evq_head, evq_tail, evq_count;
     unsigned next_handle;
     uint32_t next_rseq;
+    uint64_t now_ms;
+    struct ims_sip_vreq rx_req;   /* request currently being fed */
     bool     inited;
     unsigned dropped_events;
 };
@@ -211,6 +217,7 @@ static void callid_make(struct dlg_impl *E, char *out, size_t cap)
 static void outq_push(struct dlg_impl *E, const void *msg, size_t len)
 {
     if (!msg || !len || len > IMS_DLG_OUTQ_MSG) return;
+    ims_sip_trace_write("dial", "TX", msg, len, NULL);
     if (E->outq_count >= IMS_DLG_OUTQ) {
         /* Drop the oldest so newest control messages are never lost. */
         E->outq_head = (E->outq_head + 1) % IMS_DLG_OUTQ;
@@ -473,6 +480,8 @@ static bool request_build(struct dlg_impl *E, struct ims_dialog *d,
     return true;
 }
 
+static void srv_raw_bind(struct ims_tx *t, const struct ims_sip_vreq *req);
+
 /* Build a response for a server transaction. */
 static bool response_build(struct dlg_impl *E, struct ims_dialog *d,
                            const struct ims_tx *srv, unsigned code, const char *reason,
@@ -483,17 +492,20 @@ static bool response_build(struct dlg_impl *E, struct ims_dialog *d,
 {
     struct ims_sip_vresp_build b;
     memset(&b, 0, sizeof b);
+    b.request = srv->raw ? &E->rx_req : NULL;
     b.impu = E->cfg.impu;
     b.local_ip = E->cfg.local_ip;
     b.local_port = E->cfg.local_port;
     b.branch = srv->branch;
+    b.via = srv->via;
+    b.source_ip = ims_sip_get_rx_source();
     b.from = srv->from;
     b.to = srv->to;
     b.to_tag = to_tag ? to_tag : (d && d->local_tag[0] ? d->local_tag : NULL);
     b.call_id = srv->call_id;
     b.cseq = srv->cseq;
     b.cseq_method = srv->method;
-    b.record_route = rr;
+    b.record_route = d && d->incoming && d->incoming_record_routes[0] ? d->incoming_record_routes : rr;
     b.contact = add_contact ? E->cfg.contact_user : NULL;
     b.body = body;
     b.body_len = body_len;
@@ -517,6 +529,9 @@ static void send_response(struct dlg_impl *E, struct ims_dialog *d,
 
 /* ---------------- events and dialog lifecycle ---------------- */
 
+/* Redacted wire trace shared with radiod's protected-transport path. The only
+ * caller-supplied annotations are header names / values whose identity is
+ * already redacted (Security-Verify is reduced to its presence). */
 static void emit(struct dlg_impl *E, struct ims_dialog *d, enum ims_dialog_ev e,
                  int code, const char *sdp, size_t sdp_len, bool provisional)
 {
@@ -791,6 +806,12 @@ bool ims_dialog_bye(struct ims_dialog_engine *E0, unsigned handle)
     branch_make(branch, sizeof branch, "bye");
     char msg[IMS_DLG_MSG_MAX];
     uint32_t seq = ++d->local_cseq;
+    /* RFC 3261 15: after the final 2xx to an INVITE (even before the peer
+     * ACK) a UAS ends the session with an in-dialog BYE carrying the
+     * established local To tag. A caller that abandons its ACK must not
+     * leave a carrier-side (and billing) ghost call. */
+    /* Keep the 7th argument (To display override) NULL: the request must
+     * carry d->remote_uri plus our locally generated To tag. */
     if (!request_build(E, d, "BYE", d->remote_target[0] ? d->remote_target : d->remote_uri,
                        seq, branch, NULL, NULL, 0, NULL, t, msg, sizeof msg)) {
         tx_free(t); return false;
@@ -985,6 +1006,14 @@ static void send_response(struct dlg_impl *E, struct ims_dialog *d,
 
 /* ---------------- inbound handling ---------------- */
 
+/* Remember the exact request bytes so responses echo them verbatim. */
+static void srv_raw_bind(struct ims_tx *t, const struct ims_sip_vreq *req)
+{
+    if (!t) return;
+    t->raw = (req && req->raw && req->raw_len) ? req->raw : NULL;
+    t->raw_len = t->raw ? req->raw_len : 0;
+}
+
 static bool incoming_dialog_new(struct dlg_impl *E, const struct ims_sip_vreq *req,
                                 uint64_t now)
 {
@@ -1002,11 +1031,12 @@ static bool incoming_dialog_new(struct dlg_impl *E, const struct ims_sip_vreq *r
             copy_into(tmp.call_id, sizeof tmp.call_id, req->call_id);
             copy_into(tmp.method, sizeof tmp.method, "INVITE");
             copy_into(tmp.from, sizeof tmp.from, req->from);
+            copy_into(tmp.via, sizeof tmp.via, req->via);
             copy_into(tmp.to, sizeof tmp.to, req->to);
             tmp.cseq = req->cseq;
             char msg[IMS_DLG_MSG_MAX];
             if (response_build(E, NULL, &tmp, 481, "Call/Transaction Does Not Exist",
-                               NULL, "nuxel", false, NULL, NULL, NULL, NULL, 0, msg, sizeof msg))
+                               NULL, NULL, false, NULL, NULL, NULL, NULL, 0, msg, sizeof msg))
                 outq_push(E, msg, strlen(msg));
             return true;
         }
@@ -1027,6 +1057,7 @@ static bool incoming_dialog_new(struct dlg_impl *E, const struct ims_sip_vreq *r
     struct ims_tx *srv = tx_alloc(E);
     if (!srv) { dlg_release(E, d); return false; }
     d->incoming = true;
+    copy_into(d->incoming_record_routes, sizeof d->incoming_record_routes, req->record_routes);
     d->state = IMS_DLG_INCOMING;
     copy_into(d->call_id, sizeof d->call_id, req->call_id);
     copy_into(d->remote_tag, sizeof d->remote_tag, req->from_tag);
@@ -1085,6 +1116,8 @@ static bool incoming_dialog_new(struct dlg_impl *E, const struct ims_sip_vreq *r
     copy_into(srv->call_id, sizeof srv->call_id, req->call_id);
     copy_into(srv->method, sizeof srv->method, "INVITE");
     copy_into(srv->from, sizeof srv->from, req->from);
+    copy_into(srv->via, sizeof srv->via, req->via);
+    srv_raw_bind(srv, req);
     copy_into(srv->to, sizeof srv->to, req->to);
     srv->cseq = req->cseq;
     srv->kind = IMS_TX_INVITE_SERVER;
@@ -1111,7 +1144,9 @@ static void incoming_answer(struct dlg_impl *E, struct ims_dialog *d,
     srv->flags |= IMS_TXF_ACK_PENDING;
     d->state = IMS_DLG_CONFIRMED;
     d->acked = false;
-    d->connected_ms = d->last_rx_ms;
+    srv->interval_ms = IMS_DLG_T1_MS;
+    srv->next_ms = E->now_ms + IMS_DLG_T1_MS;
+    srv->deadline_ms = E->now_ms + IMS_DLG_T64_MS;
     if (d->session_timer_enabled) {
         uint64_t now = d->last_rx_ms;
         if (d->local_refresher) d->refresh_ms = now + (uint64_t)d->session_expires * 500u;
@@ -1124,7 +1159,8 @@ bool ims_dialog_answer(struct ims_dialog_engine *E0, unsigned handle,
 {
     struct dlg_impl *E = eng(E0);
     struct ims_dialog *d = dlg_find_handle(E, handle);
-    if (!d || !d->incoming) return false;
+    if (!d || !d->incoming || !d->invite_tx ||
+        d->invite_tx->state != IMS_TX_PROCEEDING) return false;
     /* If the media owner prepared an answer during the INVITE dispatch it is
      * already on the dialog; an explicit body here overrides it. */
     if (!sdp_answer && d->answer_len) {
@@ -1155,9 +1191,25 @@ static void handle_ack(struct dlg_impl *E, const struct ims_sip_vreq *req, uint6
          * already complete. It must not match the initial dialog. */
         return;
     }
+    /* The 2xx ACK CSeq method must match the original INVITE transaction;
+     * branch is deliberately unconstrained for 2xx ACKs (RFC 3261 17.1.1.3). */
+    {
+        char seq[80] = "";
+        if (!ims_sip_header(req->raw, req->raw_len, "CSeq", seq, sizeof seq))
+            return;
+        const char *sp = strchr(seq, ' ');
+        while (sp && (*sp == ' ' || *sp == '\t')) sp++;
+        if (!sp || strcasecmp(sp, "INVITE")) return;
+    }
+    struct ims_tx *srv = d->invite_tx;
+    if (d->acked || !srv || !(srv->flags & IMS_TXF_ACK_PENDING) ||
+        req->cseq != srv->cseq || strcasecmp(srv->method, "INVITE") ||
+        strcmp(req->from_tag, d->remote_tag) ||
+        strcmp(req->to_tag, d->local_tag)) return;
     d->acked = true;
+    d->connected_ms = now;
     d->last_rx_ms = now;
-    struct ims_tx *srv = tx_find_server(E, req->call_id, "INVITE");
+    d->invite_tx = NULL;
     if (srv) { srv->state = IMS_TX_TERMINATED; srv->flags &= ~IMS_TXF_ACK_PENDING; tx_free(srv); }
     struct ims_dialog_event ev;
     ev_from_dialog(&ev, IMS_EV_ANSWERED, d);
@@ -1175,6 +1227,7 @@ static void handle_cancel(struct dlg_impl *E, const struct ims_sip_vreq *req, ui
         copy_into(tmp.call_id, sizeof tmp.call_id, req->call_id);
         copy_into(tmp.method, sizeof tmp.method, "CANCEL");
         copy_into(tmp.from, sizeof tmp.from, req->from);
+        copy_into(tmp.via, sizeof tmp.via, req->via);
         copy_into(tmp.to, sizeof tmp.to, req->to);
         tmp.cseq = req->cseq;
         char msg[IMS_DLG_MSG_MAX];
@@ -1194,6 +1247,7 @@ static void handle_cancel(struct dlg_impl *E, const struct ims_sip_vreq *req, ui
         copy_into(tmp.call_id, sizeof tmp.call_id, req->call_id);
         copy_into(tmp.method, sizeof tmp.method, "CANCEL");
         copy_into(tmp.from, sizeof tmp.from, req->from);
+        copy_into(tmp.via, sizeof tmp.via, req->via);
         copy_into(tmp.to, sizeof tmp.to, req->to);
         tmp.cseq = req->cseq;
         char msg[IMS_DLG_MSG_MAX];
@@ -1220,6 +1274,7 @@ static void handle_bye(struct dlg_impl *E, const struct ims_sip_vreq *req)
         copy_into(tmp.call_id, sizeof tmp.call_id, req->call_id);
         copy_into(tmp.method, sizeof tmp.method, "BYE");
         copy_into(tmp.from, sizeof tmp.from, req->from);
+        copy_into(tmp.via, sizeof tmp.via, req->via);
         copy_into(tmp.to, sizeof tmp.to, req->to);
         tmp.cseq = req->cseq;
         char msg[IMS_DLG_MSG_MAX];
@@ -1234,6 +1289,8 @@ static void handle_bye(struct dlg_impl *E, const struct ims_sip_vreq *req)
     copy_into(srv->call_id, sizeof srv->call_id, req->call_id);
     copy_into(srv->method, sizeof srv->method, "BYE");
     copy_into(srv->from, sizeof srv->from, req->from);
+    copy_into(srv->via, sizeof srv->via, req->via);
+    srv_raw_bind(srv, req);
     copy_into(srv->to, sizeof srv->to, req->to);
     srv->cseq = req->cseq;
     srv->kind = IMS_TX_NONINVITE_SERVER;
@@ -1259,6 +1316,7 @@ static void handle_in_dialog_invite(struct dlg_impl *E, const struct ims_sip_vre
         copy_into(tmp.call_id, sizeof tmp.call_id, req->call_id);
         copy_into(tmp.method, sizeof tmp.method, "INVITE");
         copy_into(tmp.from, sizeof tmp.from, req->from);
+        copy_into(tmp.via, sizeof tmp.via, req->via);
         copy_into(tmp.to, sizeof tmp.to, req->to);
         tmp.cseq = req->cseq;
         char msg[IMS_DLG_MSG_MAX];
@@ -1296,6 +1354,8 @@ static void handle_in_dialog_update(struct dlg_impl *E, const struct ims_sip_vre
     copy_into(srv.call_id, sizeof srv.call_id, req->call_id);
     copy_into(srv.method, sizeof srv.method, "UPDATE");
     copy_into(srv.from, sizeof srv.from, req->from);
+    copy_into(srv.via, sizeof srv.via, req->via);
+    srv_raw_bind(&srv, req);
     copy_into(srv.to, sizeof srv.to, req->to);
     srv.cseq = req->cseq;
     srv.kind = IMS_TX_NONINVITE_SERVER;
@@ -1332,6 +1392,8 @@ static void handle_prack(struct dlg_impl *E, const struct ims_sip_vreq *req)
     copy_into(srv.call_id, sizeof srv.call_id, req->call_id);
     copy_into(srv.method, sizeof srv.method, "PRACK");
     copy_into(srv.from, sizeof srv.from, req->from);
+    copy_into(srv.via, sizeof srv.via, req->via);
+    srv_raw_bind(&srv, req);
     copy_into(srv.to, sizeof srv.to, req->to);
     srv.cseq = req->cseq;
     srv.kind = IMS_TX_NONINVITE_SERVER;
@@ -1355,6 +1417,8 @@ static void handle_options(struct dlg_impl *E, const struct ims_sip_vreq *req)
     copy_into(srv.call_id, sizeof srv.call_id, req->call_id);
     copy_into(srv.method, sizeof srv.method, "OPTIONS");
     copy_into(srv.from, sizeof srv.from, req->from);
+    copy_into(srv.via, sizeof srv.via, req->via);
+    srv_raw_bind(&srv, req);
     copy_into(srv.to, sizeof srv.to, req->to);
     srv.cseq = req->cseq;
     srv.kind = IMS_TX_NONINVITE_SERVER;
@@ -1364,13 +1428,25 @@ static void handle_options(struct dlg_impl *E, const struct ims_sip_vreq *req)
         outq_push(E, msg, strlen(msg));
 }
 
+/* Local wire copy: srv->raw points into the caller's receive buffer, which is
+ * reused for the next datagram. */
+static struct ims_sip_wire rx_wire;
+
 bool ims_dialog_feed(struct ims_dialog_engine *E0, const void *msg, size_t len, uint64_t now_ms)
 {
     struct dlg_impl *E = eng(E0);
+    E->now_ms = now_ms;
+    ims_sip_trace_write("dial", "RX", msg, len, NULL);
     if (!E->inited || !msg || len < 12) return false;
     const uint8_t *m = (const uint8_t *)msg;
     struct ims_sip_vreq req;
     if (!ims_sip_vparse(msg, len, &req)) return false;
+    E->rx_req = req;
+    if (!req.is_response) {
+        ims_sip_wire_put(&rx_wire, msg, len);
+        E->rx_req.raw = rx_wire.data;
+        E->rx_req.raw_len = rx_wire.len;
+    }
     if (req.is_response) {
         /* Response handling lives below; requests above. */
         int code = ((const char *)m)[8] >= '1' && ((const char *)m)[8] <= '6'
@@ -1386,6 +1462,10 @@ bool ims_dialog_feed(struct ims_dialog_engine *E0, const void *msg, size_t len, 
                 if (sp) t = tx_find_client(E, req.call_id, req.cseq, sp + 1);
             }
         }
+        /* Hardening against a looped/mirrored copy of our own inbound response:
+         * a response with no client transaction is not ours to apply. Never
+         * re-open or advance a dialog from it. */
+        if (!t) return false;
         if (!t) return false;
         struct ims_dialog *d = t->dlg;
         switch (t->kind) {
@@ -1604,13 +1684,16 @@ bool ims_dialog_feed(struct ims_dialog_engine *E0, const void *msg, size_t len, 
             return true;
         }
         if (d && d->incoming) {
-            /* Retransmission of a pending/answered INVITE. */
+            /* Retransmission of a pending/answered INVITE is served from the
+             * server transaction that owns its Via/To tag. A late duplicate
+             * must never inherit the default tag used for an unknown request. */
             struct ims_tx *srv = d->invite_tx;
             if (srv) {
-                if (d->state == IMS_DLG_CONFIRMED || d->state == IMS_DLG_EARLY_MEDIA ||
-                    d->answer_len) {
+                if (srv->state == IMS_TX_COMPLETED) {
                     send_response(E, d, srv, 200, "OK", d->answer_len ? d->answer_body : NULL,
                                   d->answer_len, NULL);
+                } else if (d->state == IMS_DLG_EARLY_MEDIA) {
+                    send_response(E, d, srv, 183, "Session Progress", NULL, 0, NULL);
                 } else if (d->notify_ringing) {
                     send_response(E, d, srv, 180, "Ringing", NULL, 0, NULL);
                 } else {
@@ -1639,6 +1722,7 @@ bool ims_dialog_feed(struct ims_dialog_engine *E0, const void *msg, size_t len, 
         copy_into(srv.call_id, sizeof srv.call_id, req.call_id);
         copy_into(srv.method, sizeof srv.method, req.method);
         copy_into(srv.from, sizeof srv.from, req.from);
+        copy_into(srv.via, sizeof srv.via, req.via);
         copy_into(srv.to, sizeof srv.to, req.to);
         srv.cseq = req.cseq;
         srv.kind = IMS_TX_NONINVITE_SERVER;
@@ -1693,9 +1777,36 @@ void ims_dialog_tick(struct ims_dialog_engine *E0, uint64_t now_ms)
 {
     struct dlg_impl *E = eng(E0);
     if (!E->inited) return;
+    E->now_ms = now_ms;
     for (unsigned i = 0; i < IMS_DLG_TX_POOL; i++) {
         struct ims_tx *t = &E->tx[i];
         if (!t->used) continue;
+        /* Server final responses also use RFC 3261 Timer J (32 s) on the
+         * unreliable IMS transport. Nothing may keep a finished server
+         * transaction alive forever once the dialogue is gone. */
+        if (t->kind == IMS_TX_INVITE_SERVER && t->state == IMS_TX_COMPLETED &&
+            !(t->flags & IMS_TXF_ACK_PENDING) && t->deadline_ms && now_ms >= t->deadline_ms) {
+            tx_free(t);
+            continue;
+        }
+        if (t->kind == IMS_TX_INVITE_SERVER && (t->flags & IMS_TXF_ACK_PENDING)) {
+            struct ims_dialog *d = t->dlg;
+            if (now_ms >= t->deadline_ms) {
+                emit(E, d, IMS_EV_OUTGOING_FAILED, 408, NULL, 0, false);
+                /* Queue best-effort network cleanup, then release every
+                 * transaction before this dialog slot can be reused. */
+                (void)ims_dialog_bye(E0, d->handle);
+                for (unsigned j = 0; j < IMS_DLG_TX_POOL; j++)
+                    if (E->tx[j].used && E->tx[j].dlg == d) tx_free(&E->tx[j]);
+                dialog_terminate(E, d, 408);
+            } else if (now_ms >= t->next_ms) {
+                send_response(E, d, t, 200, "OK", d->answer_body, d->answer_len, NULL);
+                t->interval_ms *= 2;
+                if (t->interval_ms > IMS_DLG_T2_MS) t->interval_ms = IMS_DLG_T2_MS;
+                t->next_ms = now_ms + t->interval_ms;
+            }
+            continue;
+        }
         if (t->kind != IMS_TX_INVITE_CLIENT && t->kind != IMS_TX_NONINVITE_CLIENT) continue;
         if (t->state == IMS_TX_TERMINATED || t->state == IMS_TX_COMPLETED) {
             if (t->kind == IMS_TX_NONINVITE_CLIENT && t->deadline_ms && now_ms >= t->deadline_ms)

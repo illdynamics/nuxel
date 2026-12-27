@@ -63,6 +63,8 @@ typedef struct {
      * (including its finite timeout). */
     gboolean refresh_status_inflight;
     guint call_id;
+    guint answer_submitted_id;
+    gboolean ended_before_connection;
     guint offer_id;               /* id of a waiting (second) incoming offer */
     gchar *native_state;
     gchar *current_number;
@@ -232,6 +234,8 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
         return;
     dialer->refreshing = FALSE;
     dialer->call_snapshot_valid = FALSE;
+    /* A signal arrived after this request began: fetch its newer snapshot. */
+    if (dialer->refresh_again) goto replay;
     if (!reply || error) {
         /* A transport failure is not an authoritative empty call list. */
         gtk_label_set_text(GTK_LABEL(dialer->call_status), error ? error->message : "Call state unknown");
@@ -270,6 +274,8 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             g_variant_get_child(list, (gsize)pick, "(u&s&sb)", &id, &state, &number, &incoming);
             gboolean new_offer = is_incoming_offer(state, incoming) &&
                 (!dialer->incoming || dialer->call_id != id);
+            if (dialer->call_id != id) dialer_stop_duration(dialer);
+            dialer->ended_before_connection = FALSE;
             dialer->in_call = TRUE;
             dialer->incoming = is_incoming_offer(state, incoming);
             if (new_offer && dialer->tab_keypad) {
@@ -296,21 +302,24 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             if (dialer->answer_offer_button) {
                 /* An offered leg exists next to a different, connected/out
                  * leg: that is the call-waiting case the button is for. */
-                gboolean have_offer = FALSE, have_other = FALSE;
                 guint previous_offer_id = dialer->offer_id;
                 dialer->offer_id = 0;
                 for (gsize k = 0; k < g_variant_n_children(list); k++) {
                     guint kid; const char *ks, *kn; gboolean kin;
                     g_variant_get_child(list, k, "(u&s&sb)", &kid, &ks, &kn, &kin);
                     if (is_incoming_offer(ks, kin)) {
-                        have_offer = TRUE;
                         if (kid != id) dialer->offer_id = kid;
-                    } else if (kid != id) have_other = TRUE;
+                    }
                 }
-                if (previous_offer_id != dialer->offer_id)
+                if (previous_offer_id != dialer->offer_id) {
                     dialer->offer_answered = FALSE;
+                    if (dialer->offer_id && dialer->tab_keypad) {
+                        gtk_toggle_button_set_active(GTK_TOGGLE_BUTTON(dialer->tab_keypad), TRUE);
+                        gtk_stack_set_visible_child_name(GTK_STACK(dialer->stack), "keypad");
+                    }
+                }
                 gtk_widget_set_visible(dialer->answer_offer_button,
-                                       have_offer && have_other && !dialer->offer_answered && dialer->offer_id);
+                                       !dialer->offer_answered && dialer->offer_id);
             }
         } else {
             if (was_call && dialer->current_number)
@@ -325,6 +334,10 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
              * the owner had typed -- the "number disappears every couple of
              * seconds" bug that also made Clear/backspace look broken (the
              * periodic refresh resurrected/erased their result). */
+            if (was_call)
+                dialer->ended_before_connection = dialer->native_state &&
+                    !strcmp(dialer->native_state, "connecting") && !dialer->call_connected_us;
+            dialer->answer_submitted_id = 0;
             dialer->in_call = FALSE; dialer->incoming = FALSE; dialer->call_id = 0; dialer->offer_id = 0;
             g_clear_pointer(&dialer->native_state, g_free);
             dialer_stop_duration(dialer);
@@ -341,7 +354,8 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
                 dialer->current_number = NULL;
             }
             if (!dialer->command_pending)
-                gtk_label_set_text(GTK_LABEL(dialer->call_status), "No active call");
+                gtk_label_set_text(GTK_LABEL(dialer->call_status), dialer->ended_before_connection
+                    ? "Call ended before the network confirmed connection" : "No active call");
             dialer_set_in_call_layout(dialer, FALSE);
             /* Preserve any owner-typed number and any in-flight command's
              * number; only clear when a call truly ended. */
@@ -506,6 +520,7 @@ native_command_done(GVariant *reply, const GError *error, gpointer user)
     if (reply && g_variant_is_of_type(reply, G_VARIANT_TYPE("(b)")))
         g_variant_get(reply, "(b)", &accepted);
     if (error || !accepted) dialer->offer_answered = FALSE;
+    if (reply && !accepted) dialer->answer_submitted_id = 0;
     if (error) {
         /* Radio1 refuses or fails a command: say exactly what it said, never
          * a fake "calling". */
@@ -534,6 +549,12 @@ native_command(NuxelDialer *dialer, const char *method, GVariant *args, const ch
     if (getenv("NUXEL_DIALER_TRACE"))
         g_message("[DialerProbe] native_command %s pending=%d", method, dialer->command_pending);
     if (dialer->command_pending) return;
+    if (!strcmp(method, "AnswerCallById")) {
+        guint id = 0;
+        g_variant_get(args, "(u)", &id);
+        if (dialer->answer_submitted_id == id) { g_variant_ref_sink(args); g_variant_unref(args); return; }
+        dialer->answer_submitted_id = id;
+    }
     dialer->command_pending = TRUE;
     dialer_update_ui(dialer);
     nuxel_radio_call(&dialer->radio, method, args, capability, native_command_done, dialer);
@@ -559,6 +580,8 @@ native_reject(GtkButton *button, gpointer user)
     if (!dialer->call_snapshot_valid) return;
     if (dialer->incoming && dialer->call_id)
         native_command(dialer, "RejectCall", g_variant_new("(u)", dialer->call_id), "call:end");
+    else if (dialer->offer_id)
+        native_command(dialer, "RejectCall", g_variant_new("(u)", dialer->offer_id), "call:end");
 }
 
 /* ---- in-call controls ----------------------------------------------------
@@ -1016,10 +1039,11 @@ dialer_update_ui(NuxelDialer *dialer)
         gtk_widget_add_css_class(dialer->end_button,
                                  dialer->incoming ? "nuxel-call" : "nuxel-end");
         gtk_widget_set_visible(dialer->end_button, dialer->in_call);
-        gtk_widget_set_sensitive(dialer->end_button, !dialer->command_pending && dialer->call_snapshot_valid);
+        gtk_widget_set_sensitive(dialer->end_button, !dialer->command_pending && dialer->call_snapshot_valid &&
+            !(dialer->incoming && dialer->answer_submitted_id == dialer->call_id));
     }
     if (dialer->reject_button) {
-        gtk_widget_set_visible(dialer->reject_button, dialer->in_call && dialer->incoming);
+        gtk_widget_set_visible(dialer->reject_button, dialer->in_call && (dialer->incoming || dialer->offer_id));
         gtk_widget_set_sensitive(dialer->reject_button, !dialer->command_pending && dialer->call_snapshot_valid);
     }
     dialer_update_capabilities(dialer);
