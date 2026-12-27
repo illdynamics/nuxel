@@ -519,8 +519,10 @@ native_command_done(GVariant *reply, const GError *error, gpointer user)
     gboolean accepted = FALSE;
     if (reply && g_variant_is_of_type(reply, G_VARIANT_TYPE("(b)")))
         g_variant_get(reply, "(b)", &accepted);
-    if (error || !accepted) dialer->offer_answered = FALSE;
-    if (reply && !accepted) dialer->answer_submitted_id = 0;
+    if (error || !accepted) {
+        dialer->offer_answered = FALSE;
+        dialer->answer_submitted_id = 0;
+    }
     if (error) {
         /* Radio1 refuses or fails a command: say exactly what it said, never
          * a fake "calling". */
