@@ -1,0 +1,61 @@
+{
+  "schema": "nuxel.fingerprint-firmware-provenance/1",
+  "recorded_utc": "2026-12-14",
+  "acquisition": {
+    "status": "complete (downloaded, CRC32-verified, extracted)",
+    "source": "Samsung FUS (official firmware delivery infrastructure)",
+    "control_plane_host": "https://neofussvr.sslcs.cdngc.net",
+    "download_host": "http://cloud-neofussvr.samsungmobile.com",
+    "protocol": "NF_SmartDownload* (SMART 2.0), ports topjohnwu/samloader-rs and zacharee/Bifrost (Apache-2.0)",
+    "auth_note": "session signature = AES-128-ECB of server nonce; key attributed in samloader-rs to @henr1kas and @ducthoe",
+    "account_or_payment_required": false
+  },
+  "device": {
+    "model": "SM-G975F",
+    "codename": "beyond2lte",
+    "soc": "Exynos 9820"
+  },
+  "firmware": {
+    "full_version": "G975FXXSEFUL1/G975FODXEFUJ2/G975FXXSEFUJ2/G975FXXSEFUL1",
+    "ap": "G975FXXSEFUL1",
+    "bl": "G975FXXSEFUL1",
+    "cp": "G975FXXSEFUJ2",
+    "csc": "G975FODXEFUJ2",
+    "android": "11 (R)",
+    "changelist": "22340597",
+    "region_csc": "TNL",
+    "buyer_code": "XX",
+    "binary_open_date": "2021/12/22",
+    "binary_build_stamp": "20211203131131"
+  },
+  "package": {
+    "binary_name": "SM-G975F_3_20211203131131_321s4dbyja_fac.zip.enc4",
+    "binary_size_bytes": 5247588000,
+    "binary_crc32_decimal": 1203068406,
+    "binary_crc32_hex": "0x47b55df6",
+    "model_path": "/neofus/910/",
+    "device_model_type": "9",
+    "decryption": "AES-128-ECB; key = md5(logic_check(version, logic_value_factory)); logic_value_factory not published (identity-scoped, not a credential)"
+  },
+  "component_files": {
+    "ap": "AP_G975FXXSEFUL1_CL22340597_QB46766494_REV01_user_low_ship_meta_OS11.tar.md5",
+    "bl": "BL_G975FXXSEFUL1_CL22340597_QB46766494_REV01_user_low_ship.tar.md5",
+    "cp": "CP_G975FXXSEFUJ2_CP20745891_CL22340597_QB45033320_REV01_user_low_ship.tar.md5",
+    "csc": "CSC_OMC_ODX_G975FODXEFUJ2_CL22344568_QB45269789_REV01_user_low_ship.tar.md5",
+    "home_csc": "HOME_CSC_OMC_ODX_G975FODXEFUJ2_CL22344568_QB45269789_REV01_user_low_ship.tar.md5"
+  },
+  "verification": {
+    "identification_method": "Samsung FUS SmartHistory.do official release history (SM-G975F TNL)",
+    "identity_confirmation": "NF_SmartDownloadBinaryInform.do returned Status S00 with the exact AP/BL/CP/CSC filenames above",
+    "checksum_sha256": "recorded locally post-download; independently calculated for repeatable file identity only (does not establish authenticity without an independent trusted reference)",
+    "checksum_sha256_enc4": "1f4d9655a82586da00a9104521f60687e4651a447cea17267d594f8aac5e200a",
+    "checksum_sha256_decrypted_zip": "7a4b9ddbd3a39725213605f4f79f4366c7a639f8ea8a14a94912a54d5d82250d",
+    "crc32_verify": "enc4 CRC32 = 1203068406 (0x47b55df6) matches FUS BINARY_CRC exactly",
+    "extraction": "unzip -> AP/BL/CP/CSC/HOME_CSC; AP vendor.img.lz4 -> lz4 -> sparse -> simg2img -> ext4 (debugfs read-only)"
+  },
+  "notes": {
+    "ap_bl_is_eful1_cp_csc_lag": "EFUL1 is the AP/BL build. CP (EFUJ2) and CSC (ODXEFUJ2) follow separate release trains and lag the AP. The live bootloader G975FXXSEFUL1 corresponds to the AP.",
+    "matches_live_bootloader": true,
+    "vs_existing_dtk9": "G975FXXS9DTK9 is Android 10 (older); EFUL1 is the Android 11 matching generation."
+  }
+}

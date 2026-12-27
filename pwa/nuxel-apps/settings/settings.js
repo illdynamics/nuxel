@@ -43,9 +43,18 @@
   }
   document.querySelectorAll('.tab').forEach(function (t) {
     t.addEventListener('click', function () {
-      document.querySelectorAll('.tab').forEach(function (x) { x.classList.remove('active'); });
-      document.querySelectorAll('.panel').forEach(function (x) { x.classList.remove('active'); });
+      var panel = document.getElementById('tab-' + t.getAttribute('data-tab'));
+      if (!panel) return;
+      // Keep a visible panel throughout the switch.  WebKitGTK can leave the
+      // content blank when the old panel is hidden before the new one is shown.
+      panel.classList.add('active');
       t.classList.add('active');
+      document.querySelectorAll('.panel.active').forEach(function (x) {
+        if (x !== panel) x.classList.remove('active');
+      });
+      document.querySelectorAll('.tab.active').forEach(function (x) {
+        if (x !== t) x.classList.remove('active');
+      });
       if (t.dataset.tab === 'location') { try { if (window.NuxelLocationTabRefresh) window.NuxelLocationTabRefresh(); } catch (e) {} }
       try { t.scrollIntoView({ inline: 'center', block: 'nearest', behavior: 'smooth' }); }
       catch (e) { try { t.scrollIntoView(false); } catch (e2) {} }

@@ -1,0 +1,16 @@
+[Unit]
+Description=Nuxel S10+ persistent touch command injector (/tmp/touch.in -> uinput)
+After=nuxel-touch-arm.service
+Wants=nuxel-touch-arm.service
+
+[Service]
+Type=simple
+# The injector reads commands from stdin and exits on EOF; tail -f keeps the
+# pipe open forever so `echo "tap X Y" > /tmp/touch.in` is consumed live.
+ExecStartPre=/bin/touch /tmp/touch.in
+ExecStart=/bin/bash -c 'exec tail -F -n 0 /tmp/touch.in | /usr/lib/nuxel/nuxel-touch-inject-persist'
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target

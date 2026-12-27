@@ -30,6 +30,7 @@ import math
 import re
 import uuid
 import os
+import stat
 try:
     import dbus
     import dbus.service
@@ -132,6 +133,19 @@ BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.90-beta')
 OBJECT_PATH = '/org/nuxel/Bridge'
 PORTAL_BUS_NAME = 'org.nuxel.Portal'
 PORTAL_OBJECT_PATH = '/org/nuxel/Portal'
+# The qualified native rear-main provider writes a fresh attestation marker of a
+# genuine decoded frame; the bridge only reports capture_verified while that
+# marker is fresh (never on a stale marker after teardown).
+VERIFIED_TTL_NS = 20 * 1_000_000_000   # 20 s, comfortably exceeds provider teardown
+CAMERA_ROLES = {
+    'rear_main': ('Rear main', 'S5K2L4'),
+    'rear_wide': ('Rear ultrawide', 'S5K3P9'),
+    'rear_tele': ('Rear telephoto', 'S5K3M3'),
+    'front_main': ('Front main', 'S5K3J1'),
+    'front_aux': ('Front auxiliary', 'S5K4HA'),
+}
+CAMERA_APP_IDS = ('nuxel-camera', 'org.nuxel.CameraPWA')
+
 # D-Bus reply timeout (seconds) for bridge -> nuxel-portal calls. Must exceed
 # NUXEL_PORTAL_TIMEOUT_SECONDS so a pending consent dialog resolves via the
 # portal's own timeout (auto-deny) instead of a 25s dbus default NoReply that
@@ -220,6 +234,8 @@ CAPABILITY_ALIASES = {
     'display:screenshot': 'screen_capture',
     'display:screencast': 'screen_capture',
     'system:power': 'system_power',
+    'fingerprint:enroll': 'fingerprint_enroll',
+    'biometric:enroll': 'fingerprint_enroll',
 }
 
 
@@ -2773,16 +2789,21 @@ class NuxelBridgeService(dbus.service.Object):
         except OSError as exc:
             logger.warning('Could not set shared grant permissions for %s: %s', path, exc)
         os.replace(tmp, path)
-        # nuxel-nfcd (uid nuxel) enforces the nfc grant from this same store;
-        # give the service users read access on top of the group ownership.
-        if os.geteuid() == 0:
-            for user in ('nuxel-bridge', 'nuxel'):
-                try:
-                    subprocess.run(['setfacl', '-m', 'u:%s:r--' % user, path],
-                                   stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, timeout=5)
-                except (OSError, subprocess.SubprocessError):
-                    pass
+        # The atomic replace makes the file owned by this service (the bridge
+        # runs as nuxel-bridge and cannot chown).  The permission owner is the
+        # unprivileged session user: portal.py runs as nuxel and writes the
+        # store (grants/revokes); nuxel-nfcd enforces the nfc grant.  Without
+        # an ACL for them the next portal read/revoke fails with EACCES
+        # ("Failed to read permissions for ...: Permission denied"), so the
+        # portal and the bridge disagree about the decision.  The bridge owns
+        # the file, so it can grant both identities access via setfacl.
+        for user in ('nuxel', 'nuxel-bridge'):
+            try:
+                subprocess.run(['setfacl', '-m', 'u:%s:rw-' % user, path],
+                               stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                pass
 
         # Update in-memory cache.  Session grants are tagged with the daemon
         # session that granted them and a monotonic start; they are never
@@ -2945,6 +2966,14 @@ class NuxelBridgeService(dbus.service.Object):
         info = caps.get(key)
         if info == 'deny':
             return False
+        if isinstance(info, dict):
+            duration = info.get('duration')
+            if duration in NuxelBridgeService.SESSION_GRANT_DURATIONS:
+                return NuxelBridgeService._session_grant_live(
+                    self, app_id, capability, info)
+            # The loader stores reusable grants as strings. Unknown metadata
+            # must never turn into permission just because it is truthy.
+            return False
         if info in NuxelBridgeService.REUSABLE_GRANT_DURATIONS:
             return True
         if info in NuxelBridgeService.SESSION_GRANT_DURATIONS:
@@ -2993,14 +3022,21 @@ class NuxelBridgeService(dbus.service.Object):
             upgraded to a persistent grant;
           * unknown/malformed durations are denied.
         """
-        # The shared store is authoritative for grants written after startup.
-        # In-process grants (used by embedded tests and by a caller that just
-        # received a portal verdict) are merged in, never erased, by a reload;
-        # an explicit revoke is the only way to remove one.
+        # The shared store is authoritative.  The permission authority (the
+        # portal, Settings, permD) writes/revokes the files; the bridge reloads
+        # them before every check.  A stale in-memory copy must NOT be merged
+        # back over the reloaded store: a portal-side revoke (RevokePermission)
+        # removes the record from disk and the old merge resurrected it, so a
+        # live-revoked microphone/camera stayed "granted".  In-memory grants
+        # are only kept for apps with no permission file at all (embedded
+        # tests / a store-less caller).
         in_memory = {app: dict(caps) for app, caps in
                      getattr(self, 'capability_grants', {}).items()}
         self.reload_grants()
         for app, caps in in_memory.items():
+            safe_id = str(app).replace('/', '_').replace('..', '_')
+            if os.path.exists(os.path.join(PERMISSIONS_DIR, safe_id + '.json')):
+                continue  # the on-disk store for this app is authoritative
             merged = self.capability_grants.setdefault(app, {})
             for cap, value in caps.items():
                 if cap not in merged and value != 'deny':
@@ -3086,6 +3122,8 @@ class NuxelBridgeService(dbus.service.Object):
         # Request through portal
         granted = self._request_capability_via_portal(app_id, capability)
         if granted:
+            if capability in ('camera:capture', 'camera:preview'):
+                self._camera_provider_control(True)
             return json.dumps({'success': True, 'state': 'granted', 'capability': capability})
         else:
             return json.dumps({'success': False, 'state': 'denied', 'capability': capability})
@@ -3100,6 +3138,37 @@ class NuxelBridgeService(dbus.service.Object):
         """Check if an app has a specific capability (non-interactive)."""
         granted = self._check_capability(app_id, capability)
         return json.dumps({'app_id': app_id, 'capability': capability, 'granted': granted})
+
+    @staticmethod
+    def _camera_provider_control(start: bool) -> bool:
+        """Best-effort start/stop of the qualified native camera provider unit.
+
+        The provider is the single root producer of the genuine rear-main node;
+        starting it here (on the first camera capability grant) keeps the sensor
+        runtime-suspended until an authorized app actually opens the camera.  A
+        scoped polkit rule grants only nuxel-bridge/nuxel this exact unit, so
+        this never escalates into arbitrary service management.  Any failure is
+        non-fatal to the permission flow (the app polls CameraStatus and will
+        still report the honest unverified state).
+        """
+        import subprocess
+        try:
+            cmd = ["/usr/bin/systemctl", "--no-block",
+                   "start" if start else "stop",
+                   "nuxel-camera-provider.service"]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10, check=False)
+            return True
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    def _camera_grants(self, app_id):
+        """True when an app holds camera:capture or camera:preview."""
+        try:
+            return (self._check_capability(app_id, 'camera:capture') or
+                    self._check_capability(app_id, 'camera:preview'))
+        except Exception:
+            return False
     
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
@@ -3649,14 +3718,22 @@ class NuxelBridgeService(dbus.service.Object):
     # ---------- D-Bus: Camera / media (A52 file-backed store) ----------
 
     def _camera_status_payload(self):
-        """Honest camera hardware status. A /dev/video* node existing is NOT a
-        claim that a frame can be captured (the S10+ FIMC-IS vendor interface is
-        blocked). The bridge reports the enumerated state truthfully.
+        """Honest camera hardware status.
 
-        The bridge runs with DevicePolicy=closed, so it cannot enumerate the
-        host /dev.  An authoritative system snapshot is therefore read from
-        /var/lib/nuxel/camera-topology.json (generated by root at deploy time);
-        /dev enumeration is only the fallback when that snapshot is absent.
+        Rule: ``capture_verified`` is True ONLY when the qualified native
+        rear-main provider (``nuxel_camera_provider.py``) has genuinely DQBUF'd a
+        full-size RAW10 frame from the physical S5K2L4, pushed it through the
+        software-ISP demosaic, and written a fresh verification marker under
+        ``/run/nuxel-camera/provider-verified.json``.  The marker carries a
+        SHA-256 of that real frame, so a fabricated or stale status can never
+        masquerade as a verified preview.  A privacy block always forces
+        ``capture_verified=False`` regardless of the marker.
+
+        The bridge runs with DevicePolicy=closed and cannot open /dev directly;
+        the marker is the root provider's honest, bounded attestation of a real
+        decoded frame (the provider itself fails closed on any bad frame size or
+        error flag).  Node enumeration remains a separate "present" signal and
+        is never conflated with a verified frame.
         """
         nodes = []
         source = "snapshot"
@@ -3671,30 +3748,149 @@ class NuxelBridgeService(dbus.service.Object):
                 nodes = sorted(n for n in os.listdir("/dev") if n.startswith("video"))
             except OSError:
                 nodes = []
-        # capture_verified is NEVER claimed without a real decoded frame.
-        private = False
+
+        # Fresh provider attestation of a genuine decoded frame.
+        verified = None
+        marker_sha = None
+        marker_ns = None
+        try:
+            with open("/run/nuxel-camera/provider-verified.json") as f:
+                marker = json.load(f)
+            if marker.get("verified") is True:
+                age_ns = time.monotonic_ns() - int(marker.get("monotonic_ns") or 0)
+                if 0 <= age_ns <= VERIFIED_TTL_NS and len(marker.get("sha256") or "") == 64 \
+                        and int(marker.get("framesize") or 0) > 0:
+                    verified = marker.get("node")
+                    marker_sha = marker.get("sha256")
+                    marker_ns = int(marker.get("monotonic_ns"))
+        except (OSError, ValueError, TypeError):
+            verified = None
+        capture_verified = verified is not None
+
+        # A missing or unreadable privacy policy must not advertise access,
+        # and a privacy block always overrides a live marker.
+        private = True
         try:
             if privacy_provider is not None:
-                private = bool(privacy_provider.get_provider().camera_status().get("blocked"))
+                private = privacy_provider.camera_capture_blocked()
         except Exception:
-            private = False
+            logger.exception("Camera privacy policy unavailable")
+        if private:
+            capture_verified = False
+            marker_sha = None
+            marker_ns = None
+
+        # The runtime writes its physical sensor lease atomically.  This is
+        # role metadata; a fresh RAW marker remains the separate frame proof.
+        role = None
+        runtime_generation = None
+        try:
+            with open('/run/nuxel-camera/owner.json') as fh:
+                owner = json.load(fh)
+            if owner.get('sensor') in CAMERA_ROLES:
+                role = owner['sensor']
+                runtime_generation = int(owner['pid'])
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+
+        if capture_verified:
+            detail = ("Verified native rear-main preview: node=%s frame sha256=%s"
+                      % (verified, marker_sha))
+        elif nodes:
+            detail = ("V4L2 nodes enumerated (%d). Waiting for a verified native "
+                      "camera stream." % len(nodes))
+        else:
+            detail = "No video node visible to the bridge"
         return {
             "success": True,
             "camera_present": len(nodes) > 0,
             "privacy_blocked": private,
-            "capture_verified": False,
+            "capture_verified": capture_verified,
             "error": None if nodes else "NO_CAMERA",
             "source": source,
             "video_node_count": len(nodes),
-            "detail": ("V4L2 nodes enumerated (%d); the Exynos FIMC-IS vendor "
-                       "interface does not expose standard capture (see "
-                       "docs/a52-camera/MEDIA-PIPELINE-ANALYSIS.md)" % len(nodes))
-                       if nodes else "no /dev/video* node visible to the bridge",
+            "detail": detail,
+            "verified_node": verified,
+            "verified_frame_sha256": marker_sha,
+            "verified_frame_monotonic_ns": marker_ns,
+            "role": role,
+            "runtime_generation": runtime_generation,
         }
 
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def CameraStatus(self, app_id):
         return json.dumps(self._camera_status_payload())
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CameraRoles(self, app_id):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        status = self._camera_status_payload()
+        return json.dumps({'success': True, 'roles': [
+            {'id': key, 'name': label, 'sensor': sensor}
+            for key, (label, sensor) in CAMERA_ROLES.items()],
+            'role': status['role'], 'runtime_generation': status['runtime_generation']})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
+    def CameraSelectRole(self, app_id, role):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        if role not in CAMERA_ROLES:
+            return json.dumps({'success': False, 'error_code': 'INVALID_ROLE'})
+        if self._camera_status_payload()['privacy_blocked'] is not False:
+            return json.dumps({'success': False, 'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+        requested_at_ns = time.monotonic_ns()
+        unit = 'nuxel-camera-switch@%s.service' % role
+        try:
+            # Mission 14: WebKitGTK does not abort an in-flight multipart <img>
+            # load when the PWA clears its src, so a "released" preview can still
+            # hold a PipeWire consumer link and make the guarded switch refuse.
+            # The ephemeral root-owned MJPEG viewfinder pumps are released by the
+            # root-side nuxel-camera-switch-role unit on every attempt (this
+            # mediator runs unprivileged and cannot signal them); it also waits
+            # out link teardown there.  Modern systemctl start fails silently with
+            # empty stderr, so the refusal reason only exists in the journal;
+            # retry the bounded start on any failure.  A consumer that never
+            # releases is still refused after retries.
+            time.sleep(0.8)
+            result = None
+            for _attempt in range(6):
+                result = subprocess.run(['/usr/bin/systemctl', 'start', unit],
+                                        capture_output=True, text=True, timeout=32)
+                if not result.returncode:
+                    break
+                time.sleep(1.5)
+            if result.returncode:
+                return json.dumps({'success': False, 'error_code': 'SWITCH_FAILED',
+                                   'error': (result.stderr or result.stdout).strip()[:300]
+                                             or ('switch unit rc=%d' % result.returncode)})
+            with open('/run/nuxel-camera/role-switch.json') as fh:
+                switch = json.load(fh)
+            status = self._camera_status_payload()
+            if switch.get('role') != role or status['role'] != role:
+                raise RuntimeError('provider did not claim requested physical role')
+            return json.dumps({'success': True, 'role': role,
+                               'runtime_generation': status['runtime_generation'],
+                               'node_serial': switch.get('node_serial'),
+                               'requested_at_ns': requested_at_ns})
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            return json.dumps({'success': False, 'error_code': 'SWITCH_FAILED',
+                               'error': str(exc)[:300]})
+
+    def _camera_recording_source(self, app_id):
+        if not privacy_provider or not self._check_capability(app_id, 'microphone'):
+            return None
+        try:
+            if not privacy_provider.camera_capture_blocked():
+                return privacy_provider.get_provider().recording_source()
+        except Exception:
+            logger.exception("Camera recording input unavailable")
+        return None
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CameraRecordingSource(self, app_id):
+        device = self._camera_recording_source(app_id)
+        return json.dumps({'success': bool(device), 'device': device})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CameraListCaptures(self, app_id, kind):
@@ -3724,15 +3920,25 @@ class NuxelBridgeService(dbus.service.Object):
         # PWNAGE-52000: the camera privacy gate is enforced before a new
         # capture can be stored.  Existing captures remain readable.
         try:
-            if privacy_provider is not None and privacy_provider.camera_capture_blocked():
-                return json.dumps({'success': False,
-                                   'error': 'Camera privacy gate is blocking capture',
-                                   'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+            blocked = privacy_provider is None or privacy_provider.camera_capture_blocked()
         except Exception:
-            pass
+            logger.exception("Camera privacy policy unavailable")
+            blocked = True
+        if blocked:
+            return json.dumps({'success': False,
+                               'error': 'Camera privacy gate is blocking capture',
+                               'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+        if kind == 'video' and not self._camera_recording_source(app_id):
+            return json.dumps({'success': False, 'error': 'Microphone unavailable or blocked',
+                               'error_code': 'MICROPHONE_BLOCKED'})
+        mime = str(mime or '').split(';', 1)[0].strip().lower()
+        if (kind not in ('photo', 'video') or
+                (kind == 'video' and mime not in ('video/mp4', 'video/webm')) or
+                (kind == 'photo' and mime not in ('image/jpeg', 'image/png', 'image/webp'))):
+            return json.dumps({'success': False, 'error': 'Unsupported capture type'})
         try:
             import base64
-            data = base64.b64decode(data_b64)
+            data = base64.b64decode(data_b64, validate=True)
         except Exception as exc:
             return json.dumps({'success': False, 'error': 'invalid payload encoding: %s' % exc})
         cap = media_store.MAX_PHOTO_BYTES if kind == 'photo' else media_store.MAX_VIDEO_BYTES
@@ -3747,6 +3953,96 @@ class NuxelBridgeService(dbus.service.Object):
             'id': rec['id'], 'kind': rec['kind'], 'name': rec['name'], 'path': rec['path'],
             'size': rec['size'], 'taken': rec['taken'], 'mime': rec['mime'],
         }})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='ssss', out_signature='s')
+    def CameraCaptureFile(self, app_id, kind, mime, staged_name):
+        """Publish a finalized large capture (video) staged on disk.
+
+        Mission 15: the native GTK camera finalizes its MP4 in the shared
+        same-filesystem staging directory (root:nuxel 1770).  Sending the
+        whole clip in a D-Bus message exceeded the system bus
+        max_message_size (10 MB) beyond ~28 s of recording and killed the
+        client connection at save time.  This method carries only the staged
+        file NAME; the bridge validates the caller's app-bound capability,
+        the live camera/microphone privacy gates, the bare-name contract and
+        the file (regular, no symlink, bounded size) and then atomically
+        moves it into the canonical media store.
+        """
+        if not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: camera:capture',
+                               'error_code': 'PERMISSION_DENIED'})
+        try:
+            blocked = privacy_provider is None or privacy_provider.camera_capture_blocked()
+        except Exception:
+            logger.exception("Camera privacy policy unavailable")
+            blocked = True
+        if blocked:
+            return json.dumps({'success': False,
+                               'error': 'Camera privacy gate is blocking capture',
+                               'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+        if kind != 'video':
+            return json.dumps({'success': False, 'error': 'Unsupported capture type'})
+        if not self._camera_recording_source(app_id):
+            return json.dumps({'success': False, 'error': 'Microphone unavailable or blocked',
+                               'error_code': 'MICROPHONE_BLOCKED'})
+        mime = str(mime or '').split(';', 1)[0].strip().lower()
+        if mime not in ('video/mp4', 'video/webm'):
+            return json.dumps({'success': False, 'error': 'Unsupported capture type'})
+        try:
+            path = self.media.staging_path(str(staged_name or ''))
+        except media_store.MediaStoreError as exc:
+            return json.dumps({'success': False, 'error': str(exc),
+                               'error_code': 'INVALID_STAGED_NAME'})
+        # The staged file must be authored by the unprivileged session user
+        # (the camera app's launch uid) and must not be a symlink: refuse a
+        # file planted by another local identity.
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return json.dumps({'success': False, 'error': 'staged capture not found',
+                               'error_code': 'NOT_FOUND'})
+        if not stat.S_ISREG(st.st_mode):
+            return json.dumps({'success': False, 'error': 'staged capture is not a regular file',
+                               'error_code': 'INVALID_STAGED_FILE'})
+        if st.st_uid not in self._camera_staging_uids():
+            return json.dumps({'success': False, 'error': 'staged capture owner not permitted',
+                               'error_code': 'PERMISSION_DENIED'})
+        try:
+            rec = self.media.save_staged(kind, str(staged_name or ''), mime=mime)
+        except media_store.MediaStoreError as exc:
+            return json.dumps({'success': False, 'error': str(exc), 'error_code': 'SAVE_FAILED'})
+        except Exception as exc:
+            logger.exception("CameraCaptureFile failed")
+            return json.dumps({'success': False, 'error': 'publish failed: %s' % str(exc)[:160]})
+        return json.dumps({'success': True, 'capture': {
+            'id': rec['id'], 'kind': rec['kind'], 'name': rec['name'], 'path': rec['path'],
+            'size': rec['size'], 'taken': rec['taken'], 'mime': rec['mime'],
+        }})
+
+    @staticmethod
+    def _camera_staging_uids():
+        """uids allowed to author a staged capture: the session user (nuxel)."""
+        uids = set()
+        for name in ('nuxel',):
+            try:
+                import pwd
+                uids.add(pwd.getpwnam(name).pw_uid)
+            except (KeyError, ImportError):
+                pass
+        return uids
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='sssssss', out_signature='s')
+    def CameraCaptureMeta(self, app_id, capture_id, width, height, orientation, camera, duration=''):
+        if not self._check_capability(app_id, 'camera:preview'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: camera:preview',
+                               'error_code': 'PERMISSION_DENIED'})
+        try:
+            rec = self.media.update_meta(capture_id, width=width, height=height,
+                                         orientation=orientation, camera=camera,
+                                         duration=duration)
+        except Exception as exc:
+            return json.dumps({'success': False, 'error': 'metadata update failed: %s' % exc})
+        return json.dumps({'success': bool(rec), 'capture': rec})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CameraOpen(self, app_id, capture_id):
@@ -3811,6 +4107,24 @@ def main():
         sys.exit(1)
     
     service = NuxelBridgeService(bus, OBJECT_PATH)
+    try:
+        # Mission 15: the root camera provider provisions the staging dir
+        # (root:nuxel 0770).  As a fallback (bridge started before any camera
+        # open) create it here; the bridge owns it then, and CameraCaptureFile
+        # still enforces that a staged file is a regular file authored by the
+        # session user.
+        try:
+            os.makedirs(service.media.staging_dir, mode=0o777, exist_ok=True)
+        except OSError:
+            pass
+        # Mission 15: bounded startup sweep of orphaned staged recordings left
+        # by a crashed/terminated camera app (regular files older than 1 h in
+        # the shared staging dir only; the canonical media store is untouched).
+        swept = service.media.sweep_staging()
+        if swept:
+            logger.info("camera staging sweep removed %d stale file(s)", swept)
+    except Exception:
+        logger.exception("camera staging sweep failed")
     logger.info("Nuxel Bridge running with portal integration...")
     
     loop = GLib.MainLoop()

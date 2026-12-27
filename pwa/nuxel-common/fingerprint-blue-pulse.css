@@ -1,0 +1,104 @@
+/* Nuxel Blue Pulse: presentation only.
+ * Import this stylesheet on the owner enrollment, verification and lockscreen surfaces.
+ * Place the existing scanner-aligned penguin inside .nuxel-fp-pulse.
+ * Set data-fp-visual on that wrapper from the current backend operation lifecycle.
+ * States: unavailable, ready, waiting, acquiring, processing, matched,
+ *         rejected, cancelled, timeout.
+ * Set data-fp-visible="false" when hidden or display off.
+ * ONLY genuine backend acquisition/contact events (acquiring/processing) may
+ * trigger the breathing halo + expanding ring.  `ready` and `waiting` are
+ * static; `cancelled`, `timeout` and `unavailable` stop every animation.
+ * Never map pointer events, synthetic results or stale callbacks to
+ * acquisition/match.  This stylesheet performs no authentication, input
+ * handling or security decisions.
+ */
+.nuxel-fp-pulse {
+  --fp-pulse-blue: var(--nuxel-accent, #329bff);
+  --fp-pulse-reject: #ed6677;
+  position: relative;
+  isolation: isolate;
+}
+.nuxel-fp-pulse::before,
+.nuxel-fp-pulse::after {
+  content: "";
+  position: absolute;
+  inset: -5%;
+  /* Match the physical QBT2000 under-display scanner oval (50%/42%), the same
+   * aspect every existing scanner ring guide already uses. */
+  border-radius: 50% / 42%;
+  pointer-events: none;
+  border: 2px solid var(--fp-pulse-blue);
+  box-shadow: 0 0 12px var(--fp-pulse-blue);
+  opacity: 0;
+  transform: scale(1);
+}
+/* Scanner ready: static subtle halo. */
+.nuxel-fp-pulse[data-fp-visual="ready"]::before {
+  opacity: .25;
+}
+/* Waiting for physical contact: static "armed" halo (brighter than ready but
+ * NOT breathing; contact has not yet been reported by the backend). */
+.nuxel-fp-pulse[data-fp-visual="waiting"]::before {
+  opacity: .45;
+}
+/* Genuine sensor acquisition / processing: breathing halo + expanding ring. */
+.nuxel-fp-pulse[data-fp-visual="acquiring"]::before,
+.nuxel-fp-pulse[data-fp-visual="processing"]::before {
+  animation: nuxel-fp-breathe 2s ease-in-out infinite;
+}
+.nuxel-fp-pulse[data-fp-visual="acquiring"]::after,
+.nuxel-fp-pulse[data-fp-visual="processing"]::after {
+  animation: nuxel-fp-wave 2s ease-out infinite;
+}
+/* Successful enrollment or recognition. */
+.nuxel-fp-pulse[data-fp-visual="matched"]::before {
+  opacity: 1;
+}
+.nuxel-fp-pulse[data-fp-visual="matched"]::after {
+  animation: nuxel-fp-wave .65s ease-out 1;
+}
+/* Rejection: brief red halo pulse (finite). */
+.nuxel-fp-pulse[data-fp-visual="rejected"]::before {
+  border-color: var(--fp-pulse-reject);
+  box-shadow: 0 0 12px var(--fp-pulse-reject);
+  animation: nuxel-fp-reject .6s ease-out 1;
+}
+@keyframes nuxel-fp-breathe {
+  0%, 100% { opacity: .35; transform: scale(.98); }
+  50% { opacity: 1; transform: scale(1.035); }
+}
+@keyframes nuxel-fp-wave {
+  0% { opacity: .45; transform: scale(1); }
+  100% { opacity: 0; transform: scale(1.22); }
+}
+@keyframes nuxel-fp-reject {
+  0%, 100% { opacity: 0; }
+  35% { opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .nuxel-fp-pulse::before, .nuxel-fp-pulse::after {
+    animation: none !important;
+    transform: none !important;
+  }
+  .nuxel-fp-pulse[data-fp-visual="acquiring"]::before,
+  .nuxel-fp-pulse[data-fp-visual="processing"]::before,
+  .nuxel-fp-pulse[data-fp-visual="rejected"]::before {
+    opacity: .85;
+  }
+  .nuxel-fp-pulse[data-fp-visual="waiting"]::before {
+    opacity: .45;
+  }
+}
+/* Stop animation on: hidden, display off, cancellation, timeout, and
+ * backend failure (unavailable).  These always win over any other state. */
+.nuxel-fp-pulse[data-fp-visible="false"]::before,
+.nuxel-fp-pulse[data-fp-visible="false"]::after,
+.nuxel-fp-pulse[data-fp-visual="unavailable"]::before,
+.nuxel-fp-pulse[data-fp-visual="unavailable"]::after,
+.nuxel-fp-pulse[data-fp-visual="cancelled"]::before,
+.nuxel-fp-pulse[data-fp-visual="cancelled"]::after,
+.nuxel-fp-pulse[data-fp-visual="timeout"]::before,
+.nuxel-fp-pulse[data-fp-visual="timeout"]::after {
+  animation: none !important;
+  opacity: 0 !important;
+}

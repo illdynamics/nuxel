@@ -1,0 +1,10 @@
+boot=b7027f27-55d0-4acd-9b78-6b4d45e81b0e isp=18d0e5e8c32470ec68e90c9860de5b807b73f92e11fa410fa8f835d1066b645f  /usr/libexec/nuxel/nuxel-isp
+00-dma-1 start=1798316466.462052042 node=54 serial=38121 requested=1
+00-dma-1 end=1798316467.336528965 rc=0 eos=1 identity=1 caps=video/x-raw(memory:DMABuf)
+01-dma-1 start=1798316467.481132119 node=54 serial=38121 requested=1
+01-dma-1 end=1798316468.316176079 rc=0 eos=1 identity=1 caps=video/x-raw(memory:DMABuf)
+02-dma-60 start=1798316468.440092195 node=54 serial=38121 requested=60
+02-dma-60 end=1798316469.777985001 rc=0 eos=1 identity=60 caps=video/x-raw(memory:DMABuf)
+03-dma-60 start=1798316469.882844578 node=54 serial=38121 requested=60
+03-dma-60 end=1798316471.208113154 rc=0 eos=1 identity=60 caps=video/x-raw(memory:DMABuf)
+PASS: all clients reached EOS with requested identity counts

@@ -1,0 +1,4 @@
+
+sample=1 mono=4369.082878 size=3133440 planes=2 memory=dmabuf dmabuf=1 caps=video/x-raw(memory:DMABuf), drm-format=(string)NV12, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)60/1
+sample=36500 mono=4983.485489 size=3133440 planes=2 memory=dmabuf dmabuf=1 caps=video/x-raw(memory:DMABuf), drm-format=(string)NV12, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)60/1
+result mono=4983.495676 elapsed=614.718 requested=36500 received=36500 eos=1 dma=36500 memfd=0 other=0 empty=0 delivered_fps=59.406 max_gap_ms=60.923 p95_gap_ms=24.979

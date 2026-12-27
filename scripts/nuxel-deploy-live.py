@@ -434,6 +434,10 @@ def targets_for(source: str):
     # FIMC-IS capture client/diagnostic. The portal's systemd unit is a user
     # unit (session bus/PipeWire), so it is installed under the user manager
     # location, never into the system manager.
+    if source == "services/nuxel-software/nuxel-software":
+        return [("/usr/lib/nuxel/nuxel-software", 0o755)]
+    if source == "services/nuxel-s10/bin/nuxel-camera-runtime":
+        return [("/usr/lib/nuxel/nuxel-camera-runtime", 0o755)]
     if source == "shell/nuxel-camera-native/nuxel_camera_native.py":
         return [("/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py", 0o755)]
     if source == "shell/nuxel-camera-native/org.nuxel.CameraNative.desktop":
@@ -442,14 +446,22 @@ def targets_for(source: str):
         return [("/usr/libexec/nuxel/nuxel-camera-portal", 0o755)]
     if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service":
         return [("/usr/lib/systemd/user/nuxel-camera-portal.service", 0o644)]
-    if source == "shell/nuxel-camera-portal/nuxel_camera_portal_impl.py":
-        return [("/usr/libexec/nuxel/nuxel-camera-portal-impl", 0o755)]
-    if source == "shell/nuxel-camera-portal/xdg-desktop-portal/nuxel-camera.portal":
-        return [("/usr/share/xdg-desktop-portal/portals/nuxel-camera.portal", 0o644)]
-    if source == "shell/nuxel-camera-portal/dbus/org.freedesktop.impl.portal.desktop.nuxel-camera.service":
-        return [("/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.nuxel-camera.service", 0o644)]
-    if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-portal-impl.service":
-        return [("/usr/lib/systemd/user/nuxel-camera-portal-impl.service", 0o644)]
+    # MISSION-13/14 camera portal + gallery launcher (destinations match
+    # shell/nuxel-camera-native/install-mission14-gallery.sh).
+    if source == "shell/nuxel-camera-portal/nuxel-camera-switch-role":
+        return [("/usr/lib/nuxel/nuxel-camera-switch-role", 0o755)]
+    if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-switch@.service":
+        return [("/etc/systemd/system/nuxel-camera-switch@.service", 0o644)]
+    if source == "shell/nuxel-camera-portal/polkit/50-nuxel-camera-switch.rules":
+        return [("/etc/polkit-1/rules.d/50-nuxel-camera-switch.rules", 0o644)]
+    if source == "shell/nuxel-camera-native/nuxel-gallery-launch":
+        return [("/usr/libexec/nuxel/nuxel-gallery-launch", 0o755)]
+    if source == "shell/nuxel-camera-native/org.nuxel.gallery-launch.policy":
+        return [("/usr/share/polkit-1/actions/org.nuxel.gallery-launch.policy", 0o644)]
+    if source == "shell/nuxel-camera-native/50-nuxel-gallery-launch.rules":
+        return [("/etc/polkit-1/rules.d/50-nuxel-gallery-launch.rules", 0o644)]
+    if source == "shell/nuxel-camera-native/install-mission14-gallery.sh":
+        return [("/usr/lib/nuxel/nuxel-camera-native/install-mission14-gallery.sh", 0o755)]
     if source == "tools/s10plus/fimc-capture/nuxel-fimc-capture":
         return [("/usr/libexec/nuxel/nuxel-fimc-capture", 0o755)]
     if source == "tools/s10plus/a33/nuxel-camera-diag.sh":

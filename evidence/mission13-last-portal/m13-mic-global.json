@@ -1,0 +1,41 @@
+{
+ "status_before": {
+  "enabled": true,
+  "muted": false,
+  "state": "ENABLED",
+  "capture_active": false
+ },
+ "sample_enabled": {
+  "bytes": 131072,
+  "peak": 4678,
+  "rms": 1409.2
+ },
+ "disable": {
+  "enabled": false,
+  "muted": true,
+  "state": "MUTED",
+  "success": true
+ },
+ "sample_disabled": {
+  "bytes": 131072,
+  "peak": 0,
+  "rms": 0.0
+ },
+ "enable": {
+  "enabled": true,
+  "muted": false,
+  "state": "ENABLED",
+  "success": true
+ },
+ "sample_reenabled": {
+  "bytes": 131072,
+  "peak": 4484,
+  "rms": 1327.2
+ },
+ "status_after": {
+  "enabled": true,
+  "muted": false,
+  "state": "ENABLED",
+  "capture_active": false
+ }
+}
