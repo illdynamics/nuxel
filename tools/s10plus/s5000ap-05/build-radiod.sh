@@ -83,7 +83,8 @@ fi
 # OUT in place when this invocation fails; it would be too easy to deploy a
 # stale binary after a broken compiler or missing library.
 if ! "$CC" "${SYSROOT_FLAGS[@]}" "${CFLAGS_BASE[@]}" \
-    "${ALSA_CFLAGS[@]}" "${PULSE_CFLAGS[@]}" "${SYSTEMD_CFLAGS[@]}" "${SQLITE_CFLAGS[@]}" \
+    "${ALSA_CFLAGS[@]}" "${ALSA_LIBS[@]}" "${PULSE_CFLAGS[@]}" "${PULSE_LIBS[@]}" \
+    "${SYSTEMD_CFLAGS[@]}" "${SYSTEMD_LIBS[@]}" "${SQLITE_CFLAGS[@]}" "${SQLITE_LIBS[@]}" "${AMR_LIBS[@]}" -lm \
     -I"$H/src" -o "$TMP_OUT" \
  "$H/src/radiod.c" "$H/src/oes_cert.c" "$H/src/transport.c" "$H/src/sipc5_fmt.c" \
  "$H/src/rfs_proto.c" "$H/src/rfs_respond.c" "$H/src/fmt_tx.c" \
@@ -93,8 +94,7 @@ if ! "$CC" "${SYSROOT_FLAGS[@]}" "${CFLAGS_BASE[@]}" \
  "$H/src/ims_pdn.c" "$H/src/ims_service.c" "$H/src/ims_init.c" \
  "$H/src/ims_iil.c" "$H/src/ims_iil_rx.c" "$H/src/iil_pdn.c" "$H/src/iil_auth.c" \
  "$H/src/ims_sdm.c" "$H/src/ims_msisdn.c" \
- "$H/src/ims_sip.c" "$H/src/ims_sip_tr.c" "$H/src/ims_security.c" "$H/src/ims_sms.c" \
- "${SYSTEMD_LIBS[@]}" "${SQLITE_LIBS[@]}" -lm "${ALSA_LIBS[@]}" "${PULSE_LIBS[@]}" "${AMR_LIBS[@]}"; then
+ "$H/src/ims_sip.c" "$H/src/ims_sip_tr.c" "$H/src/ims_security.c" "$H/src/ims_sms.c"; then
   echo "build-radiod: compiler or linker failed for $CC" >&2
   exit 1
 fi
