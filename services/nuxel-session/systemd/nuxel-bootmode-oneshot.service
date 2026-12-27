@@ -3,15 +3,18 @@ Description=Nuxel one-shot boot mode consumer (verbose/safe/diag/debug flags)
 Documentation=file:/usr/share/doc/nuxel/
 After=local-fs.target
 Before=nuxel-wayland.service nuxel-ui.service
-# PWNAGE: the flag directory is CREATED by the consumer script.  A
-# ConditionPathExists on it made the unit skip itself whenever the directory did
-# not exist yet (the default state), so the power-menu one-shot reboot flags
-# (verbose / safe / diag / debug) were never consumed.
-ExecStartPre=/bin/mkdir -p /var/lib/nuxel/boot
 
 [Service]
 Type=oneshot
 RemainAfterExit=yes
+# PWNAGE: the flag directory is CREATED by the consumer script.  A
+# ConditionPathExists on it made the unit skip itself whenever the directory did
+# not exist yet (the default state), so the power-menu one-shot reboot flags
+# (verbose / safe / diag / debug) were never consumed.
+# BOOTAGEDDON: ExecStartPre is a [Service] key; in [Unit] it was silently
+# ignored ("Unknown key 'ExecStartPre' in section [Unit]"), so the flag
+# directory was never created before the consumer ran.
+ExecStartPre=/bin/mkdir -p /var/lib/nuxel/boot
 ExecStart=/usr/local/bin/nuxel-bootmode-oneshot.sh
 StandardOutput=journal
 StandardError=journal
