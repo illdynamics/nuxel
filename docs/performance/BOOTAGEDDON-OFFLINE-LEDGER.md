@@ -5,9 +5,16 @@ Worktree: `~/x/nuxel-daily-driver-boot-optimize`
 Base: `origin/main` = `679daeb3ff9a0e03689d1db96f1559c0c3961659`
 Target: Samsung Galaxy S10+ SM-G975F, beyond2lte, Exynos 9820, board rev 26
 
-Status: **offline engineering complete; physical qualification pending.**
+Status: **R2 offline engineering complete — full ARM64 kernel built; physical
+qualification pending.**
 No handset was accessed, flashed, rebooted or deployed by this mission.
 No boot time is claimed as improved: the physical finisher measures it.
+
+> **R2 addendum (2026-12-27):** the R1 checkpoint below is preserved; the
+> R2 results (full production kernel build, compile fixes to 0034, header
+> tests now run, systemd 258 re-verify, candidate boot image, integration
+> findings) are in §13–§17 at the end of this ledger.  The R1 "kernel build
+> BLOCKED" line in §12 is superseded by §13/§18.
 
 ---
 
@@ -296,6 +303,13 @@ lexical order:
   "ALREADY_APPLIED" logic)
 * `0021`, `0023` (sha1), `0033`, `0034` → apply.
 
+> **R2 note**: §11 described the R1 tree (no pinned checkout in the worktree).
+> In R2 a pristine clone of the pinned commit was used and the full series
+> (27 patches applied + the documented optional 0027 conflict + stub/ALREADY
+> skips) was compiled successfully; the caveat below is kept for history.
+> The `0034` patch was corrected in R2 to compile against the pinned tree
+> (see §13).
+
 `0034` was generated and validated against the *post-0007/post-0021/post-0033*
 state of the `s3fwrn5` files (the code the live `#5`/`#9` kernels were built
 from).  It therefore assumes the working tree the kernel build wrapper uses
@@ -322,3 +336,316 @@ and `net/nfc/nci/ntf.c`.
 | DRAFT_PR_CREATED | YES — draft PR #147 targeting `main` (`https://github.com/illdynamics/nuxel/pull/147`) |
 | HANDSET_ACCESSED | NO |
 | PHYSICAL_BOOT_QUALIFICATION | PENDING |
+
+---
+
+## 13. R2 — production kernel build (closes the R1 build gap)
+
+Everything below was **run in R2** in an isolated ARM64 Linux guest
+(Alpine 3.24 aarch64 under Lima/vz, GCC 15.2.0, GNU ld 2.45.1) on a pristine
+checkout of the pinned production source.
+
+### 13.1 Authoritative inputs
+
+| input | value |
+| --- | --- |
+| kernel source | `Linux4/android_kernel_samsung_exynos9820` @ `f7194c1d15eded1c2a1a4dc63825b26103435cc0` (Linux 4.14.253) |
+| defconfig | `exynos9820-beyond2lte_defconfig` |
+| capability fragment | `kernel/s10plus/configs/nuxel-drm-kbase.fragment` (the live S10+ set) |
+| patch stack | `kernel/s10plus/patches/*.patch` in lexical order (incl. the corrected `0034`) |
+| compiler | `gcc (Alpine 15.2.0) 15.2.0`, `GNU ld (GNU Binutils) 2.45.1`, native aarch64 (CROSS_COMPILE=) |
+| build prefs | `KCFLAGS` = the `build-kernel.sh` DEFAULT_KCFLAGS set, `-j6` |
+
+### 13.2 Patch stack application (pristine tree, lexical order)
+
+Result of applying every `*.patch` to the pristine pinned tree:
+
+* `STUB` skipped: `0001-nuxel-phone-features.patch` (documentation stub)
+* `ALREADY` (already contained in the pinned base): `0007-sec-nfc-class-name`,
+  `0017-nuxel-sec-nfc-ese-gate`, `0018-nuxel-sec-nfc-force-clk`,
+  `0019-nuxel-sec-nfc-clk-hold-session`
+* `APPLIED`: **27** patches, including `0005-nuxel-udmabuf-kbase-buffers`,
+  `0021`, `0023` (NFC sha1), `0023` (SSP native), `0030`–`0033` and the
+  corrected **`0034-nuxel-s3nrn82-nci-duplicate-init-storm.patch`**
+* `CONFLICT` (intentional, documented in `0027-...patch.README`): only
+  `0027-nuxel-ssp-kernel-firmware-download.patch` — an experimental,
+  superseded, non-required patch that deliberately overlaps 0023/0025/0026
+  and must NOT be flashed.  **No required patch failed or was silently
+  omitted.**  Log: `evidence/bootageddon/r2/prod-patch-apply.txt`.
+
+### 13.3 Compile errors found in R1's 0034 and fixed in R2
+
+R1 prepared 0034 but could not compile it (no pinned tree in the worktree).
+The first real ARM64 build surfaced four compile errors in 0034; all were
+fixed in the patch itself (no functionality disabled):
+
+| error | fix |
+| --- | --- |
+| `'S3FWRN5_BOARD_VEN_WAIT_MS' undeclared` (it is `#define`d in `i2c.c`, private to that TU) | the post_setup CORE_RESET retry sleep uses a core.c-local `S3FWRN5_CORE_RESET_RETRY_MS 20` (same value) |
+| `'S3FWRN5_AUTOSTART_DEFAULT' undeclared` | defined in `core.c` as `0` next to the other NUXEL defines |
+| `struct device has no member 'dev'` on `&info->pdev->dev` (5 sites) | `info->pdev` is already a `struct device *` → log with `info->pdev` |
+| `s3fwrn5_setup_suppressed()` defined but unused | wired into the userspace open path `s3fwrn5_nci_open()` (real cooldown/budget gate: refuses a re-open with `-EBUSY`/`-EHOSTDOWN` during the backoff window or after the retry budget is spent). The boot retry chain keeps its own `schedule_delayed_work()` backoff. |
+
+The corrected 0034 forward-applies and reverse-applies cleanly on the
+post-0019/0021/0033 pinned state (`git apply --check` + `--reverse --check`).
+
+### 13.4 Build result
+
+```
+== build start 2026-12-27T19:53:12Z ==
+== build done  rc=0 2026-12-27T19:57:50Z ==
+```
+Full `Image.gz dtbs modules` from a fresh output dir; **0 compile errors**
+(the only `error:` text match in the log is a `scnprintf` string literal).
+Outputs and SHA-256 (full manifest in `evidence/bootageddon/r2/prod-image-hashes.txt`
+and `prod-dtbo-hashes.txt`):
+
+| artifact | bytes | sha256 |
+| --- | --- | --- |
+| `arch/arm64/boot/Image` | 45 848 584 | `55b55b63fb0bbb557a3cf36684db551126053ce8055cee01f8cb63babfe546ef` |
+| `arch/arm64/boot/Image.gz` | 16 403 929 | `ca1f383de72d114b9cc65faf73b227ce099717908ba987f90c45649144c3598d` |
+| `vmlinux` | 308 651 176 | `489b30d31dcadaf52859d5e67cd3ee3039463dd0dbf29554269e545b1731d6cb` |
+| `arch/arm64/boot/dts/samsung/exynos9820-beyond2lte_eur_open_*.dtbo` ×10 | — | see `prod-dtbo-hashes.txt` |
+
+Kernel release: `4.14.253-gf7194c1d15ed-dirty` (LOCALVERSION_AUTO on the
+patched pinned tree — the expected pinned-build release).
+
+`nm vmlinux` confirms the new code is in the image: `s3fwrn5_autostart`,
+`s3fwrn5_nci_open`, `s3fwrn5_nci_post_setup`, `s3fwrn5_i2c_irq_thread_fn`;
+`strings Image` contains the 0034 log lines ("autostart=0" bring-up notice,
+"NCI runtime ready (CORE_RESET + CORE_INIT)", "post_setup takeover budget").
+
+**Modules**: the authoritative defconfig is monolithic — 0 `CONFIG_*=m`
+entries, so the `modules` target produces 0 `.ko`.  Everything (incl. NFC,
+USBNET, kbase, UDMABUF, userns) is built-in, exactly as the live kernel is.
+The "modules" gate is therefore trivially satisfied by the built-in layout.
+
+### 13.5 ABI / config gates (fail-closed)
+
+| gate | result |
+| --- | --- |
+| `tools/s10plus/verify-kernel-config.py` | **PASS** 54/54 live capabilities (`CONFIG_NFC`, `NFC_NCI`, `S3FWRN5`, `S3FWRN5_I2C`, `DRM_VGEM`, `UDMABUF`, `USER_NS`, …) |
+| `tools/s10plus/verify-kernel-nfc.py` | **PASS** — built-in NCI driver, `s3fwrn5_i2c.o` present, 10 DT sources carry `sec-nfc@27` at 7-0027 |
+| `tools/s10plus/verify-kernel-usbnet.py` | **PASS** — ECM/ECM-subset/EEM/NAT, NCM teardown guard |
+| `tools/s10plus/verify-kernel-userns.py` | **PASS** |
+
+(`evidence/bootageddon/r2/kernel-gates.txt`.)
+
+---
+
+## 14. R2 — tests re-run (header-dependent tests now executed)
+
+The R1 exclusions were two tests that read headers from the pinned tree
+(`kernel/s10plus/.build/src/...`).  In R2 the built tree supplies those
+headers (gitignored `.build/src` symlink to the production build tree), and
+**all tests now run**:
+
+| suite | R1 | R2 |
+| --- | --- | --- |
+| `tests/pwnage_bootageddon/` | 27 passed | **32 passed** (+5 new R2 storm cases) |
+| `tests/pwnage65000/test_nfc_service.py` | 34 passed (+2 excluded) | **36 passed** (0 excluded) |
+| `tests/pwnage65000/test_nfc_hce.py` | 10 passed | **10 passed** |
+| `tools/bootageddon/s3fwrn5-sm/run.sh` (real `core.c` vs fake kernel surface) | 5 cases PASS | **5 cases PASS** |
+| total executed | 76 | **83** |
+
+R2 added 5 storm-regression cases (`test_nfc_storm_regression.py`):
+malformed/truncated kernel reply → structured `ENETLINK` error + state READY
++ no re-init; controller non-response → bounded `NO_TAG` (no loop);
+concurrent `enable()` from 4 threads → single open (only poll re-arm);
+25× enable/disable toggling → bounded calls, no attempt growth; `cancel()`
+during a scan → structured `CANCELLED`, state READY, prompt return.
+
+`tools/bootageddon/nuxel-boot-profile.py --quick` re-run: JSON
+`schema=nuxel.boot-profile/1`; `timings` separate `kernel_s`, `userspace_s`,
+`systemd_total_s`, `home_ready_s`, `daily_ready_s`; absent device reads
+honestly `null` (not 0).
+
+---
+
+## 15. R2 — systemd 258 re-verification (target version)
+
+The handset runs **systemd 258.11-1.fc43** (journal: `systemd 258.11-1.fc43
+running in system mode`).  Re-verified the 21 canonical units (19 installed
+set + `nuxel-metrics.socket` + `seatd` as in R1) in a fresh Fedora 43
+aarch64 guest (Lima, kernel 6.17.1-300.fc43.aarch64, **systemd 258**), with
+phone-only executables stubbed `/bin/true`:
+
+```
+UNITS_WITH_VERIFY_DIAGNOSTICS=0
+```
+
+(`evidence/bootageddon/r2/systemd-verify-r2.txt`.)  No ordering cycles, no
+`Before=multi-user.target`, restart limits honoured.  Essential ordering
+(modem/incoming-call, NetworkManager, ZeroTier, audio, Home, lockscreen,
+security, camera, suspend/resume) was not changed: NFC is off the boot path
+ordering and the three unit defects stay fixed.
+
+---
+
+## 16. R2 — integration analysis (read-only; not merged)
+
+Current `origin/main` = `6929974e` is **332 commits** ahead of this branch
+(merge-base `679daeb3`).  Read-only inspection of the camera, USB-C,
+earpiece, telephony and smoothness branches and main:
+
+### 16.1 Patch-number collision (real, must be resolved on rebase)
+
+Main has taken **0034 and 0035** for SSP:
+* `kernel/s10plus/patches/0034-nuxel-bbd-nonsensor-rx-demux.patch` (+.required)
+* `kernel/s10plus/patches/0035-nuxel-ssp-reset-peer-ownership.patch`
+
+Our branch's `0034-nuxel-s3nrn82-nci-duplicate-init-storm.patch` therefore
+**collides** with main's 0034 numbering.  On rebase it must be renumbered
+(e.g. **`0036-nuxel-s3nrn82-nci-duplicate-init-storm.patch`**), applied after
+main's 0034/0035.  (No other branch inspected declares a `0034`.)
+
+### 16.2 Combined stack validated in a disposable tree
+
+In a disposable copy of the pinned source (`/tmp` scratch, not merged):
+main's patch stack **+** our 0034 renamed `0036` applied cleanly:
+
+* `0034-nuxel-bbd-nonsensor-rx-demux` → APPLIED
+* `0036-nuxel-s3nrn82-nci-duplicate-init-storm` → APPLIED (no overlap with 0034/0035: SSP vs NFC)
+* `0027` → documented intentional conflict (as on main)
+* `0035-nuxel-ssp-reset-peer-ownership` → **MALFORMED on main** (`corrupt
+  patch at line 49`; the first hunk's old-count is 7 but the body has 6
+  context lines).  It is NOT `.required` on main, so the wrapper logs it and
+  continues.  This is a main-side defect to flag, not caused by this branch.
+
+Log: `evidence/bootageddon/r2/combined-patch-apply.txt`.
+
+**Combined compile (disposable tree, not merged)**: the combined stack
+(main's `0034-nuxel-bbd-nonsensor-rx-demux` + our renumbered `0036` +
+everything else) was then compiled full (`Image.gz dtbs modules`, `-j6`,
+same GCC 15 / fragment) in the VM:
+
+```
+== combined build start 2026-12-27T20:11:26Z ==
+== build done  rc=0 2026-12-27T20:16:01Z ==
+Image    sha256 c4278f41a3e48172443fe0c1669ec945d0018a5262c19448064ad804fce63cbc
+Image.gz sha256 47dcac7b7b033020c85d03c7f52b3479dd77639318d1d3002e0a083a5b67eb2d
+```
+0 compile errors (only the `scnprintf` "error: buffer is full" literal);
+`bbd_nuxel_peer_active` (main 0034) and `s3fwrn5_nci_post_setup` (our 0036)
+both in `vmlinux`.  This confirms the combined kernel builds; the branch
+itself is **not** merged and main's malformed 0035 is still excluded.
+
+### 16.3 Other integration conflicts
+
+| item | finding |
+| --- | --- |
+| `services/nuxel-nfc/nuxel_nfc/daemon.py` | main already merged equivalent NFC daemon hardening (`daac0198 nfc: bound daemon recovery, isolate discovery replies ...`, PR #129).  Rebasing this branch conflicts in daemon.py; take main's version and re-apply only any remaining delta. |
+| `services/nuxel-nfc/systemd/nuxel-nfcd.service` | identical on main (bounded restart already merged). |
+| unit fixes (`nuxel-bridge`, `nuxel-notifications`, `nuxel-bootmode-oneshot`) | still additive vs main — no conflict. |
+| camera / usbc / ear / tel / smoothness branches | no kernel patch number conflict with our 0034 (they do not ship 0034); they share the common 0001–0033 series.  Camera work (cs/pwn-cam-*, cs/camageddon-m22b-final) adds DTBO/driver files, no ABI clash found. |
+| moving-branch dependency | 332 commits behind main; a rebase must take main's 0034/0035 and renumber ours to 0036; re-run the kernel gates after rebase. |
+
+---
+
+## 17. R2 — candidate boot image (beyond2lte), gate PASS
+
+Authoritative packaging: `boot/s10plus/build-candidate.sh` with the last
+hardware-proven boot container as `--base` and the R2 production raw arm64
+`Image` as `--kernel`:
+
+```
+bash boot/s10plus/build-candidate.sh \
+  --base ~/x/nuxel/.recovery/perf18d/boot-kernel6-c14943d7.img \
+  --kernel <prod Image, sha256 55b55b63…> \
+  --no-dev-nodes --force \
+  --out <candidate>/nuxel-beyond2lte-boot-bootageddon-r2.img
+```
+
+(`--no-dev-nodes`: the base ramdisk already carries `dev/console` and
+`dev/null`; inserting them again produced a duplicate-member gate failure
+on the first attempt — the gate correctly refused.)
+
+| field | value |
+| --- | --- |
+| candidate | `nuxel-beyond2lte-boot-bootageddon-r2.img` |
+| size | 57 671 680 (== BOOT partition; `partition_slack: 0`) |
+| sha256 | `aea86bb758315caba6014fc66b1acb90af44327894da2834b21f86ebb4ecbe72` |
+| base image sha256 | `c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3` |
+| kernel | R2 prod Image `55b55b63fb0bbb557a3cf36684db551126053ce8055cee01f8cb63babfe546ef` (verified by unpack) |
+| DTB (appended) | unchanged from base `49e9aba181b05fa1107d396a6b85ea2a2eb31628bf2fddb09a0de0220a6cc1c7` |
+| ramdisk | lzma-alone, 2 424 832 B, same cpio as base (`0164497a…`) — /init is byte-identical to `boot/initramfs/init.sh` |
+| cmdline | unchanged: `buildvariant=userdebug nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw` |
+| `verify-boot-image.py --partition-bytes 57671680` | **PASS** (rc 0) |
+
+Report: `evidence/bootageddon/r2/candidate-boot-report.txt`; hash:
+`candidate-boot-sha256.txt`.  The artifact itself is **not committed**
+(gitignored build output, ~55 MiB).  Do not flash without the physical
+mission.  Known-good rollback: the base image above (or `.recovery`
+backup), readable on the host.
+
+**Combined-kernel flash plan (separate)**: if the owner later flashes the
+combined daily-driver kernel (main's 0034/0035 + our 0036), rebuild the
+candidate from the rebased stack and flash BOOT once; DTBO partition is
+never overwritten.
+
+---
+
+## 18. R2 — CI, attribution and final gates
+
+### 18.1 CI
+
+PR #147's `Release preflight` (run 52126817339) failed on
+`tests/pwnage_a84/test_a84_security_presets.py` →
+`FAIL no plaintext PIN on disk`.  Root cause: the test did a naive
+`'3838' not in json.dumps(d)` over a credential doc whose salted scrypt
+salt/verifier are random hex strings.  A random hex value coincidentally
+containing the digits `3838` occurs with p ≈ 0.13 % per run (measured by
+sampling: `3838` appears in ~1/750 simulated docs); 300 local runs passed.
+It is a **pre-existing flaky test** (unchanged since v1.0.0 on main), not
+caused by this branch.  **Fixed forward** in this branch: the check now
+asserts no stored field equals the PIN and no hex blob decodes to bytes
+containing it (60/60 repeat runs, + sanity cases).  Baseline: current main's
+`Release` workflow is also red (unrelated: "unpublished tag v0.9.90-beta
+points to 8a9d0a1a…; bump VERSION") — so main is NOT green as a baseline.
+
+A local `tests/pwnage_a80/test_a80_lockscreen.py` run reports `keypad press
+simulation (jsdom) passes` FAIL — a missing-node/jsdom environment issue in
+this host, not exercised by this branch's changes (baseline).
+
+### 18.2 Mandatory final gates
+
+| gate | status | evidence |
+| --- | --- | --- |
+| production patch stack | **PASS** | 27 applied, only documented optional 0027 conflict, 0 required missing (§13.2) |
+| full ARM64 kernel | **PASS** | rc=0, 0 compile errors, vmlinux linked (§13.4) |
+| modules and DTBs | **PASS** | monolithic config → 0 .ko (by design); 10 beyond2lte .dtbo built (§13.4) |
+| header-dependent tests | **PASS** | 36 NFC service + 10 HCE + 32 bootageddon + 5 harness (§14) |
+| NFC regressions | **PASS** | 83 executed tests + harness (§14) |
+| systemd validation | **PASS** | systemd 258, 21 units, 0 diagnostics (§15) |
+| boot image | **PASS** | build-candidate + verify-boot-image rc 0 (§17) |
+| checksums | **PASS** | image/dtbo/candidate sha256 recorded (§13.4, §17) |
+| integration conflicts | **RECORDED** | 0034 number collision (renumber→0036), daemon.py main-merged, main 0035 malformed (§16) |
+| physical finisher | **READY** (not run) | `docs/performance/BOOTAGEDDON-PHYSICAL-FINISHER.md` |
+| CI | **FIXED-FORWARD** | a84 flake fixed; main Release red for an unrelated tag reason |
+| remote parity | see §19 | |
+
+### 18.3 Explicit state
+
+* `HANDSET_ACCESSED=NO`
+* `HANDSET_FLASHED=NO`
+* `PHYSICAL_BOOT_QUALIFICATION=PENDING`
+
+### 18.4 Offline completeness
+
+* Offline **implementation**: ~100 % (kernel built + gated, boot image
+  built + gated, unit + NFC code audited/tested, docs/finisher updated).
+* Offline **qualification**: ~100 % of what can be proven without hardware
+  (build, ABI/config gates, unit verify, NFC/regression tests, candidate
+  gate).  The remaining copy of the checklist is the physical boot itself.
+* **Overall**: implementation evidence-complete, physical qualification
+  still pending — do not claim a boot-time win until the finisher measures.
+* **BAM-O-METER**: 9.5/10 offline (not 10 while the BOOT flash/physical
+  boot is unproven).
+
+### 18.5 Remaining blockers
+
+1. Physical handset (flashing the candidate + ≥5 comparable cold boots,
+   NFC discovery/toggle, modem/network/audio/camera/suspend/thermal checks).
+2. Rebase onto current main (`6929974e`): renumber our 0034 → 0036, take
+   main's daemon.py, re-verify gates.  Main's 0035 patch is malformed and
+   needs a main-side fix.

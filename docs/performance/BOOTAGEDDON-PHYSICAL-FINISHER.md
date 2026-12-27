@@ -156,3 +156,93 @@ failure honestly, and stop.
 * All daily-driver surfaces healthy; no failed units.
 * Rollback verified (pre-change image restorable).
 * PR description updated with the measured result (not the offline expectation).
+
+---
+
+## 9. R2 candidate — exact deployment and rollback (BOOTAGEDDON R2)
+
+Offline-built, gate-verified candidate (not flashed; **HANDSET_FLASHED=NO**):
+
+| field | value |
+| --- | --- |
+| candidate | `nuxel-beyond2lte-boot-bootageddon-r2.img` (not committed; build output) |
+| candidate sha256 | `aea86bb758315caba6014fc66b1acb90af44327894da2834b21f86ebb4ecbe72` |
+| candidate size | 57 671 680 B (fits BOOT exactly, slack 0) |
+| base (last proven boot) | `~/x/nuxel/.recovery/perf18d/boot-kernel6-c14943d7.img` sha256 `c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3` |
+| kernel sha256 | `55b55b63fb0bbb557a3cf36684db551126053ce8055cee01f8cb63babfe546ef` (R2 prod Image, §13 of the ledger) |
+| DTB / ramdisk / cmdline | identical to base (only the kernel payload changed) |
+| `verify-boot-image.py` | PASS (rc 0, `--partition-bytes 57671680`) |
+
+### 9.1 Reproduce the candidate (offline)
+
+```bash
+# R2 kernel: pristine Linux4/android_kernel_samsung_exynos9820 @ f7194c1d15ed,
+# entire kernel/s10plus/patches stack applied (0034 = corrected s3nrn82 patch),
+# exynos9820-beyond2lte_defconfig + nuxel-drm-kbase.fragment, GCC 15 arm64
+# -> Image sha256 55b55b63…; see ledger §13 for the exact commands.
+
+bash boot/s10plus/build-candidate.sh \
+  --base ~/x/nuxel/.recovery/perf18d/boot-kernel6-c14943d7.img \
+  --kernel <prod-out>/arch/arm64/boot/Image \
+  --no-dev-nodes --force \
+  --out /tmp/bootageddon-r2/nuxel-beyond2lte-boot-bootageddon-r2.img
+python3 tools/s10plus/verify-boot-image.py \
+  --partition-bytes 57671680 /tmp/bootageddon-r2/nuxel-beyond2lte-boot-bootageddon-r2.img
+# expect sha256 aea86bb7… and PASS
+```
+
+### 9.2 Deploy (owner only, TWRP adb + dd; flush verify)
+
+1. Rollback capture first: `dd if=/dev/block/by-name/boot of=/local/tmp/boot-pre-r2.img`
+   and record its sha256; confirm `/dev/block/by-name/recovery` and the
+   `dtbo` partition (`sda13`) sha256 are unchanged.
+2. Verify the pushed candidate sha256 on the device equals `aea86bb7…`.
+3. `adb push` the candidate to `/tmp/boot-r2.img`; in TWRP:
+   `dd if=/tmp/boot-r2.img of=/dev/block/by-name/boot bs=4096`
+   then `dd if=/dev/block/by-name/boot of=/tmp/readback.img bs=4096` and
+   compare sha256 == `aea86bb7…`.
+4. Never write `dtbo`, `dtb`, `recovery`, `efs`, `modem`, `persist`, `misc`.
+5. Reboot; if it lands in TWRP or fails to reach Home, roll back (§9.3).
+
+### 9.3 Rollback (known-good requirements)
+
+* Pre-change BOOT image: the `dd` backup from step 1 **or** the base image
+  `boot-kernel6-c14943d7.img` (sha256 `c14943d7…`) already on the host.
+* Restore: `dd if=boot-pre-r2.img of=/dev/block/by-name/boot bs=4096`;
+  verify readback sha256; reboot into Nuxel.  Do not touch dtbo/recovery.
+* Userspace rollback: `git revert` the systemd/NFC commits (new NFC state
+  keys are additive; the daemon keeps `/var/lib/nuxel/nfc` schema).
+
+### 9.4 What to measure (per §2–§8; ≥5 comparable cold boots)
+
+Same matrix as §5–§6, plus specifically for R2:
+* NFC: exactly **one** CORE_RESET/CORE_INIT pair per dev-up (the measured
+  R1 build showed two: 62.801/62.803 s and 62.958/62.960 s);
+  `nfc.core_reset_rsp == 1 && nfc.core_init_rsp == 1`;
+  `nfc.setup_suppressed` / `setup_failed` counters; no boot-time
+  `autostart=0` bring-up line; manual toggle off→on→off→on works;
+  passive tag discovery reaches `NO_TAG` or a real tag — record honestly.
+* Physical suspend/resume transitions of the controller (set_wake path
+  unchanged by 0034 — confirm it still resumes READY).
+* Modem/incoming-call readiness, NetworkManager, ZeroTier, audio, Home,
+  lockscreen, security, camera — unchanged from baseline.
+* Cold boot target: primary ~17 s (historical, not measured in R2),
+  stretch 12–15 s; report median + worst, never fabricate.
+
+### 9.5 Potential combined-kernel flash plan (separate decision)
+
+If the owner wants all pending daily-driver kernel work in one BOOT flash:
+
+1. Rebase `cs/daily-driver-boot-optimize` on current `main` (`6929974e` at
+   R2): take main's `0034-nuxel-bbd-nonsensor-rx-demux` and (fixed)
+   `0035-nuxel-ssp-reset-peer-ownership`, and **renumber our patch to
+   `0036-nuxel-s3nrn82-nci-duplicate-init-storm.patch`** (numbering collision,
+   ledger §16.1).  Take main's `daemon.py` (equivalent NFC hardening already
+   merged, `daac0198`).
+2. Rebuild the full ARM64 kernel from the combined stack (disposable-tree
+   combined compile was run in R2 — ledger §16.2), re-run
+   `verify-kernel-{config,nfc,usbnet,userns}.py`.
+3. Repack the candidate from the same proven base with the combined Image,
+   `verify-boot-image.py` PASS, record hashes.
+4. Flash BOOT **once** (never `dtbo`); keep the same rollback image.
+   This plan is not executed offline; no release/flash is authorised here.
