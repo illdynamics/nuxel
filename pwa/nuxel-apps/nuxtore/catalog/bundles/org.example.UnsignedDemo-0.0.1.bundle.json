@@ -76,8 +76,8 @@
   },
   {
     "path": "pwa/nuxel-apps/nuxtore/js/nuxtore-flatpak.js",
-    "sha256": "9e2edaf6ae8ea64c0a3f30320b9c519bc7ccb4b2900ae87b6c937207f3734f56",
-    "size": 14554
+    "sha256": "cc15ecf6d166355eeeda08c6359b2d039daf933cdb53293193d89ad00a05c0ed",
+    "size": 14565
   },
   {
     "path": "pwa/nuxel-apps/nuxtore/js/nuxtore.js",

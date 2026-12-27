@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import subprocess
 import sys
 import urllib.error
 import urllib.parse
@@ -49,6 +50,18 @@ def main(argv=None) -> int:
             print("nuxel-open-file: refused %r: %s" % (value, exc), file=sys.stderr)
             return 2
     if not paths:
+        # A normal Gallery desktop launch has no URI.  Enter the registered
+        # Nuxel host so its bound Photos token can read private camera media.
+        # The fixed polkit helper accepts no path, URL, or app id argument.
+        if args.app == "org.nuxel.Photos" and not args.uris:
+            try:
+                return subprocess.run(
+                    ["pkexec", "/usr/libexec/nuxel/nuxel-gallery-launch"],
+                    timeout=8, check=False).returncode
+            except (OSError, subprocess.TimeoutExpired) as exc:
+                print("nuxel-open-file: Gallery launcher unavailable: %s" % exc,
+                      file=sys.stderr)
+                return 1
         print("nuxel-open-file: no path supplied", file=sys.stderr)
         return 2
     body = json.dumps({"app_id": args.app, "paths": paths}).encode("utf-8")

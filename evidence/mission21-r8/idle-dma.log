@@ -1,0 +1,31 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+boot=8959c560-ed78-444c-b049-83018e41d111 isp=1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a node=61
+cycle=1 rc=0 result mono=2314.524314 elapsed=1.385 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=58.096 max_gap_ms=33.289 p95_gap_ms=23.049
+cycle=1 csis_active_after_idle=0
+cycle=2 rc=0 result mono=2322.887546 elapsed=1.282 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.077 max_gap_ms=22.807 p95_gap_ms=22.106
+cycle=2 csis_active_after_idle=0
+cycle=3 rc=0 result mono=2331.269970 elapsed=1.294 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.087 max_gap_ms=20.548 p95_gap_ms=17.470
+cycle=3 csis_active_after_idle=0
+cycle=4 rc=0 result mono=2339.641588 elapsed=1.282 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.072 max_gap_ms=25.381 p95_gap_ms=20.727
+cycle=4 csis_active_after_idle=0
+cycle=5 rc=0 result mono=2348.056493 elapsed=1.318 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=59.081 max_gap_ms=33.185 p95_gap_ms=18.109
+cycle=5 csis_active_after_idle=0
+cycle=6 rc=0 result mono=2356.529399 elapsed=1.352 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.070 max_gap_ms=19.393 p95_gap_ms=17.469
+cycle=6 csis_active_after_idle=0
+cycle=7 rc=0 result mono=2364.907081 elapsed=1.277 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=59.061 max_gap_ms=33.316 p95_gap_ms=22.710
+cycle=7 csis_active_after_idle=0
+cycle=8 rc=0 result mono=2373.418701 elapsed=1.400 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.056 max_gap_ms=25.115 p95_gap_ms=24.378
+cycle=8 csis_active_after_idle=0
+cycle=9 rc=0 result mono=2381.867598 elapsed=1.362 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=58.249 max_gap_ms=33.369 p95_gap_ms=21.932
+cycle=9 csis_active_after_idle=0
+cycle=10 rc=0 result mono=2390.241833 elapsed=1.282 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.077 max_gap_ms=25.015 p95_gap_ms=24.307
+cycle=10 csis_active_after_idle=0
+fail=0

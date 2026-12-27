@@ -1,0 +1,194 @@
+diff --git a/pwa/nuxel-apps/camera-gallery/index.html b/pwa/nuxel-apps/camera-gallery/index.html
+index 17bb6c60..74ae3ccf 100644
+--- a/pwa/nuxel-apps/camera-gallery/index.html
++++ b/pwa/nuxel-apps/camera-gallery/index.html
+@@ -54,6 +54,6 @@
+ 
+     <script src="../../nuxel-home/js/host-bridge.js?v=mission15-1"></script>
+     <script type="module" src="../../nuxel-common/bridge.js"></script>
+-    <script src="js/camera.js?v=mission21-r7-1"></script>
++    <script src="js/camera.js?v=mission21-r8-live-stop2"></script>
+ </body>
+ </html>
+diff --git a/pwa/nuxel-apps/camera-gallery/js/camera.js b/pwa/nuxel-apps/camera-gallery/js/camera.js
+index 3df74aa2..c447966b 100644
+--- a/pwa/nuxel-apps/camera-gallery/js/camera.js
++++ b/pwa/nuxel-apps/camera-gallery/js/camera.js
+@@ -273,7 +273,8 @@
+     return '/api/v1';
+   }
+ 
+-  function stopMjpegPreview() {
++  function stopMjpegPreview(retireHelper) {
++    var old = state.mjpeg;
+     state.mjpeg = null;
+     var img = $('preview-stream');
+     if (img) {
+@@ -282,6 +283,15 @@
+       try { img.removeAttribute('src'); } catch (e) {}
+       img.classList.add('hidden');
+     }
++    if (retireHelper && old && old.url) {
++      // WebKit can retain the multipart HTTP request after src is removed.
++      // sendBeacon queues the authenticated stop through page suspension;
++      // sid targets this preview only, even if a replacement starts first.
++      var stopUrl = old.url.replace('/camera/live?', '/camera/live/stop?');
++      if (!navigator.sendBeacon || !navigator.sendBeacon(stopUrl, '')) {
++        fetch(stopUrl, { method: 'POST', keepalive: true }).catch(function () {});
++      }
++    }
+   }
+ 
+   // Mission 14: the preview is WebKit's NATIVE multipart/x-mixed-replace image
+@@ -296,7 +306,8 @@
+     stopMjpegPreview();
+     var img = $('preview-stream');
+     if (!img) return false;
+-    var m = { frames: 0, alive: true, url: null, lastFrameMs: 0 };
++    var m = { frames: 0, alive: true, url: null, lastFrameMs: 0,
++      sid: Date.now().toString(36) + Math.random().toString(36).slice(2) };
+     state.mjpeg = m;
+     globalThis.__nuxelMjpegFrames = 0;
+     globalThis.__nuxelMjpegErr = '';
+@@ -331,7 +342,9 @@
+       };
+       // Mission 14: same-origin stream via the PWA host proxy — plain load,
+       // untainted canvas for capturePhoto/toBlob (see mjpegApiUrl).
+-      img.src = mjpegApiUrl() + '/camera/live?t=' + encodeURIComponent(token);
++      m.url = mjpegApiUrl() + '/camera/live?t=' + encodeURIComponent(token)
++        + '&sid=' + encodeURIComponent(m.sid);
++      img.src = m.url;
+     })();
+     return true;
+   }
+@@ -551,7 +564,7 @@
+       try { state.stream.getTracks().forEach(function (t) { t.stop(); }); } catch (e) {}
+       state.stream = null;
+     }
+-    stopMjpegPreview();
++    stopMjpegPreview(true);
+     var video = $('video-preview');
+     if (video) {
+       video.srcObject = null;
+@@ -720,7 +733,7 @@
+     // webview MJPEG pump shortly after start so the same PipeWire camera is
+     // not held by two independent GStreamer processes; the MJPEG stream is
+     // preview-only and Gallery playback is the authoritative A/V proof.
+-    stopMjpegPreview();
++    stopMjpegPreview(true);
+     state.recording = true;
+     state.recordState = 'recording';
+     state.recordingId = res.recording_id;
+diff --git a/pwa/nuxel-apps/camera-gallery/sw.js b/pwa/nuxel-apps/camera-gallery/sw.js
+index dd4e8f66..d238e3a7 100644
+--- a/pwa/nuxel-apps/camera-gallery/sw.js
++++ b/pwa/nuxel-apps/camera-gallery/sw.js
+@@ -1,5 +1,5 @@
+ // Network first for the app shell; a role-control update cannot keep old JS.
+-const CACHE_NAME = 'nuxel-camera-v4-m14-mjpeg';
++const CACHE_NAME = 'nuxel-camera-v5-m21-live-stop';
+ const ASSETS = ['./', './index.html', './css/camera.css', './js/camera.js',
+   './manifest.json'];
+ 
+diff --git a/services/nuxel-bridge/src/api.py b/services/nuxel-bridge/src/api.py
+index 8e7aac69..8e984c6b 100644
+--- a/services/nuxel-bridge/src/api.py
++++ b/services/nuxel-bridge/src/api.py
+@@ -1394,18 +1394,43 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
+     # re-subscribing viewfinder must retire the previous helper here or the
+     # old PipeWire consumer + JPEG encoder would keep running forever.
+     _CAM_LIVE_LOCK = threading.Lock()
+-    _CAM_LIVE_HELPERS = []
++    _CAM_LIVE_HELPERS = []  # (process, app_id, preview_id) tuples
+ 
+-    def _retire_camera_live_helpers(self):
++    def _retire_camera_live_helpers(self, app_id=None, preview_id=None):
+         with self._CAM_LIVE_LOCK:
+-            old = list(self._CAM_LIVE_HELPERS)
+-            self._CAM_LIVE_HELPERS.clear()
+-        for proc in old:
++            old = [(proc, owner, sid) for proc, owner, sid in self._CAM_LIVE_HELPERS
++                   if (app_id is None or owner == app_id)
++                   and (preview_id is None or sid == preview_id)]
++            self._CAM_LIVE_HELPERS[:] = [(proc, owner, sid) for proc, owner, sid in self._CAM_LIVE_HELPERS
++                                        if not ((app_id is None or owner == app_id)
++                                                and (preview_id is None or sid == preview_id))]
++        for proc, _owner, _sid in old:
+             try:
+                 if proc.poll() is None:
+                     proc.terminate()
+             except (OSError, ValueError):
+                 pass
++        return len(old)
++
++    def _stop_camera_live_stream(self):
++        # A hidden WebKit iframe may keep its multipart GET open after removing
++        # the image src. Only the same live app-bound token may retire its own
++        # helper; a different app cannot stop another camera viewfinder.
++        token = (parse_qs(urlparse(self.path).query).get('t') or [''])[0]
++        session = SESSION_TOKENS.get(token) if token else self._session_token()
++        if not session or session.get('expires', 0) < time.time():
++            self._send_json({'success': False, 'error': 'app_token_required'}, 403)
++            return
++        app_id = session.get('app_id') or ''
++        if app_id != 'org.nuxel.CameraPWA':
++            self._send_json({'success': False, 'error': 'camera_app_identity_required'}, 403)
++            return
++        preview_id = (parse_qs(urlparse(self.path).query).get('sid') or [''])[0]
++        if not preview_id or len(preview_id) > 80:
++            self._send_json({'success': False, 'error': 'preview_id_required'}, 400)
++            return
++        retired = self._retire_camera_live_helpers(app_id, preview_id)
++        self._send_json({'success': True, 'retired': retired})
+ 
+     def _send_camera_live_stream(self):
+         """Mission 14 live preview: MJPEG multipart/x-mixed-replace streamed
+@@ -1437,6 +1462,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
+                              'detail': 'an app-bound session token is required'}, 403)
+             return
+         app_id = session.get('app_id') or ''
++        preview_id = (parse_qs(urlparse(self.path).query).get('sid') or [''])[0]
++        if not preview_id or len(preview_id) > 80:
++            self._send_json({'success': False, 'error': 'preview_id_required'}, 400)
++            return
+         status = self._call_bridge('CameraStatus', app_id)
+         if not isinstance(status, dict) or not status.get('success'):
+             self._send_json({'success': False, 'error': 'camera_status_unavailable',
+@@ -1470,7 +1499,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
+                              'detail': str(exc)[:200]}, 500)
+             return
+         with self._CAM_LIVE_LOCK:
+-            self._CAM_LIVE_HELPERS.append(proc)
++            self._CAM_LIVE_HELPERS.append((proc, app_id, preview_id))
+         self.send_response(200)
+         self.send_header('Content-Type',
+                          'multipart/x-mixed-replace; boundary=nxframe')
+@@ -1497,7 +1526,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
+         finally:
+             with self._CAM_LIVE_LOCK:
+                 try:
+-                    self._CAM_LIVE_HELPERS.remove(proc)
++                    self._CAM_LIVE_HELPERS.remove((proc, app_id, preview_id))
+                 except ValueError:
+                     pass
+             try:
+@@ -1884,7 +1913,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
+             # query param on the live route only — still authenticated and
+             # app-bound, never anonymous, never static. Expired tokens are
+             # dropped from the registry here so re-minting stays self-healing.
+-            if urlparse(self.path).path in ('/api/v1/camera/live', '/api/v1/camera/record/start',
++            if urlparse(self.path).path in ('/api/v1/camera/live', '/api/v1/camera/live/stop',
++                                            '/api/v1/camera/record/start',
+                                             '/api/v1/camera/record/stop',
+                                             '/api/v1/camera/record/status',
+                                             '/api/v1/camera/record/stream',
+@@ -8190,6 +8220,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
+         # comes from the bearer session record (never from a JSON body field),
+         # so these POST routes dispatch before the generic body/app_id identity
+         # binding.  _camera_rec_identity refuses any non-camera app session.
++        if path == '/api/v1/camera/live/stop':
++            self._stop_camera_live_stream()
++            return
+         if path in ('/api/v1/camera/record/start', '/api/v1/camera/record/stop',
+                     '/api/v1/camera/record/status'):
+             if path.endswith('/start'):

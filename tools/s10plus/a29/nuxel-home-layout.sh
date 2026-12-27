@@ -29,9 +29,16 @@ for d in Desktop Gallery Config Documents Downloads Music Pictures Videos VoiceR
 done
 
 CONFIG_DIR="$HOME_DIR/.config"
-if [ ! -e "$CONFIG_DIR/user-dirs.dirs" ]; then
-    install -d -m 0700 -o "$USER_NAME" -g "$GROUP_NAME" "$CONFIG_DIR"
-    cat > "$CONFIG_DIR/user-dirs.dirs" <<EOXDG
+USER_DIRS="$CONFIG_DIR/user-dirs.dirs"
+# The XDG user-dirs file stores the literal token $HOME (the spec expands it
+# per-user at read time).  This script runs as root from the wayland session,
+# so an unquoted heredoc used to bake in root's $HOME ("/root/Pictures"),
+# leaving the unprivileged session user unable to write its own Pictures or
+# Videos (Flatpak camera apps such as org.gnome.Snapshot save there).
+# Quote the delimiter so the literal $HOME is written, and repair an already
+# written file that points outside the user's own home.
+write_user_dirs() {
+    cat > "$USER_DIRS" <<'EOXDG'
 # Written once by Nuxel; edit freely, it is not rewritten.
 XDG_DESKTOP_DIR="$HOME/Desktop"
 XDG_DOWNLOAD_DIR="$HOME/Downloads"
@@ -42,6 +49,16 @@ XDG_MUSIC_DIR="$HOME/Music"
 XDG_PICTURES_DIR="$HOME/Pictures"
 XDG_VIDEOS_DIR="$HOME/Videos"
 EOXDG
-    chown "$USER_NAME:$GROUP_NAME" "$CONFIG_DIR/user-dirs.dirs"
-    chmod 0644 "$CONFIG_DIR/user-dirs.dirs"
+    chown "$USER_NAME:$GROUP_NAME" "$USER_DIRS"
+    chmod 0644 "$USER_DIRS"
+}
+if [ ! -e "$USER_DIRS" ]; then
+    install -d -m 0700 -o "$USER_NAME" -g "$GROUP_NAME" "$CONFIG_DIR"
+    write_user_dirs
+elif grep -qE '^XDG_(DESKTOP|DOWNLOAD|TEMPLATES|PUBLICSHARE|DOCUMENTS|MUSIC|PICTURES|VIDEOS)_DIR="/root/' "$USER_DIRS"; then
+    # A pre-fix boot wrote root's expanded $HOME into the session user's file.
+    # Only when the paths are outside this user's home: rewrite the standard set.
+    cp -p "$USER_DIRS" "$USER_DIRS.nuxel-bak-$(date +%Y%m%dT%H%M%S)"
+    write_user_dirs
+    echo "nuxel-home-layout: repaired $USER_DIRS (had another user's home)"
 fi

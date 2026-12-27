@@ -1,0 +1,26 @@
+boot=8959c560-ed78-444c-b049-83018e41d111 isp=1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a bridge_api=a4e5de915cae7887444ca139fcd918a4e713c9c898f841b55a71c78e2b308a29 start=2026-12-27T12:18:33+01:00
+cycle 1: rid=0ef248ea3892454f9216791c5b26a1c3 part=nuxel-20261227T111834Z-0ef248ea38.mp4.part growth=1091574 bytes/4s
+cycle 1: clip=nuxel-20261227T111834Z-0ef248ea38.mp4 dur=12.672000 streams=[stream,h264,video,1080,1920;stream,aac,audio,48000,2;] vol=[[Parsed_volumedetect_0 @ 0x7f5c002e50] mean_volume: -35.3 dB [Parsed_volumedetect_0 @ 0x7f5c002e50] max_volume: -16.6 dB ] decode_err_lines=0
+cycle 2: rid=cc238c3ec09c441c808779a616762681 part=nuxel-20261227T111855Z-cc238c3ec0.mp4.part growth=874817 bytes/4s
+cycle 2: clip=nuxel-20261227T111855Z-cc238c3ec0.mp4 dur=12.650667 streams=[stream,h264,video,1080,1920;stream,aac,audio,48000,2;] vol=[[Parsed_volumedetect_0 @ 0x7f8c002e50] mean_volume: -35.6 dB [Parsed_volumedetect_0 @ 0x7f8c002e50] max_volume: -16.2 dB ] decode_err_lines=0
+cycle 3: rid=868929707e954194a7720d4641bcd2f3 part=nuxel-20261227T111917Z-868929707e.mp4.part growth=1099988 bytes/4s
+cycle 3: clip=nuxel-20261227T111917Z-868929707e.mp4 dur=12.672000 streams=[stream,h264,video,1080,1920;stream,aac,audio,48000,2;] vol=[[Parsed_volumedetect_0 @ 0x7f94002e50] mean_volume: -35.3 dB [Parsed_volumedetect_0 @ 0x7f94002e50] max_volume: -17.2 dB ] decode_err_lines=0
+cycle 4: rid=92a2174b56664b05a764bdf3a31aeb2f part=nuxel-20261227T111938Z-92a2174b56.mp4.part growth=810771 bytes/4s
+cycle 4: clip=nuxel-20261227T111938Z-92a2174b56.mp4 dur=12.650667 streams=[stream,h264,video,1080,1920;stream,aac,audio,48000,2;] vol=[[Parsed_volumedetect_0 @ 0x7f70002e50] mean_volume: -34.6 dB [Parsed_volumedetect_0 @ 0x7f70002e50] max_volume: -15.9 dB ] decode_err_lines=0
+cycle 5: rid=ac5959040b814dca84fb29458666fcf6 part=nuxel-20261227T111959Z-ac5959040b.mp4.part growth=1117209 bytes/4s
+cycle 5: clip=nuxel-20261227T111959Z-ac5959040b.mp4 dur=12.672000 streams=[stream,h264,video,1080,1920;stream,aac,audio,48000,2;] vol=[[Parsed_volumedetect_0 @ 0x7f80002e50] mean_volume: -35.2 dB [Parsed_volumedetect_0 @ 0x7f80002e50] max_volume: -13.0 dB ] decode_err_lines=0
+after: camlinks=0 csis_active=0
+PASS: 5 CameraPWA REST recording cycles
+
+# M21 R9 gate 10 recording evidence (software pipeline: pipewiresrc + real mic ->
+# openh264enc 2 Mbit/s + fdkaacenc 128k -> mp4mux fragmented).
+# 5 CameraPWA-identity REST cycles (record/start -> .part grows -> beep -> record/stop):
+#   all 5 state=completed discarded=false; H.264 1080x1920 + AAC 48000 Hz 2ch;
+#   duration 12.650-12.672 s; ffmpeg full decode 0 error lines;
+#   volumedetect mean -34.6..-35.6 dB, max -13.0 dB (real beep through alsa_input.hw_0_13).
+# PTS check (cycle 5 clip): video 330 packets 0.0001..11.9946 s 0 non-monotonic;
+#   audio 594 packets 0..12.650667 s 0 non-monotonic.
+# After the matrix: camlinks=0, csis_active=0 (all CSIS suspended).
+# MFC hardware encode is DEFERRED_OUTSIDE_CAMAGEDDON; this is the supported software path.
+ # GTK recording on the same ISP 1068098a is recorded in the R7-ZWEI checkpoint
+# (nuxel-20261227T023418Z-23d6a56d2f.mp4 h264 1080x1920 89.83 s + aac 48k stereo).

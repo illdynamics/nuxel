@@ -616,9 +616,23 @@ def _apply_permd_decision(app_id, cap, permission, duration, evidence=None):
                              capture_output=True, text=True, timeout=15)
     except (OSError, subprocess.SubprocessError) as exc:
         return None, "permD check failed: %s" % exc
-    if chk.returncode != 0:
-        return None, "permD check failed after %s: %s" % (
-            permission, _last_lines(chk.stderr or chk.stdout, 3))
+    if permission == "allow":
+        # A grant is visible as rc==0 ("allowed: ...").
+        if chk.returncode != 0:
+            return None, "permD check failed after %s: %s" % (
+                permission, _last_lines(chk.stderr or chk.stdout, 3))
+    else:
+        # A deny is the EXPECTED non-zero check outcome ("denied: ...").
+        # permd check returns rc=1 for an explicit deny, so accepting only
+        # rc==0 here reported every successful deny as a policy write
+        # failure and left the prompt pending (the portal then timed out).
+        if chk.returncode == 0:
+            return None, "permD check still allows after deny: %s" % (
+                _last_lines(chk.stderr or chk.stdout, 3))
+        text = (chk.stdout or "") + (chk.stderr or "")
+        if "denied" not in text and "explicit-deny" not in text:
+            return None, "permD check failed after %s: %s" % (
+                permission, _last_lines(text, 3))
     return "permD", None
 
 
@@ -641,6 +655,30 @@ def _serve(bus, bus_name, ttl=DEFAULT_TTL_SECONDS, buses=None):
     PhoshAgent(bus, BUS_PATH, ttl=ttl, buses=buses)
     LOG.info("claimed %s on %s", BUS_NAME, bus_name)
     return bus_name_obj
+
+
+def _watch_ownership(claimed, loop):
+    """A recreated bus (session restart, dbus reload) leaves this process
+    holding a dead connection while systemd still reports it 'running': every
+    consent request then silently auto-denies on the portal's timeout and the
+    user never sees a prompt.  Verify name ownership periodically and quit so
+    Restart=always re-runs main() and re-claims on the fresh bus."""
+    def check():
+        for label, conn in claimed:
+            try:
+                owned = BUS_NAME in conn.list_names()
+            except Exception as exc:
+                LOG.warning("%s bus connection lost (%s); restarting to re-claim",
+                            label, exc)
+                loop.quit()
+                return False
+            if not owned:
+                LOG.error("no longer owning %s on the %s bus; restarting to re-claim",
+                          BUS_NAME, label)
+                loop.quit()
+                return False
+        return True
+    GLib.timeout_add_seconds(5, check)
 
 
 def main(argv=None):
@@ -668,17 +706,21 @@ def main(argv=None):
         except dbus.exceptions.DBusException as exc:
             LOG.warning("%s bus unavailable: %s", label, exc)
     keepalive = []
+    claimed = []
     for label, conn in connected:
         name = _serve(conn, label, ttl=args.ttl,
                       buses=[c for _, c in connected])
         if name is not None:
             keepalive.append(name)
+            claimed.append((label, conn))
     if not keepalive:
         LOG.error("could not own %s on any bus", BUS_NAME)
         return 1
     global _BUS_NAME_OBJ
     _BUS_NAME_OBJ = keepalive
-    GLib.MainLoop().run()
+    loop = GLib.MainLoop()
+    _watch_ownership(claimed, loop)
+    loop.run()
     return 0
 
 

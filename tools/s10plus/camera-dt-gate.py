@@ -30,7 +30,7 @@ CAMERA_GREP = re.compile(
     r'sensor-module|exynos5-fimc-is|camera', re.I)
 
 # Vendor FIMC-IS vs native CSIS mutual-exclusion markers.
-FIMC_IS_RE = re.compile(r'fimc[-_]?is', re.I)
+FIMC_IS_RE = re.compile(r'fimc[-_]?is|^samsung,sensor-module-', re.I)
 NATIVE_CSIS_RE = re.compile(r'mipi-csis|exynos9820-csis|exynos-csis', re.I)
 S5K_SENSOR_RE = re.compile(r'samsung,s5k|s5k[0-9a-z]+', re.I)
 

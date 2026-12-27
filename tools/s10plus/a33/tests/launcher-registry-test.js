@@ -269,7 +269,7 @@ function makeDom(startHash) {
     const nodeListeners = {};
     const node = {
       tagName: tag, children: [], className: '', textContent: '', innerHTML: '',
-      style: { cssText: '' }, dataset: {}, attrs: {}, parentNode: null,
+      style: { cssText: '', setProperty(k, v) { this[k] = v; } }, dataset: {}, attrs: {}, parentNode: null,
       setAttribute(k, v) { this.attrs[k] = v; },
       getAttribute(k) { return this.attrs[k]; },
       appendChild(c) { c.parentNode = this; this.children.push(c); return c; },
@@ -312,6 +312,7 @@ function makeDom(startHash) {
     addEventListener(t, f) { (listeners['win:' + t] = listeners['win:' + t] || []).push(f); },
     dispatchEvent(ev) { (listeners['win:' + ev.type] || []).slice().forEach((f) => f(ev)); return true; },
   };
+  // Drain one event-loop turn. Recurring launcher polls schedule a later turn.
   const timers = [];
   const sandbox = {
     console: { log() {}, warn() {}, error() {} }, document: document, window: win,
@@ -335,7 +336,7 @@ function makeDom(startHash) {
   sandbox.self = sandbox;
   sandbox.globalThis = sandbox;
   vm.createContext(sandbox);
-  return { sandbox, flush: () => { while (timers.length) timers.shift()(); }, document, win };
+  return { sandbox, flush: () => { timers.splice(0).forEach(fn => fn()); }, document, win };
 }
 
 async function tick() { await new Promise((resolve) => setImmediate(resolve)); }
@@ -350,6 +351,23 @@ function loadLauncher(startHash) {
 }
 
 (async function behaviourSection() {
+{
+  const {sandbox} = makeDom();
+  sandbox.localStorage.getItem = () => JSON.stringify({
+    userApps: [['org.gnome.Calls', {id: 'org.gnome.Calls'}]],
+    recentApps: ['org.gnome.Calls'], dockIds: ['org.gnome.Calls', 'nuxel-dialer']
+  });
+  vm.runInContext(appsSrc, sandbox);
+  const registry = vm.runInContext('appRegistry', sandbox);
+  registry.applyCanonicalRegistry({apps: [{id: 'org.gnome.Calls'},
+    {id: 'org.gnome.Snapshot', flatpak_id: 'org.gnome.Snapshot', iconAsset: '/snapshot.svg'}]});
+  check('Calls cannot return from a saved or dynamic entry',
+        !registry.getApp('org.gnome.Calls') && !registry.isDocked('org.gnome.Calls') &&
+        !registry.recentApps.includes('org.gnome.Calls'));
+  check('Snapshot icon, native Camera and Phone coexist',
+        registry.getApp('org.gnome.Snapshot').iconAsset === '/snapshot.svg' &&
+        registry.getApp('nuxel-camera') && registry.getApp('nuxel-dialer'));
+}
 // --- 7a. activation: registry -> app:launch -> the controller opens a frame ---
 {
   const dom = loadLauncher();

@@ -1,0 +1,25 @@
+#!/usr/bin/python3
+"""Launch the registered Gallery in the Nuxel host, with no arbitrary input."""
+import os
+import sys
+
+FIFO = "/run/nuxel-pwa-host.cmd"
+
+
+def main():
+    if len(sys.argv) != 1:
+        return 2
+    fd = os.open(FIFO, os.O_WRONLY | os.O_NONBLOCK | os.O_CLOEXEC)
+    try:
+        os.write(fd, b"launch org.nuxel.Photos\n")
+    finally:
+        os.close(fd)
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main())
+    except OSError as exc:
+        print("Gallery launcher unavailable: %s" % exc, file=sys.stderr)
+        raise SystemExit(1)
