@@ -40,3 +40,25 @@ Sources: docs/hardware/usb-c-audio/{FINAL_REPORT,PHYSICAL_VERIFICATION,ROOT_CAUS
 USB connected OWNER_REPORTED; identity, role, endpoints current NOT_RUN (historical PASS). Native config/transport SOURCE_REVIEWED, historical failure; candidate current NOT_BUILT. Direct ALSA playback/capture/duplex NOT_RUN. System audio, Amp MP3/WAV, browser, Flatpak, background, channel balance and privacy NOT_RUN. Auto output/input transition/manual restore/hotplug/suspend/reboot NOT_RUN. Headset microphone and buttons NOT_RUN. Telephony downlink/uplink, call route switching and regression NOT_RUN. Existing internal speaker/jack/HDMI/BT, connectivity, boot, lockscreen and rootfs release regression NOT_RUN. No physical completion claim.
 
 See pwn-usbc-final-implementation-plan.md for executable agent instructions and acceptance criteria.
+
+## USBAGEDDON R2 offline update (2026-12-27)
+
+Branch cs/pwn-usbc-final. See USBAGEDDON-R2-OFFLINE-EXTERMINATOR.md for the full
+ledger. Summary of newly verified offline facts:
+- Real ARM64 compilation performed in an isolated checkout of the pinned
+  Samsung 4.14.253 source (f7194c1d15ed) with the full Nuxel patch series and
+  CAM v4l2 driver staged, using aarch64-linux-gnu-gcc 15.2.0.
+- Baseline kernel (SND_EXYNOS_USB_AUDIO=y) built: Image/Image.gz/dtbs/modules,
+  EXIT=0; Image sha256 df7f700e... .
+- Native-UAC candidate (SND_USB_AUDIO=y, offload disabled) built from the same
+  source/env: EXIT=0; Image sha256 c502e057...; System.map has 0
+  exynos_usb_audio symbols (baseline 15) and keeps snd_usb_endpoint_start +
+  configure_endpoint; `scripts/diffconfig` shows the ONLY difference is
+  SND_EXYNOS_USB_AUDIO y -> n; dtbs identical; release
+  4.14.253-g73727632c863-dirty matches the handset.
+- Source finding: under offload, start_endpoints() is compiled out of
+  snd_usb_pcm_prepare and the playback trigger never starts URBs; disabling the
+  offload restores configure_endpoint + URB submission.
+- Offline USB regression now 48 tests (was 31). Added route-script HDMI
+  deferral fix (external_media_sink covers alsa_output.nuxel_hdmi).
+- No handset access; physical reproduction/flash/audible gates remain PENDING.

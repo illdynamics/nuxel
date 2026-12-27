@@ -178,3 +178,74 @@ Final-round reconciliation for the integration owner:
    the CAM `cs/pwn-cam-final` tree does not yet contain them.
 4. Re-run the 47 USB tests + `bash -n`/`sh -n` after the combined merge and re-verify
    kernel config delta on the reconciled builder.
+
+## Deployment artifacts + provenance
+
+| item | sha256 | note |
+|---|---|---|
+| baseline Image | df7f700e0f62bc107fc8ff6375bf8efbea22cf1f11aadb17f6f9ccccda851702 | normal USB (offload on) |
+| baseline Image.gz | 2f20a86dd64a1fc3d80531a6aa89db85704cf9409f9c3964a5966aaea2e66ddc | |
+| native-UAC Image | c502e057e9e1e49a65ba4ddbe3f41c434d0e5cd6a303d8594a8b80871c5f3592 | offload off |
+| native-UAC Image.gz | 37725df9491a730348f2d4a7200324474e2364822cb396c08253fa28bfe31055 | candidate only |
+| exynos9820.dtb | a6b67b460d25846ac5f5b6222c8458c9cb8f83d1db99d04f4cb115b1834d4e95 | identical both |
+| beyond2lte_eur_open_26.dtbo | aeb0ff322b468a0b1ebf1e3aa9df4c029c51d65d76f41bc47d1678d2fe218a26 | identical both |
+
+Reproducible build command (from an isolated checkout with the full patch
+series and CAM v4l2 staged, matching source commit):
+```sh
+LOCALVERSION= NUXEL_DEVICE=s10plus NUXEL_USBC_NATIVE=1 \
+  bash kernel/s10plus/build-kernel.sh --jobs 2
+```
+(Native-UAC candidate is opt-in ONLY; do NOT make it a production default
+before physical qualification.)
+
+Install order (physical mission, only after reproduction): back up
+`/usr/lib/nuxel/nuxel_audio_outputs.py`, `/usr/libexec/nuxel/nuxel-usb-audio`,
+`/usr/lib/nuxel/nuxel-audio-route.sh`, bridge `api.py` + units; install policy
+first then helper; restart only `nuxel-usb-audio`, `nuxel-soundd` (and bridge
+only for the authority-namespace change) while idle. Kernel: only if baseline
+reproduces the stall — back up boot image + matching modules, flash via owner's
+recovery flow with separate approval, install matching modules (vermagic
+`4.14.253-g73727632c863-dirty`), reboot, re-verify.
+
+## Source/runtime parity + known failure signatures
+
+- `aplay -D plughw:Earphones,0 quiet.wav` -> if `hw_ptr` still stationary / EIO
+  with `SND_EXYNOS_USB_AUDIO=y`, that confirms the offload hypothesis; run the
+  native-UAC candidate.
+- `strings /proc/kallsyms | grep exynos_usb_audio` (on device, root) should be
+  empty for native-UAC; non-empty for baseline.
+- `dmesg | grep -i usb.audio` for `configure_endpoint` / URB logs.
+- If audio plays on native-UAC but module vermagic mismatch appears, rebuild
+  modules with `LOCALVERSION=""`.
+
+## Standalone physical finisher prompt
+
+```
+You are FLASHBANG II PHYSICAL for Nuxel USB-C audio on SM-G975F beyond2lte.
+Branch cs/pwn-usbc-final. Read USBAGEDDON-R2-OFFLINE-EXTERMINATOR.md and
+docs/hardware/usb-c-audio/FINAL-EXECUTION-GATES.md. Do NOT destroy work or
+modify other branches. Acquire exclusive handset ownership from CAMAGEDDON.
+1. Capture current state: uname, /proc/config.gz grep SND_(EXYNOS_)USB_AUDIO,
+   /proc/asound/cards|pcm, lsusb -t, usb_role/typec, journal. Confirm identity.
+2. Back up the userspace files; install the USB userspace changes (policy,
+   helper, route script HDMI deferral, bridge authority namespace) with the
+   deploy.py / manual backup procedure. Restart only affected services idle.
+3. Reproduce DIRECT ALSA: plughw:Earphones,0 playback+quiet WAV and capture;
+   sample /proc/asound/Earphones/pcm0*/sub0/status & stream0 for hw_ptr, packet
+   rate, URB. Record exact failure signature.
+4. If direct ALSA works -> skip kernel, continue acceptance. If it stalls ->
+   rebuild the native-UAC candidate against the final CAM builder (add the
+   NUXEL_USBC_NATIVE block + LOCALVERSION="" to the builder), verify config
+   diff (only SND_EXYNOS_USB_AUDIO y->n), verify architecture/vermagic, back up
+   boot+modules, flash via owner recovery WITH separate approval, reboot, re-run
+   direct ALSA + symbol check.
+5. Acceptance: safe low-volume stereo; Nuxel Amp MP3/WAV; microphone (explicit
+   opt-in) + duplex where supported; Settings routing/volume/mute; hotplug;
+   unplug privacy; Bluetooth/jack/HDMI/speaker coexistence; call coexistence
+   (no steal during active call); suspend; reboot; charging/networking.
+6. Every audible test: notes-feedback.py prepare <ID> then wait <ID> with owner
+   present; announce only after transport progress confirmed; require fresh yes
+   within 30s. Never fabricate audible success. Record sanitized evidence +
+   hashes; push only cs/pwn-usbc-final; keep PR #131 draft. Rollback on failure.
+```
