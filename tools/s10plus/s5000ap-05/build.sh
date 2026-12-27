@@ -186,7 +186,7 @@ for suite in fmt_tx fmt_rx data_session rfs_nv efs_nv oes_cert fmt_sms sms_pdu s
         ims_msisdn) sources=(src/ims_msisdn.c) ;;
         ims_voice) sources=(src/ims_sip.c src/nv_items.c src/sdp.c src/amr_codec.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
         volte_call) sources=(tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/ims_sip.c src/nv_items.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
-        audio_call) sources=(src/audio_call.c src/rtp_media.c src/amr_codec.c);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
+        audio_call) sources=(src/audio_call.c src/rtp_media.c src/amr_codec.c);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE -DNUXEL_AUDIO_RESAMPLE_TEST);libs=(-lm) ;;
         volte_rx) sources=(tests/test_volte_rx_main.c src/rtp_media.c src/amr_codec.c src/sdp.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
         ims_voice_reg) sources=(src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
         ims_concurrency) sources=(src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c src/ims_dialog.c);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
