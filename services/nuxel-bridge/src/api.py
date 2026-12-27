@@ -1456,6 +1456,14 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                              'detail': 'an app-bound session token is required'}, 403)
             return
         app_id = session.get('app_id') or ''
+        # Per-app permission: a revoked/denied camera grant must stop the
+        # MJPEG viewfinder too (the global privacy switch alone is not the
+        # app-level consent).  The D-Bus bridge is authoritative for the
+        # capability; fail closed when the check is unavailable.
+        cam_grant = self._call_bridge('CheckPermission', app_id, 'camera:capture')
+        if not (isinstance(cam_grant, dict) and cam_grant.get('granted') is True):
+            self._send_json({'success': False, 'error': 'CAMERA_PERMISSION_DENIED'}, 403)
+            return
         status = self._call_bridge('CameraStatus', app_id)
         if not isinstance(status, dict) or not status.get('success'):
             self._send_json({'success': False, 'error': 'camera_status_unavailable',
@@ -1553,6 +1561,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         return os.path.join(root, "videos", "Nuxel Camera")
 
     def _camera_rec_source(self, app_id):
+        # Per-app camera consent: a revoked/denied camera grant must refuse a
+        # new recording too, not just the global privacy switch.
+        cam_grant = self._call_bridge("CheckPermission", app_id, "camera:capture")
+        if not (isinstance(cam_grant, dict) and cam_grant.get("granted") is True):
+            return None, cam_grant, "CAMERA_PERMISSION_DENIED"
         status = self._call_bridge("CameraStatus", app_id)
         if not isinstance(status, dict) or not status.get("success"):
             return None, status, "camera_status_unavailable"
@@ -1581,7 +1594,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             return
         device, status, err = self._camera_rec_source(app_id)
         if err:
-            code = 403 if err in ("CAMERA_PRIVACY_BLOCKED", "MICROPHONE_BLOCKED") else 503
+            code = 403 if err in ("CAMERA_PRIVACY_BLOCKED", "MICROPHONE_BLOCKED",
+                                 "CAMERA_PERMISSION_DENIED") else 503
             self._send_json({"success": False, "error": err}, code)
             return
         # A Camera app may have one physical capture at a time.  Refuse a
