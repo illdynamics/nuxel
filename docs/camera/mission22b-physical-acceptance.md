@@ -893,3 +893,10 @@ See [R6 delta ledger](mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is 
   `c4bcc91e-3323-4bed-a2a1-3fc748b4a965` was restored to the baseline module
   hashes (`29bd4fcd…`, `c329e07d…`), `rear_main_60=N`, `maximum_modes=N`,
   provider/runtime active and no high-load worker. No TWRP flash occurred.
+- CameraPWA REST recorder now uses the installed realtime VP8/Opus WebM path
+  (`vp8enc` + `opusenc` + `webmmux`). A production-bridge recording cycle
+  produced a finalized 15.86 s 1920x1080 VP8/Opus WebM with 1253 decoded frames
+  (1253 unique; packet span 30.08 fps), provider/bridge active, and no links
+  remaining after idle. The native recorder source and PWA helper/API were
+  updated with exact hashes in the R7 ledger. This is a short application-path
+  probe, not a 60 s/600 s or 1080p60 recording qualification.

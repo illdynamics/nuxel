@@ -1608,7 +1608,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         import uuid
         rec_id = uuid.uuid4().hex
         os.makedirs(self._camera_rec_dir(), mode=0o750, exist_ok=True)
-        final_base = os.path.join(self._camera_rec_dir(), "nuxel-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + rec_id[:10] + ".mp4")
+        final_base = os.path.join(self._camera_rec_dir(), "nuxel-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + rec_id[:10] + ".webm")
         part = final_base + ".part"
         # Mission 15: the HTTP bridge runs with ProtectSystem=strict and
         # ReadWritePaths=/run/nuxel (not the bare /run), so the bounded
@@ -1727,7 +1727,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             try:
                 probe = subprocess.run(
                     ["ffprobe", "-v", "error", "-select_streams", "v:0",
-                     "-show_entries", "stream=width,height:format=duration",
+                     "-show_entries", "stream=width,height,codec_name:format=duration",
                      "-of", "csv=p=0", final],
                     capture_output=True, text=True, timeout=10)
                 lines = [ln.strip() for ln in (probe.stdout or "").splitlines() if ln.strip()]
@@ -1746,7 +1746,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             meta["width"], meta["height"] = width, height
             meta["capture"] = {"id": os.path.basename(final), "name": os.path.basename(final),
                                "path": final, "size": os.path.getsize(final),
-                               "mime": "video/mp4", "width": width, "height": height,
+                               "mime": "video/webm", "width": width, "height": height,
                                "camera": meta["role"], "orientation": orientation,
                                "duration": duration}
             self._call_bridge("CameraCaptureMeta", meta["app_id"], meta["capture"]["id"],
