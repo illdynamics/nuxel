@@ -98,3 +98,7 @@ hashes with `rear_main_60=N maximum_modes=N`; all five baseline 30-frame
 regressions passed after CIS-before-CSIS loading. The normal provider is
 active and logged five-second idle STREAMOFF. No test lease, reboot or flash;
 §11.6 records exact hashes and logs. M22 remains BLOCKED.
+
+## M22B R6 checkpoint — 2026-12-28
+
+See [R6 delta ledger](mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The guarded 1080p60 probe produced no frames: the first attempt met the normal provider lease; after stopping the provider, S_FMT rejected the mode because `rear_main_60=N`. That parameter is read-only and requires the established CIS-before-CSIS reload for a test window. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. R5B physical credits remain unchanged; no R6 high-FPS, application, or recording qualification is claimed.

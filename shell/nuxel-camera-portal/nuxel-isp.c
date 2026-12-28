@@ -412,6 +412,10 @@ static float gpu_rg = 1.0f, gpu_gg = 1.0f, gpu_bg = 1.0f;
 static uint64_t gpu_frames = 0, gpu_copy_raw = 0, gpu_copy_pub = 0, gpu_dropped = 0;
 static uint64_t gpu_upload_ns = 0, gpu_submit_ns = 0, gpu_finish_ns = 0;
 static uint64_t gpu_copyns = 0, gpu_markerns = 0, gpu_aens = 0, gpu_qns = 0;
+/* MemFd fallback performs CPU demosaic on the capture thread. Keep its cost
+ * separate from RAW staging so a high-rate source is never promoted on the
+ * strength of sensor cadence alone. */
+static uint64_t memfd_demosaic_ns = 0, memfd_demosaic_frames = 0;
 static uint64_t gpu_clock_ns(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -2319,8 +2323,11 @@ int main(int argc, char **argv) {
                     }
                     gpu_copyns += gpu_clock_ns() - copy_start;
                     gpu_copy_raw++;
+                    uint64_t demosaic_start = gpu_clock_ns();
                     demosaic_nv12_scaled(scratch, gpu_raw_w * 2, gs,
                                          gpu_raw_w, gpu_raw_h, pub_ow, pub_oh, gpu_rot, gpu_mirror);
+                    memfd_demosaic_ns += gpu_clock_ns() - demosaic_start;
+                    memfd_demosaic_frames++;
                     pw_publisher_push_gpu_slot_idx(b.sequence,
                         (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000, -1);
                 } else {
@@ -2427,6 +2434,11 @@ int main(int argc, char **argv) {
     /* stderr for the live journal; stdout duplicate for the provider's
      * supervisor to parse after exit (its engine-stderr pipe is inherited). */
     fprintf(stderr, "%s\n", statsline);
+    if (memfd_demosaic_frames)
+        fprintf(stderr, "isp: MemFd CPU demosaic frames=%llu total=%.3fs mean=%.3fms (RAW staging and publication copies excluded)\n",
+                (unsigned long long)memfd_demosaic_frames,
+                (double)memfd_demosaic_ns / 1e9,
+                (double)memfd_demosaic_ns / memfd_demosaic_frames / 1e6);
     fprintf(stdout, "%s\n", statsline);
     fflush(stdout);
 
