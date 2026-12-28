@@ -23,6 +23,8 @@ REQUIRED = {
     "usr/lib/nuxel/nuxel-statusbar": 0o755,
     "usr/lib/nuxel/nuxel-bridge/pwa_store.py": 0o644,
     "usr/lib/nuxel/nuxel-bridge/api.py": 0o644,
+    "usr/lib/nuxel/nuxel-bridge/bridge.py": 0o644,
+    "usr/lib/nuxel/nuxel-bridge/media_store.py": 0o644,
     "usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js": 0o644,
     "usr/lib/nuxel/nuxel-smooth-sample.py": 0o755,
 }
@@ -30,6 +32,8 @@ SOURCES = {
     "usr/lib/nuxel/nuxel-statusbar": "tools/s10plus/a45/nuxel-statusbar.c",
     "usr/lib/nuxel/nuxel-bridge/pwa_store.py": "services/nuxel-bridge/src/pwa_store.py",
     "usr/lib/nuxel/nuxel-bridge/api.py": "services/nuxel-bridge/src/api.py",
+    "usr/lib/nuxel/nuxel-bridge/bridge.py": "services/nuxel-bridge/src/bridge.py",
+    "usr/lib/nuxel/nuxel-bridge/media_store.py": "services/nuxel-bridge/src/media_store.py",
     "usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js": "pwa/nuxel-apps/photos/js/photos.js",
     "usr/lib/nuxel/nuxel-smooth-sample.py": "tools/performance/nuxel-smooth-sample.py",
 }
@@ -61,7 +65,7 @@ def main(argv=None) -> int:
     ap.add_argument("--version", required=True)
     ap.add_argument("--source-commit", required=True)
     ap.add_argument("--source-date-epoch", type=int, default=0)
-    ap.add_argument("--name", default="nuxel-smoothageddon-r2-userspace-arm64.tar.gz")
+    ap.add_argument("--name", default="nuxel-smoothageddon-r3-userspace-arm64.tar.gz")
     args = ap.parse_args(argv)
 
     stage = Path(args.stage).resolve()

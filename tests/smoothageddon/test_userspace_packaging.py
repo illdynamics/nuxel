@@ -42,6 +42,8 @@ rootfs_verify = (ROOT / "tools/s10plus/verify-fedora-phone-rootfs.py").read_text
 expected = {
     "services/nuxel-bridge/src/pwa_store.py": [("/usr/lib/nuxel/nuxel-bridge/pwa_store.py", 0o644)],
     "services/nuxel-bridge/src/api.py": [("/usr/lib/nuxel/nuxel-bridge/api.py", 0o644)],
+    "services/nuxel-bridge/src/bridge.py": [("/usr/lib/nuxel/nuxel-bridge/bridge.py", 0o644)],
+    "services/nuxel-bridge/src/media_store.py": [("/usr/lib/nuxel/nuxel-bridge/media_store.py", 0o644)],
     "pwa/nuxel-apps/photos/js/photos.js": [
         ("/usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js", 0o644)
     ],
@@ -77,6 +79,8 @@ for source in ("services/nuxel-bridge/src/pwa_store.py",
                "tools/s10plus/a45/nuxel-statusbar.c"):
     check(f"live payload includes {source}", repr(source) in package_src)
 for required in ("services/nuxel-bridge/src/pwa_store.py",
+                 "services/nuxel-bridge/src/bridge.py",
+                 "services/nuxel-bridge/src/media_store.py",
                  "pwa/nuxel-apps/photos/js/photos.js",
                  "tools/performance/nuxel-smooth-sample.py"):
     check(f"live verifier requires {required}", repr(required) in verify_src)
@@ -95,6 +99,8 @@ check("rootfs builder copies complete bridge source tree (pwa_store.py included)
       in rootfs_builder)
 for image_path, source in (
     ("/usr/lib/nuxel/nuxel-bridge/pwa_store.py", "services/nuxel-bridge/src/pwa_store.py"),
+    ("/usr/lib/nuxel/nuxel-bridge/bridge.py", "services/nuxel-bridge/src/bridge.py"),
+    ("/usr/lib/nuxel/nuxel-bridge/media_store.py", "services/nuxel-bridge/src/media_store.py"),
     ("/usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js", "pwa/nuxel-apps/photos/js/photos.js"),
     ("/usr/lib/nuxel/nuxel-smooth-sample.py", "tools/performance/nuxel-smooth-sample.py"),
 ):
@@ -129,13 +135,16 @@ check("ARM64 build validates ELF/RPATH/dependencies and signature marker",
       and "RPATH|RUNPATH" in inner_build
       and "not found" in inner_build
       and "sig=2 L%d W%d H%d S%d land%d t=%s" in inner_build)
-check("packager requires all five userspace payload targets with modes",
-      packager.count('usr/lib/nuxel/') >= 3
+check("packager requires all seven userspace payload targets with modes",
+      packager.count('usr/lib/nuxel/') >= 5
       and '"usr/lib/nuxel/nuxel-statusbar": 0o755' in packager
       and '"usr/lib/nuxel/nuxel-smooth-sample.py": 0o755' in packager
       and '"usr/lib/nuxel/nuxel-bridge/pwa_store.py": 0o644' in packager
       and '"usr/lib/nuxel/nuxel-bridge/api.py": 0o644' in packager
-      and '"usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js": 0o644' in packager)
+      and '"usr/lib/nuxel/nuxel-bridge/bridge.py": 0o644' in packager
+      and '"usr/lib/nuxel/nuxel-bridge/media_store.py": 0o644' in packager
+      and '"usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js": 0o644' in packager
+      and 'nuxel-smoothageddon-r3-userspace-arm64.tar.gz' in packager)
 check("ARM64 smoke is explicitly headless pixman (not a GPU qualification)",
       "WLR_BACKENDS=headless" in smoke and "WLR_RENDERER=pixman" in smoke
       and "No GPU/kbase behavior is claimed" in smoke)

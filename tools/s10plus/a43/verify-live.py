@@ -66,6 +66,7 @@ with tarfile.open(payload, 'r:gz') as tf:
         'services/nuxel-bridge/src/bridge.py',
         'services/nuxel-bridge/src/api.py',
         'services/nuxel-bridge/src/pwa_store.py',
+        'services/nuxel-bridge/src/media_store.py',
         'pwa/nuxel-apps/photos/js/photos.js',
         'tools/performance/nuxel-smooth-sample.py',
         'services/nuxel-metrics/nuxel-metrics.service',

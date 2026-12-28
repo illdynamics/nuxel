@@ -58,6 +58,10 @@ install -m 0644 "$ROOT/services/nuxel-bridge/src/pwa_store.py" \
   /out/stage/usr/lib/nuxel/nuxel-bridge/pwa_store.py
 install -m 0644 "$ROOT/services/nuxel-bridge/src/api.py" \
   /out/stage/usr/lib/nuxel/nuxel-bridge/api.py
+install -m 0644 "$ROOT/services/nuxel-bridge/src/bridge.py" \
+  /out/stage/usr/lib/nuxel/nuxel-bridge/bridge.py
+install -m 0644 "$ROOT/services/nuxel-bridge/src/media_store.py" \
+  /out/stage/usr/lib/nuxel/nuxel-bridge/media_store.py
 install -m 0644 "$ROOT/pwa/nuxel-apps/photos/js/photos.js" \
   /out/stage/usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js
 install -m 0755 "$ROOT/tools/performance/nuxel-smooth-sample.py" \
@@ -69,7 +73,9 @@ python3 - <<'PY'
 from pathlib import Path
 for rel in ("usr/lib/nuxel/nuxel-smooth-sample.py",
             "usr/lib/nuxel/nuxel-bridge/pwa_store.py",
-            "usr/lib/nuxel/nuxel-bridge/api.py"):
+            "usr/lib/nuxel/nuxel-bridge/api.py",
+            "usr/lib/nuxel/nuxel-bridge/bridge.py",
+            "usr/lib/nuxel/nuxel-bridge/media_store.py"):
     p = Path("/out/stage") / rel
     compile(p.read_text(), str(p), "exec")
 PY

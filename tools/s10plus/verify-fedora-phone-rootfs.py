@@ -185,6 +185,7 @@ SOURCE_PARITY = {
     '/usr/lib/nuxel/nuxel-bridge/bridge.py': 'services/nuxel-bridge/src/bridge.py',
     '/usr/lib/nuxel/nuxel-bridge/api.py': 'services/nuxel-bridge/src/api.py',
     '/usr/lib/nuxel/nuxel-bridge/pwa_store.py': 'services/nuxel-bridge/src/pwa_store.py',
+    '/usr/lib/nuxel/nuxel-bridge/media_store.py': 'services/nuxel-bridge/src/media_store.py',
     '/usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js': 'pwa/nuxel-apps/photos/js/photos.js',
     '/usr/lib/nuxel/nuxel-smooth-sample.py': 'tools/performance/nuxel-smooth-sample.py',
     '/usr/lib/nuxel/nuxel-bridge/interface_state.py': 'services/nuxel-bridge/src/interface_state.py',

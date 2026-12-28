@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Reproducible aarch64 build + packaging for SMOOTHAGEDDON R2.
+# Reproducible aarch64 build + packaging for SMOOTHAGEDDON R3.
 #
 # Runs the canonical Fedora 43 aarch64 userspace recipe from
 # images/s10plus/build-phone-rootfs-inside-fedora.sh in an isolated
@@ -7,7 +7,7 @@
 # deployment access is used).  Produces:
 #   build/out/smoothageddon-arm64/bin/...                 compiled native tools
 #   build/out/smoothageddon-arm64/evidence/...            ELF/symbol/smoke evidence
-#   build/out/smoothageddon-arm64/nuxel-smoothageddon-r2-userspace-arm64.tar.gz
+#   build/out/smoothageddon-arm64/nuxel-smoothageddon-r3-userspace-arm64.tar.gz
 #   build/out/smoothageddon-arm64/...tar.gz.sha256
 #
 # Override:
@@ -41,5 +41,5 @@ echo "[smoothageddon-arm64] engine=$ENGINE image=$IMAGE out=$OUT"
   --entrypoint /bin/bash "$IMAGE" /nuxel/tools/performance/build-smoothageddon-arm64-inside.sh
 
 echo "[smoothageddon-arm64] artifact:"
-ls -l "$OUT"/nuxel-smoothageddon-r2-userspace-arm64.tar.gz* "$OUT/manifest.json" "$OUT/SHA256SUMS"
-cat "$OUT/nuxel-smoothageddon-r2-userspace-arm64.tar.gz.sha256"
+ls -l "$OUT"/nuxel-smoothageddon-r3-userspace-arm64.tar.gz* "$OUT/manifest.json" "$OUT/SHA256SUMS"
+cat "$OUT/nuxel-smoothageddon-r3-userspace-arm64.tar.gz.sha256"
