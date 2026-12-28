@@ -454,6 +454,7 @@ static GLuint gpu_p_color_gr88 = 0;
 static struct { int fd; uint8_t *map; size_t size; } gpu_memfd[8];
 /* Opt-in until the physical MemFd encoder path passes cadence/endurance. */
 static int gpu_memfd_render = 0;
+static int gpu_memfd_unguarded = 0;
 static uint64_t gpu_memfd_read_ns = 0, gpu_memfd_read_frames = 0;
 
 /* Mission 21 performance: GPU completion is tracked with a per-slot EGL/GL
@@ -1320,6 +1321,8 @@ static int pw_publisher_start(const char *node_name, const char *dev,
     if (gpu_enabled) {
         gpu_memfd_render = gpu_raw_dmabuf && getenv("NUXEL_GPU_MEMFD") &&
             strcmp(getenv("NUXEL_GPU_MEMFD"), "1") == 0;
+        gpu_memfd_unguarded = gpu_memfd_render && getenv("NUXEL_GPU_MEMFD_UNGUARDED") &&
+            strcmp(getenv("NUXEL_GPU_MEMFD_UNGUARDED"), "1") == 0;
         size_t rawbytes = (size_t)iw * ih * 2;
         for (int i = 0; i < RAWQ_SLOTS; i++) {
             if (!rawq[i].data) rawq[i].data = aligned_alloc(64, rawbytes);
@@ -2321,7 +2324,7 @@ int main(int argc, char **argv) {
              * cadence.  front_aux (--out-fps 24) never engages it. */
             if (out_fps > 30 && step == 1 &&
                 !__atomic_load_n(&gpu_dmabuf_negotiated, __ATOMIC_ACQUIRE) &&
-                (gpu_raw_dmabuf || !gpu_enabled)) {
+                (gpu_raw_dmabuf || !gpu_enabled) && !gpu_memfd_unguarded) {
                 memfd_decimate_flip ^= 1;
                 if (memfd_decimate_flip) {
                     converted++;

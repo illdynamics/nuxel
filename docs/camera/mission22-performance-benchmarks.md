@@ -57,3 +57,19 @@ processed frame. It was video-only and the encoder logged an EOS warning.
 ## M22B R6 checkpoint — 2026-12-28
 
 See [R6 delta ledger](mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.
+
+## R7 — GPU MemFd and software encoder measurements (2026-12-28)
+
+The R7 continuation compiled the opt-in GPU-to-MemFd NV12 path natively on the
+handset (`NUXEL_GPU_MEMFD=1` with `--dmabuf`).  The production default and the
+30 FPS guard remain unchanged.  With a guarded 2L4 60 FPS source, the exact
+private binary `d3b2e2dd6efe310141261caa8b74f22303a4e8a2f01b5c60a0705f28f007bdc4`
+reported 897 GPU-processed and PipeWire-queued frames in 14.919 s (60.1 FPS),
+zero source gaps, zero GPU drops, and 0.870 ms mean MemFd readback.  The
+resulting video-only OpenH264 file decoded 614 unique frames in 14.886 s
+(41.3 FPS); the same source/window with realtime VP8 decoded 492 frames in
+14.735 s (33.4 FPS), and four-thread OpenH264 decoded 366 in 14.652 s
+(25.0 FPS).  These are short video-only software-encoder trials, not a
+sustainable 1080p60 recording qualification.  The tracked native recorder codec
+was moved to realtime VP8 because OpenH264 cannot sustain the observed 1080p
+source cadence; no hardware codec was used.

@@ -63,6 +63,8 @@ class Native(unittest.TestCase):
     def test_encoder(self):
         # Exercise GStreamer via its C API so the host need not run GTK.
         app = native()
+        self.assertIn('vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000', app['RECORD'])
+        self.assertNotIn('openh264enc', app['RECORD'])
         with tempfile.TemporaryDirectory() as d:
             clip = Path(d) / 'clip.webm'
             graph = (app['PREVIEW'] + app['RECORD']).replace(

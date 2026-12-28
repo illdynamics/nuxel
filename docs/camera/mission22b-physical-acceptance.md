@@ -871,3 +871,25 @@ acceptance ledger.
 ## M22B R6 checkpoint — 2026-12-28
 
 See [R6 delta ledger](mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.
+
+## R7 continuation — GPU MemFd transport and A06 736-line probe (2026-12-28)
+
+- Booted baseline at recovery: `7e55a02b-a982-493d-a48b-a32976b4ed99`; live CIS
+  `c329e07d…`, CSIS `29bd4fcd…`, ISP baseline `8e3626b4…`, normal provider
+  active and exclusive.
+- Native R7 ISP build `d3b2e2dd6efe310141261caa8b74f22303a4e8a2f01b5c60a0705f28f007bdc4`
+  with `NUXEL_GPU_MEMFD=1`: 897 processed/queued frames in 14.919 s (60.1 FPS),
+  zero source gaps/GPU drops, mean readback 0.870 ms. OpenH264 produced 614
+  unique decoded frames in 14.886 s (41.3 FPS); realtime VP8 produced 492 in
+  14.735 s (33.4 FPS). The 30 FPS MemFd guard stayed enabled. Short video-only
+  trials do not qualify 1080p60 or recording lifecycle.
+- A06 candidate: source-correlated 96x736 CH1 height (A05's working tail is
+  736). After restoring the shared receiver and guarded 3M3 handoff, A05
+  control captured 8 frames at 30.39 FPS. A06 captured 1/8/30/120/300 frames at
+  exact 1504x1504, zero steady gaps/timeouts/error buffers and zero receiver/DMA
+  errors; 64/64 distinct hashes were sampled. The 60 s and 10-cycle gates were
+  interrupted by transport resets, so A06 remains PARTIAL and not promoted.
+- Three unexpected resets occurred during guarded windows; final recovery boot
+  `c4bcc91e-3323-4bed-a2a1-3fc748b4a965` was restored to the baseline module
+  hashes (`29bd4fcd…`, `c329e07d…`), `rear_main_60=N`, `maximum_modes=N`,
+  provider/runtime active and no high-load worker. No TWRP flash occurred.

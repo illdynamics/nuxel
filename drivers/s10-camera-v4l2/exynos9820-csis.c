@@ -301,10 +301,11 @@ struct csis {
 
 	struct media_device mdev;
 	struct v4l2_device v4l2_dev;
-	/* Remotes bound through the async notifier, linked once their media
-	 * entities are registered (see csis_notify_complete). */
+	/* The shared receiver can have multiple registered peers (3M3 + 3J1).
+	 * Only the most-recently bound peer owns the hardware route; keeping the
+	 * full array prevents an old peer from reserving the single active slot. */
 	struct v4l2_subdev **remotes;
-	unsigned int max_sensors, nr_bound;
+	unsigned int max_sensors, nr_bound, active_remote;
 	struct v4l2_async_notifier notifier;
 	struct csis_route *routes;
 	unsigned int registered_routes;
@@ -812,7 +813,8 @@ static void csis_csi_enable(struct csis *c, u32 width, u32 height)
 		 * the sensor RO controls. VC2/VC3 identity. */
 		writel(ISP_DUAL_PIXEL | (MIPI_DT_RAW10 << 2) | 1,
 		       c->regs + CSIS_ISP_CONFIG_CH1);
-		writel((c->tail_h << 16) | c->tail_w,
+		writel(((c->sensor == CSIS_SENSOR_3M3 && width == 1504 && height == 1504 &&
+			c->tail_w == 96 && c->tail_h == 704 ? 736 : c->tail_h) << 16) | c->tail_w,
 		       c->regs + CSIS_ISP_RESOL_CH1);
 		for (i = 2; i < 4; i++) {
 			writel((0x3f << 2) | i,
@@ -1954,6 +1956,38 @@ static int csis_create_sensor_link(struct v4l2_subdev *sd, struct media_pad *sin
 	return 0;
 }
 
+/* 4.14's media-core keeps disabled peer links after a rebind.  Select the
+ * newest peer explicitly so a disabled front/tele edge cannot win link
+ * validation or leave STREAMON pointed at the previous sensor. */
+static int csis_select_active_link(struct csis *c)
+{
+	unsigned int i;
+	int ret;
+
+	for (i = 0; i < c->nr_bound; i++) {
+		struct v4l2_subdev *sd = c->remotes[i];
+		struct media_pad *src, *sink = &c->pads[CSIS_PAD_SINK];
+		struct media_link *link;
+
+		if (!sd)
+			continue;
+		src = &sd->entity.pads[0];
+		link = media_entity_find_link(src, sink);
+		if (!link) {
+			ret = csis_create_sensor_link(sd, sink, 0);
+			if (ret)
+				return ret;
+			link = media_entity_find_link(src, sink);
+		}
+		if (!link)
+			return -ENOLINK;
+		ret = __media_entity_setup_link(link, i == c->active_remote ? MEDIA_LNK_FL_ENABLED : 0);
+		if (ret)
+			return ret;
+	}
+	return 0;
+}
+
 /*
  * Record the remote. v4l2_async_test_notify() registers it into our v4l2 device
  * only *after* this callback returns, and that registration is what runs
@@ -1969,11 +2003,17 @@ static int csis_notify_bound(struct v4l2_async_notifier *n, struct v4l2_subdev *
 {
 	struct csis *c = container_of(n, struct csis_route, notifier)->csis;
 
-	if (c->nr_bound) {
-		dev_err(c->dev, "receiver already has a sensor; hand off the peer first\n");
+	/* A shared CSIS2 receiver can retain an idle peer (for example the
+	 * front-main 3J1 while the rear telephoto 3M3 is selected).  The latest
+	 * binding is the requested route; it must not be rejected merely
+	 * because an older, idle sensor remains registered. */
+	if (c->nr_bound >= c->max_sensors) {
+		dev_err(c->dev, "too many peer sensors on shared receiver\n");
 		return -EBUSY;
 	}
-	c->remotes[c->nr_bound++] = sd;
+	c->remotes[c->nr_bound] = sd;
+	c->active_remote = c->nr_bound;
+	c->nr_bound++;
 	INIT_LIST_HEAD(&sd->entity.links);
 	return 0;
 }
@@ -1986,12 +2026,14 @@ static void csis_notify_unbind(struct v4l2_async_notifier *n, struct v4l2_subdev
 
 	for (i = 0; i < c->nr_bound; i++) {
 		if (c->remotes[i] == sd) {
-			/* Compact so a later rebind can reuse the slot: the guarded
-			 * rear-tele hand-off unbinds one sensor and binds another on
-			 * the same receiver, and a stale nr_bound would reject it
-			 * with "more sensors bound than endpoints were parsed". */
+			/* Compact the live peers, but remember the last survivor as
+			 * the active route if the selected peer is being unbound. */
 			c->remotes[i] = c->remotes[c->nr_bound - 1];
 			c->remotes[--c->nr_bound] = NULL;
+			if (c->active_remote == i || c->active_remote >= c->nr_bound)
+				c->active_remote = c->nr_bound ? c->nr_bound - 1 : 0;
+			else if (c->active_remote == c->nr_bound && i < c->nr_bound)
+				c->active_remote = i;
 			break;
 		}
 	}
@@ -2013,9 +2055,11 @@ static int csis_notify_complete(struct v4l2_async_notifier *n)
 	unsigned int i;
 	int ret;
 
-	if (c->nr_bound != 1 || vb2_is_busy(&c->queue))
+	if (!c->nr_bound || vb2_is_busy(&c->queue))
 		return -EBUSY;
-	ret = v4l2_subdev_call(c->remotes[0], pad, get_fmt, NULL, &fmt);
+	if (c->active_remote >= c->nr_bound)
+		c->active_remote = c->nr_bound - 1;
+	ret = v4l2_subdev_call(c->remotes[c->active_remote], pad, get_fmt, NULL, &fmt);
 	if (ret)
 		return ret;
 	format = csis_find_code(fmt.format.code);
@@ -2044,24 +2088,18 @@ static int csis_notify_complete(struct v4l2_async_notifier *n)
 	 * list is initialised and its graph objects belong to this media device. */
 	for (i = 0; i < c->nr_bound; i++) {
 		struct v4l2_subdev *sd = c->remotes[i];
-		u32 flags;
-
 		if (!sd)
 			continue;
-		/* On a multi-endpoint receiver, exactly one active first-route
-		 * edge must connect the pipeline.  Earlier rebind/hand-off paths
-		 * created all sensor links disabled and never enabled the selected
-		 * pair, so STREAMON failed before .s_stream was called.  A newly
-		 * bound sensor is authoritative; old peers are disconnected by
-		 * v4l2_device_unregister_subdev in csis_notify_unbind. */
-		flags = c->nr_sensors == 1 ?
-			(MEDIA_LNK_FL_ENABLED | MEDIA_LNK_FL_IMMUTABLE) :
-			MEDIA_LNK_FL_ENABLED;
-		ret = csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK], flags);
-		if (ret && ret != -EEXIST) {
+		ret = csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK], 0);
+		if (ret) {
 			dev_err(c->dev, "cannot link %s to the sink pad: %d\n", sd->name, ret);
 			return ret;
 		}
+	}
+	ret = csis_select_active_link(c);
+	if (ret) {
+		dev_err(c->dev, "cannot select the active sensor link: %d\n", ret);
+		return ret;
 	}
 
 	c->registered = true;
@@ -2378,6 +2416,7 @@ static int csis_probe(struct platform_device *pdev)
 	ret = csis_parse_dt(c);
 	if (ret)
 		goto err_reg_video;
+	c->active_remote = c->nr_bound ? c->nr_bound - 1 : 0;
 	c->routes = devm_kcalloc(dev, c->nr_sensors, sizeof(*c->routes), GFP_KERNEL);
 	if (!c->routes) {
 		ret = -ENOMEM;

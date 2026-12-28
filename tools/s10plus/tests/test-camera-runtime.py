@@ -707,8 +707,11 @@ int main(void) {
     def test_csis_shared_sink_link_is_enabled(self):
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
         block = cs[cs.index('static int csis_notify_complete'):cs.index('static void csis_put_remote')]
-        self.assertIn('MEDIA_LNK_FL_ENABLED', block)
-        self.assertIn('csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK], flags)', block)
+        self.assertIn('csis_select_active_link(c);', block)
+        self.assertIn('csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK], 0)', block)
+        select = cs[cs.index('static int csis_select_active_link'):cs.index('static int csis_notify_bound')]
+        self.assertIn('MEDIA_LNK_FL_ENABLED', select)
+        self.assertIn('c->active_remote', select)
 
     def test_no_permission_widening_or_capture_claim(self):
         src = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
