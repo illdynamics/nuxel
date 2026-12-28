@@ -1276,3 +1276,7 @@ recording-profile measurement at the new sensor geometries.
 
 Status: MISSION_22A_OFFLINE_COMPLETE_WITH_DOCUMENTED_BLOCKERS; MISSION_22B_READY=YES.
 Overall Mission 22 estimate ~75%. No handset connections, reboots or flashes in M22A.
+
+## M22B R5 execution delta — 2026-12-28
+
+The R4 candidate is deployed and all five baseline regression captures pass. The R5 61-row delta ledger records reused R4 subtests and the clean eight-buffer sustained RAW results for 3P9-A13, 4HA-A06 and 3J1-A20. The rear-main eight-buffer 600 s run is in progress. Continue exact outstanding gates in `docs/camera/mission22b-r5-delta-ledger.md`: 3M3-A06 source-backed tail geometry, full native still/optical cycles, physical controls, new-mode GPU/transport, software recording, application lifecycle and final regressions. Restore the fresh verified rollback if qualification remains blocked.

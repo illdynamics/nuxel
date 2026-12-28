@@ -2194,3 +2194,7 @@ Deliverables: `docs/camera/mission22a-offline-acceptance.md`,
 sensor-mode timing doc and kernel candidate manifest. Status:
 MISSION_22A_OFFLINE_COMPLETE_WITH_DOCUMENTED_BLOCKERS; MISSION_22B_READY=YES.
 Handset connections 0, reboots 0, TWRP flashes 0. Overall Mission 22 estimate ~75%.
+
+## M22B R5 continuation — 2026-12-28
+
+On the same #18 boot as R4, SOL deployed the byte-identical R4 candidate after fresh rollback, passed 30-frame regressions on all five sensors, and closed three 60 s RAW buffer-starvation rows with eight buffers. Corrected the physical BA10 still writer and captured native 3J1-A12 and 2L4-A08 RAW16/DNG privately. Rear-main A01 eight-buffer 600 s run is active at this checkpoint. The remaining M22 gates, especially telephoto A06, full stills, controls, GPU, recording and application integration, remain open. See `docs/camera/mission22b-physical-acceptance.md` §11. No reboot or flash; handset not released at this checkpoint.

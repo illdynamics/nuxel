@@ -214,3 +214,17 @@ Documented discrepancies (source governs):
 
 Preserved stock conflict: 2L4-A00 container table is ADDITIVE vs the 294-op source (first 294 ops byte-identical, plus 4 trailing ops); the stock container row is preserved byte-exact and flagged, not replaced.
 
+## R5 physical timing check
+
+These are measured DQBUF timestamp cadences with eight queued buffers on the
+R4 candidate hashes, not replacements for the source timing rows above:
+
+| Mode | Frames / steady wall | Timestamp cadence | Sequence gaps |
+| --- | ---: | ---: | ---: |
+| 3P9-A13 1152×864 | 6720 / 60.025 s | 111.95 fps | 0 |
+| 4HA-A06 768×576 | 7200 / 59.933 s | 120.13 fps | 0 |
+| 3J1-A20 3968×2232 | 3600 / 59.936 s | 60.06 fps | 0 |
+
+3J1-A20 required `MODE_SELECT=18`; the same geometry defaults to A02 at
+approximately 30 fps. Details and missing gates: physical acceptance §11.
+

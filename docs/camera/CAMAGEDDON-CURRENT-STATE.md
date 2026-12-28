@@ -82,3 +82,7 @@ Mission 22 offline scope; M22B is 0% → Mission 22 combined ≈ 37–40%.
 - `docs/camera/mission22-capability-matrix.json` — 61-mode matrix.
 - `docs/camera/mission21-r9-acceptance-ledger.md` — M21 certification.
 - `docs/camera/MISSION-22B-CONTINUATION-PROMPT.md` — ONYX resume prompt.
+
+## M22B R5 live checkpoint — 2026-12-28
+
+Earlier M22B 0% and wrong-config entries above are historical. The exact R4 candidate (`s5k-cis c329e07d…`, `exynos9820-csis 29bd4fcd…`) was runtime deployed on live kernel #18 with a fresh rollback at `/root/m22b-r5-rollback-20261228T1604/`. All five baselines passed R5 30-frame zero-gap regressions. Three R4 starvation-affected RAW 60 s runs (3P9-A13, 4HA-A06, 3J1-A20) passed with eight buffers. Two native RAW16/DNG still files were physically written; full still qualification remains open. Rear-main A01 600 s eight-buffer rerun is in progress. 3M3-A06 PDAF-tail mismatch and cross-layer gates remain open. No reboot, flash, or release. Current evidence: `mission22b-physical-acceptance.md` §11 and `mission22b-r5-delta-ledger.md`.

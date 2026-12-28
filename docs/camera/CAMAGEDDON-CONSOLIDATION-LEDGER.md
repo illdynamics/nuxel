@@ -329,3 +329,7 @@ capture, service change, module load, flash, reboot, or source/runtime parity
 qualification was attempted. All 56 new modes remain `IMPLEMENTED_OFFLINE` and
 physical progress is **0/56**; `MISSION_22_BLOCKED`, `HANDSET_RELEASED=NO`.
 See `docs/camera/mission22b-physical-acceptance.md` for current evidence.
+
+## M22B R5 continuation — 2026-12-28
+
+The R4 candidate is runtime deployed under a candidate-specific approval manifest with fresh rollback `/root/m22b-r5-rollback-20261228T1604/`. Five baseline 30-frame regressions and clean eight-buffer 60 s RAW runs on 3P9-A13, 4HA-A06 and 3J1-A20 are recorded in physical acceptance §11. Corrected BA10 still decode and sensor-subdevice exposure/gain readback yielded native 3J1-A12 and 2L4-A08 RAW16/DNG files outside Git. Full still, control, GPU, recording, app and 3M3-A06 gates remain open; rear-main 600 s rerun is in progress. Historical estimates above are superseded by the 61-row R5 delta ledger. No boot write/reboot/TWRP flash.

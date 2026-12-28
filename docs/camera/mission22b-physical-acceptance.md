@@ -559,3 +559,65 @@ rear_main_60=1 maximum_modes=1`.
 - 20 consecutive start/stop cycles and 30↔60 fps transitions: §10.4/10.7.
 Remaining 60 fps extras: 10 application close/reopen and 10 recording
 start/stop cycles (application/recording gates, not yet exercised).
+
+## 11. R5 continuation — 2026-12-28 (partial checkpoint)
+
+R4 source tip and remote PR #148 were both `578f09f1` at entry. The worktree
+also contained pre-existing, unrelated staged/untracked owner files; they
+were left untouched. USB SSH `ssh -p 2022 root@10.100.10.1` reached the same
+boot ID `7e55a02b-a982-493d-a48b-a32976b4ed99`, kernel
+`4.14.253-g73727632c863-dirty #18`. Wi-Fi SSH timed out. Root filesystem
+had 938 MiB free, `CmaFree` was 0 with the provider's idle engine bound, and
+rose to 71,788 KiB after `systemctl stop nuxel-camera-provider.service`.
+Only the provider held `/dev/video0`; no other camera consumer was found.
+
+Fresh rollback: `/root/m22b-r5-rollback-20261228T1604/` contains the three
+installed camera modules, five firmware containers, and the original
+`/etc/nuxel/camera/runtime-approved.json`. Baseline hashes matched the R4
+exit record. Exact R4 candidate files were present locally and copied to
+`/tmp/m22b-r5-candidate/`: `s5k-cis.ko`
+`c329e07d496e9d6dbdd51973d975b5be59cb33464ecdfa3756368b250d06c623`,
+`exynos9820-csis.ko`
+`29bd4fcdc0c61f259ff466b867a6970df658d67094ddedc8e058a7650a94d01f`.
+Their vermagic matched the live kernel; R4 §10.4–10.8 records the matching
+84/128 import CRC checks and physical exercise for these same hashes.
+After unbinding the CIS instances, both modules unloaded normally. The two
+candidate modules and five firmware containers were installed, rehashed,
+and loaded with `rear_only=1 rear_extra=1 rear_tele=1 front_main=1
+front_aux=1 rear_main_60=1 maximum_modes=1`. The supported runtime lens
+switch initially rejected the old baseline approval manifest, so its
+candidate-specific module/firmware hashes were updated after backing up the
+original manifest; kernel, config, overlay, and other entries were retained
+and revalidated by a successful `nuxel-camera-runtime --switch rear_tele`.
+
+R5 baseline regression with `rawcap3 30 4 /dev/videoN 4 0`, exact subdevice
+and video geometry set first, gave 30/30 measured frames and zero gaps,
+timeouts, bad/errored buffers on each of 2L4-A05, 3P9-A10, 3J1-A14,
+3M3-A05, 4HA-A00. The supported runtime switch handled the shared clock
+and mux between rear main/telephoto and front main/auxiliary.
+
+| Previously partial RAW gate | R5 measurement | Disposition |
+| --- | --- | --- |
+| 3P9-A13 1152×864 | 4 buffers: 6720 frames, 111.87 fps, 5 steady gaps; 8 buffers: 6720 frames/60.025 s, 111.95 fps, zero gaps/timeouts/bad/errored buffers | Clean 60 s RAW subgate PASS_R5; cross gates open |
+| 4HA-A06 768×576 | 8 buffers: 7200 frames/59.933 s, 120.13 fps, zero gaps/timeouts/bad/errored buffers | Clean 60 s RAW subgate PASS_R5; cross gates open |
+| 3J1-A20 3968×2232 | MODE_SELECT=18, 8 buffers: 3600 frames/59.936 s, 60.06 fps, zero gaps/timeouts/bad/errored buffers. A preceding 3600-frame default A02 30 fps run was not credited to A20. | Clean 60 s RAW subgate PASS_R5; cross gates open |
+
+Still writer source correction: `tools/s10plus/camera-rawcap.c` decoded BA10
+as five-byte packed MIPI RAW10, despite the actual 16-bit pixel stride.
+It now copies little-endian 16-bit RAW10 codes from each BA10 row, rejects
+out-of-range samples, and reads exposure/gain from an explicitly specified
+sensor subdevice. The seven offline still tests passed. Device captures
+written outside Git at `/root/m22b-r5-private-evidence/`:
+
+| Sensor/mode | Native RAW16 and DNG | Device metadata | Scope |
+| --- | --- | --- | --- |
+| 3J1-A12 | 3648×2736, 1 measured frame after 4 ramp, zero capture errors | exposure 1377, gain 128 | physical file output PASS; optical content, Bayer phase, preview restore, JPEG, cycles open |
+| 2L4-A08 | 4032×3024, 1 measured frame after 4 ramp, zero capture errors | exposure 6069, gain 128 | physical file output PASS; same remaining checks |
+
+Both DNG files report native TIFF dimensions and are private provisional
+evidence; their GRBG phase and scene content have not been independently
+validated. No full still gate is claimed. SCP retrieval, for example:
+`scp -P 2022 root@10.100.10.1:/root/m22b-r5-private-evidence/3j1-a12.dng .`.
+The per-mode disposition is in `mission22b-r5-delta-ledger.md`. Rear-main
+eight-buffer 600 s run is in progress at this checkpoint; the durable device
+output path is `/root/m22b-r5-private-evidence/2l4-a01-600s.log`.

@@ -3780,3 +3780,7 @@ deployment + §04/§05 qualification can start. Full detail in
 - Status `MISSION_22_BLOCKED`; new physical passes: 3M3-A00 + 3 new 2L4 modes
   (counted as mode passes, not promotion); multiple FAILs open (receiver
   overflow for 4032/4608-wide and 60 fps). `HANDSET_RELEASED=YES`.
+
+## 2026-12-28 — M22B R5 live checkpoint
+
+USB SSH `ssh -p 2022 root@10.100.10.1`; boot `7e55a02b-a982-493d-a48b-a32976b4ed99`; kernel #18. Fresh rollback `/root/m22b-r5-rollback-20261228T1604/`. R4 candidate hashes: CIS `c329e07d…`, CSIS `29bd4fcd…`, installed and approved by candidate-specific runtime manifest. Five baseline `rawcap3 30 4 /dev/videoN 4 0` regressions: 30/30, zero gaps/errors each. R5 clean eight-buffer RAW 60 s: 3P9-A13 6720 frames 111.95 fps; 4HA-A06 7200 frames 120.13 fps; 3J1-A20 3600 frames 60.06 fps; zero gaps/errors each. Fixed `camera-rawcap.c` BA10 unpacking and sensor-subdevice exposure/gain readback; seven still tests pass; physical native 3J1-A12 and 2L4-A08 RAW16/DNG private files captured. Rear-main A01 600 s eight-buffer rerun in progress; §11 physical acceptance is authoritative. No reboot/flash. Handset owned by test session, not released at checkpoint.

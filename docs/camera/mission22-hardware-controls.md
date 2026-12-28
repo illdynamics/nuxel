@@ -161,3 +161,14 @@ Prepared procedures (no handset action in M22A):
    only if a source-backed actuator path is recovered.
 6. Readback audit: every RO control (LINK_FREQ, PIXEL_RATE, HBLANK, PD_TAIL_*)
    must equal the model/source value after probe and after each mode switch.
+
+## R5 physical delta
+
+The corrected still helper read `V4L2_CID_EXPOSURE` and
+`V4L2_CID_ANALOGUE_GAIN` on the sensor subdevice after device captures:
+3J1-A12 reported exposure 1377/gain 128; 2L4-A08 reported exposure
+6069/gain 128. These are control readbacks tied to native RAW16/DNG files,
+not evidence of a measured physical response to changed settings. Focus,
+PDAF effects, OIS, EIS, AE/AWB response, HDR, calibration consumption,
+zoom and lens correction remain unqualified. Flash/torch still require
+specific owner consent. See physical acceptance §11 and the R5 delta ledger.

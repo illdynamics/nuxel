@@ -9,14 +9,14 @@
  *   --pgm FILE        still frame as binary PGM (P5, maxval 1023, BE u16)
  *   --dng FILE        still frame as minimal DNG (16-bit linear RAW, GRBG CFAPattern)
  *   --raw16 FILE      still frame as RAW16 LE blob + JSON sidecar FILE.json
+ *   --subdev FILE     sensor subdevice used for exposure/gain readback
  *   --synthesize WxH  offline synthetic mode: deterministic GRBG frame, no device.
  *                      Synthetic fixtures are algorithm/file-format evidence only,
  *                      never physical camera evidence.
  *   --model STR       DNG UniqueCameraModel (default NuxelS5K-M22A)
  *
- * Device still capture unpacks MIPI-packed RAW10 (SGRBG10 family, 5 bytes -> 4 px):
- *   p0=(b0<<2)|(b1>>6); p1=((b1&0x3F)<<4)|(b2>>4);
- *   p2=((b2&0x0F)<<6)|(b3>>2); p3=((b3&0x03)<<8)|b4;
+ * Device BA10 still capture reads one little-endian 16-bit word per RAW10
+ * pixel. Packed MIPI RAW10 uses a different V4L2 fourcc and is not accepted.
  * Exposure/gain readback (V4L2_CID_EXPOSURE, V4L2_CID_ANALOGUE_GAIN) is embedded
  * in the RAW16 sidecar when captured from a device; null for synthetic frames.
  */
@@ -131,6 +131,7 @@ int main(int argc, char **argv){
     int frames = 120, buffers = 4, ramp = 0, hash_every = 0;
     const char *dev = "/dev/video0";
     const char *pgm_path = NULL, *dng_path = NULL, *raw16_path = NULL;
+    const char *subdev = NULL;
     const char *model = "NuxelS5K-M22A";
     unsigned size_w = 0, size_h = 0, syn_w = 0, syn_h = 0;
     int have_size = 0, have_syn = 0;
@@ -151,6 +152,7 @@ int main(int argc, char **argv){
             } else if (!strcmp(a, "--pgm") || !strncmp(a, "--pgm=", 6)){ pgm_path = val;
             } else if (!strcmp(a, "--dng") || !strncmp(a, "--dng=", 6)){ dng_path = val;
             } else if (!strcmp(a, "--raw16") || !strncmp(a, "--raw16=", 8)){ raw16_path = val;
+            } else if (!strcmp(a, "--subdev") || !strncmp(a, "--subdev=", 9)){ subdev = val;
             } else if (!strcmp(a, "--model") || !strncmp(a, "--model=", 8)){ model = val;
             } else if (!strcmp(a, "--synthesize") || !strncmp(a, "--synthesize=", 13)){
                 unsigned w, h;
@@ -233,10 +235,9 @@ int main(int argc, char **argv){
     printf("FMT %ux%u fourcc=%s(%08x) stride=%u sizeimage=%u field=%u\n",
            W,H,px, fourcc, stride, szimg, fmt.fmt.pix.field);
 
-    int is_raw10_packed = (fourcc == V4L2_PIX_FMT_SGRBG10 || fourcc == V4L2_PIX_FMT_SBGGR10 ||
-                           fourcc == V4L2_PIX_FMT_SGBRG10 || fourcc == V4L2_PIX_FMT_SRGGB10);
-    if (want_still && !is_raw10_packed){
-        fprintf(stderr, "still output requires packed RAW10 fourcc, got %08x\n", fourcc);
+    if (want_still && (fourcc != V4L2_PIX_FMT_SGRBG10 || stride < W * 2u || szimg < stride * H)){
+        fprintf(stderr, "still output requires SGRBG10/BA10 with valid stride, got %08x stride=%u\n",
+                fourcc, stride);
         return 2;
     }
 
@@ -262,14 +263,14 @@ int main(int argc, char **argv){
 
     struct pollfd p={.fd=fd,.events=POLLIN};
     int total=frames+ramp, got=0, timeouts=0, badbuf=0, errbuf=0;
-    long long prev_seq=-1, prev_us=0, gaps=0, gaps_steady=0;
+    long long prev_seq=-1, gaps=0, gaps_steady=0;
     long long first_seq=-1, first_us=0, last_us=0;
     long long t0=now_us(), steady_start=0, steady_end=0;
     unsigned long long *hashv = hash_every>0 ? calloc(total, sizeof(*hashv)) : NULL;
     int hashed=0;
 
     uint16_t *still = want_still ? malloc((size_t)W*H*2) : NULL;
-    int still_saved = 0; long still_seq = -1; long long still_us = 0;
+    int still_saved = 0, invalid_raw10 = 0; long still_seq = -1; long long still_us = 0;
     if (want_still && !still) die("still alloc");
 
     while(got<total){
@@ -291,27 +292,18 @@ int main(int argc, char **argv){
 
         /* still capture: first frame at the ramp boundary (or frame 0 when ramp=0) */
         if(want_still && !still_saved && got==ramp){
-            if(W % 4u){ fprintf(stderr, "packed RAW10 needs width %% 4 == 0\n"); return 2; }
             for(unsigned y=0;y<H;y++){
                 const unsigned char *row = (const unsigned char *)maps[b.index] + (size_t)y*stride;
-                unsigned char *dst = (unsigned char *)(still + y*W);
-                for(unsigned x=0;x<W;x+=4){
-                    const unsigned char *g = row + (size_t)x*10/8;
-                    unsigned b0=g[0], b1=g[1], b2=g[2], b3=g[3], b4=g[4];
-                    dst[x*2+0]   = ((b0<<2)|(b1>>6)) & 0xFF;
-                    dst[x*2+1]   = (((b0<<2)|(b1>>6)) >> 8) & 0xFF;
-                    unsigned p1 = ((b1&0x3F)<<4)|(b2>>4);
-                    dst[x*2+2]   = p1 & 0xFF; dst[x*2+3] = (p1>>8)&0xFF;
-                    unsigned p2 = ((b2&0x0F)<<6)|(b3>>2);
-                    dst[x*2+4]   = p2 & 0xFF; dst[x*2+5] = (p2>>8)&0xFF;
-                    unsigned p3 = ((b3&0x03)<<8)|b4;
-                    dst[x*2+6]   = p3 & 0xFF; dst[x*2+7] = (p3>>8)&0xFF;
+                for(unsigned x=0;x<W;x++){
+                    unsigned code = row[2u*x] | ((unsigned)row[2u*x+1] << 8);
+                    if (code > 1023u) invalid_raw10 = 1;
+                    still[(size_t)y*W+x] = (uint16_t)code;
                 }
             }
             still_saved = 1; still_seq = b.sequence; still_us = us;
         }
 
-        prev_seq=b.sequence; prev_us=us;
+        prev_seq=b.sequence;
         if(hash_every>0 && (got % hash_every)==0){
             const unsigned char *q = maps[b.index]; unsigned long long h=1469598103934665603ULL;
             if(q){ for(unsigned k=0;k<16;k++){ h ^= q[(size_t)k*(szimg/24)%szimg]; h *= 1099511628211ULL; } }
@@ -323,20 +315,23 @@ int main(int argc, char **argv){
     long long tend=now_us();
     ioctl(fd,VIDIOC_STREAMOFF,&type);
 
-    /* exposure/gain readback for the sidecar (best-effort; null when absent) */
+    /* Exposure and gain belong to the sensor subdevice, not the CSIS video node. */
     int have_exp=0, exp_v=0, have_gain=0, gain_v=0;
     if (want_still){
+        int ctrl_fd = subdev ? open(subdev, O_RDWR) : -1;
         struct v4l2_control c = {0};
         c.id = V4L2_CID_EXPOSURE;
-        if(ioctl(fd, VIDIOC_G_CTRL, &c)==0){ have_exp=1; exp_v=c.value; }
+        if(ctrl_fd >= 0 && ioctl(ctrl_fd, VIDIOC_G_CTRL, &c)==0){ have_exp=1; exp_v=c.value; }
         c.id = V4L2_CID_ANALOGUE_GAIN; c.value = 0;
-        if(ioctl(fd, VIDIOC_G_CTRL, &c)==0){ have_gain=1; gain_v=c.value; }
+        if(ctrl_fd >= 0 && ioctl(ctrl_fd, VIDIOC_G_CTRL, &c)==0){ have_gain=1; gain_v=c.value; }
+        if(ctrl_fd >= 0) close(ctrl_fd);
     }
 
     for(unsigned i=0;i<count;i++) munmap(maps[i],lens[i]);
     close(fd);
 
     if(want_still && !still_saved){ fprintf(stderr,"still frame not captured\n"); return 1; }
+    if(invalid_raw10){ fprintf(stderr,"RAW10 sample exceeds 10 bits; still not published\n"); return 2; }
 
     int measured = got - ramp;
     double el_steady = measured>0 ? (steady_end-steady_start)/1e6 : 0;
@@ -348,7 +343,8 @@ int main(int argc, char **argv){
     printf("RESULT elapsed_wall=%.3f measured_fps=%.2f ts_span_us=%lld ts_fps=%.2f\n",
            (tend-t0)/1e6, measured>0?(double)measured/((tend-t0)/1e6):0,
            ts_span, ts_span>0 ? (double)measured/(ts_span/1e6) : 0);
-    printf("RESULT steady_elapsed=%.3f steady_fps=%.2f\n", el_steady, el_steady>0?measured/el_steady:0);
+    printf("RESULT steady_elapsed=%.3f steady_fps=%.2f\n", el_steady,
+           measured>1 && el_steady>0 ? measured/el_steady : 0);
     if(hash_every>0){ int uniq=0; for(int i=ramp;i<got;i++) if(hashv[i]) uniq++; printf("RESULT sampled=%d\n",uniq); }
 
     if(want_still){

@@ -101,3 +101,16 @@ receiver/DMA errors, ownership, PM and idle state. No physical result is claimed
 The guarded device-side first-pass harness `tools/s10plus/mission22-qualify-rear-main-60.sh`
 requires an explicit handover flag and an armed candidate module; it does not
 substitute for the full lifecycle, optical, application or 10-minute gates.
+
+## R5 physical delta (2026-12-28)
+
+The offline handover wording above is historical. The exact R4 candidate
+modules were runtime deployed on the live `#18` kernel in R5 after a fresh
+rollback snapshot and matching provenance checks. All five preserved RAW
+baselines passed 30-frame zero-gap regressions. R5 closed the previously
+gapped 60 s RAW runs for 3P9-A13, 4HA-A06 and 3J1-A20 using eight queued
+buffers; full cross-layer acceptance remains open. The rear-main A01 600 s
+eight-buffer rerun was still in progress at the §11 partial checkpoint.
+`mission22b-physical-acceptance.md` §10–11 and
+`mission22b-r5-delta-ledger.md` govern current per-mode status. M22 functional
+application integration is a current gate; later M23/M24 UX work is separate.
