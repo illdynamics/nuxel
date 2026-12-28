@@ -115,6 +115,7 @@
       "nuxel-messages",
       "nuxel-contacts",
       "nuxel-camera",
+      "org.nuxel.CameraPWA",
       "org.nuxel.Mail",
       "org.nuxel.Calendar",
       "org.nuxel.Notes",

@@ -233,7 +233,7 @@ def test_phone_radio_client_rearms_and_hangup_supersedes():
     # One red control answers while ringing and hangs up otherwise; the
     # one-slot command_pending guard prevents double-submit races.
     assert 'dialer->incoming ? "Answer" : "Hang up"' in d
-    assert 'native_command(dialer, "HangupCall"' in d
+    assert 'native_command(dialer, "HangupCallById", g_variant_new("(u)", dialer->call_id)' in d
     assert "if (dialer->command_pending) return;" in d
     # Active and held calls both count as connected/in-call.
     assert '!strcmp(state, "active") || !strcmp(state, "held")' in d

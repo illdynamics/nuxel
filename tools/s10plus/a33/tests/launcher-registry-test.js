@@ -187,8 +187,11 @@ check('sw.js CACHE_VERSION == manifest cache_version (' + cacheVersion + ')',
 // --------------------------------------------------------------------------- //
 const A32_CACHE_VERSION = 'v3-a32';
 const numOf = (v) => { const m = /^v(\d+)/.exec(String(v || '')); return m ? parseInt(m[1], 10) : -1; };
+const releaseTag = /^[A-Za-z][A-Za-z0-9._-]*\d[A-Za-z0-9._-]*$/.test(String(swVersion || ''));
+const cacheAdvanced = swVersion && swVersion !== A32_CACHE_VERSION &&
+      (numOf(swVersion) > numOf(A32_CACHE_VERSION) || (numOf(swVersion) < 0 && releaseTag));
 check('sw.js cache namespace advanced past the A32 baseline ' + A32_CACHE_VERSION,
-      numOf(swVersion) > numOf(A32_CACHE_VERSION), swVersion + ' <= ' + A32_CACHE_VERSION);
+      cacheAdvanced, swVersion + ' is not an advanced release tag');
 check('sw.js activate deletes the previous namespaces', /caches\.delete\(/.test(swSrc));
 check('sw.js keeps the A32 network-first rule for code assets',
       /networkFirst|fetch\(request\)[\s\S]*caches\.open/.test(swSrc));

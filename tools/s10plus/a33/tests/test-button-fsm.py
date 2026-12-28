@@ -291,10 +291,10 @@ if sim:
           "no-rollback-path" in gate(["enabled=1", "restart=1", "rollback=0", "journal=1"]))
     check("gate refuses when the minimum interval has not elapsed",
           "min-interval-not-elapsed" in gate(["enabled=1", "restart=1", "rollback=1", "journal=1",
-                                              "last=999000"]))
+                                              "last=999999"]))
     check("gate refuses when the hourly cap is reached",
           "hourly-cap-reached" in gate(["enabled=1", "restart=1", "rollback=1", "journal=1",
-                                        "perhour=1"]))
+                                        "perhour=10"]))
     check("gate refuses when bg-09's policy denies the reboot",
           "policy-denies-reboot" in gate(["enabled=1", "restart=1", "rollback=1", "journal=1",
                                           "policy=0"]))

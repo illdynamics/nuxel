@@ -181,16 +181,19 @@ class MediaStore:
                 continue
             for name in sorted(names):
                 p = os.path.join(d, name)
-                if not os.path.isfile(p):
-                    continue
-                try:
-                    st = os.stat(p)
-                except OSError:
-                    continue
                 ext = os.path.splitext(name)[1].lower()
                 if kind == "photo" and ext not in PHOTO_EXTS:
                     continue
                 if kind == "video" and ext not in VIDEO_EXTS:
+                    continue
+                try:
+                    st = os.lstat(p)
+                except OSError:
+                    continue
+                # Camera media is a file store, never a symlink escape into a
+                # user-controlled target.  lstat + S_ISREG rejects symlinks,
+                # directories, devices and sockets before indexing.
+                if not stat.S_ISREG(st.st_mode):
                     continue
                 if name in seen_ids:
                     continue
@@ -516,25 +519,41 @@ class MediaStore:
                 continue
             path = os.path.join(d, media_id)
             try:
-                if not os.path.isfile(path):
-                    continue
-                st = os.stat(path)
+                st = os.lstat(path)
             except OSError:
+                continue
+            # Do not turn a user-created symlink inside a watched media folder
+            # into a root bridge read of an arbitrary target file.
+            if not stat.S_ISREG(st.st_mode):
                 continue
             if meta is None:
                 meta = self._read_index().get("records", {})
             return self._merge_record_meta(self._record(kind, path, media_id, st), meta)
         return None
 
-    def get(self, media_id: str) -> tuple[dict, bytes] | None:
+    def get(self, media_id: str, *, max_bytes: int | None = None) -> tuple[dict, bytes] | None:
         rec = self.lookup(media_id)
         if rec is None:
             return None
+        fd = None
         try:
-            with open(rec["path"], "rb") as fh:
+            fd = os.open(rec["path"], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                return None
+            if max_bytes is not None and st.st_size > max_bytes:
+                return None
+            with os.fdopen(fd, "rb") as fh:
+                fd = None
                 return rec, fh.read()
         except OSError:
             return None
+        finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
 
     def delete(self, media_id: str) -> bool:
         records = self.reconcile()

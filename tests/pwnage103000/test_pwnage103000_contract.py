@@ -24,7 +24,8 @@ manifest = (home / 'manifest.json').read_text()
 fx = ROOT / 'pwa/nuxel-apps/edge-fx'
 
 # --- bridge wiring ---------------------------------------------------------
-check('provider is imported in the optional provider table', "'edge_lighting_provider')" in api)
+check('provider is imported in the optional provider table',
+      "'edge_lighting_provider'" in api and 'globals()[_modname] = __import__(_modname)' in api)
 check('NotificationAdded is watched on the canonical system-bus hub',
       "signal_name='NotificationAdded'" in api and "bus_name='org.nuxel.Notifications'" in api)
 check('watch is started by the HTTP bridge entry point', 'start_edge_lighting_watch()' in api)
@@ -47,7 +48,7 @@ check('only flashlight_provider writes the torch node',
 check('index loads the recognizer before the engine',
       idx.index('js/edge-panel-gesture.js') < idx.index('js/edge-lighting.js'))
 check('index loads the edge stylesheet', 'css/edge-lighting.css' in idx)
-check('Quick Settings has an Edge panel tile', 'id="qs-edge-panel"' in idx)
+check('retired Edge panel tile stays removed from Quick Settings', 'id="qs-edge-panel"' not in idx)
 check('Quick Settings has an Edge lighting tile', 'id="qs-edge-lighting"' in idx)
 check('qs.js opens the panel from the accessible tile', "edgePanelTile.addEventListener('click'" in qs)
 check('qs.js previews/toggles edge lighting', '_buildEdgeLightingTile' in qs and 'api.preview(' in qs)
