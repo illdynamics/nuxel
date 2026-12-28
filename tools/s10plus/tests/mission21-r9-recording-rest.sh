@@ -24,7 +24,7 @@ fail=0
 for c in $(seq 1 5); do
   TOK=$(token)
   if [[ -z $TOK ]]; then echo "cycle $c: token fail" | tee -a "$out/run.txt"; fail=1; continue; fi
-  v0=$(ls "$VIDEOS"/*.{mp4,webm} 2>/dev/null | wc -l)
+  v0=$(find "$VIDEOS" -maxdepth 1 -type f \( -name '*.mp4' -o -name '*.webm' \) 2>/dev/null | wc -l)
   RID=$(curl -s -X POST http://127.0.0.1:8080/api/v1/camera/record/start \
     -H "Authorization: Bearer $TOK" -H "Content-Type: application/json" -d '{}' \
     | python3 -c 'import json,sys;print(json.load(sys.stdin).get("recording_id",""))')
@@ -42,9 +42,9 @@ for c in $(seq 1 5); do
   echo "cycle $c: stop=$STOP" | tee -a "$out/run.txt"
   case "$STOP" in *'"success": true'*|*'"success":true'*) ;; *) fail=1;; esac
   v1=$v0
-  for i in $(seq 1 15); do sleep 2; v1=$(ls "$VIDEOS"/*.{mp4,webm} 2>/dev/null | wc -l); (( v1 > v0 )) && break; done
+  for i in $(seq 1 15); do sleep 2; v1=$(find "$VIDEOS" -maxdepth 1 -type f \( -name '*.mp4' -o -name '*.webm' \) 2>/dev/null | wc -l); (( v1 > v0 )) && break; done
   if (( v1 <= v0 )); then echo "cycle $c: no finalized clip" | tee -a "$out/run.txt"; fail=1; continue; fi
-  f=$(ls -t "$VIDEOS"/*.{mp4,webm} | head -1)
+  f=$(find "$VIDEOS" -maxdepth 1 -type f \( -name '*.mp4' -o -name '*.webm' \) -printf '%T@ %p\n' | sort -n | tail -1 | cut -d' ' -f2-)
   streams=$(ffprobe -v error -show_entries stream=codec_type,codec_name,width,height,sample_rate,channels -of csv "$f" 2>&1 | tr '\n' ';')
   dur=$(ffprobe -v error -show_entries format=duration -of csv=p=0 "$f" 2>&1 | head -1)
   vol=$(ffmpeg -i "$f" -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume' | tr '\n' ' ')
