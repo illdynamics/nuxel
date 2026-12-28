@@ -245,6 +245,12 @@ jobs:
           /usr/bin/python3 -m pytest -q tests/ci/test_rootfs_pip_network.py
           python3 tests/ci/test_exynos9820.py
           command -v bash >/dev/null && bash -n images/s10plus/build-phone-rootfs-inside-fedora.sh
+          # v0.9.90-beta aborted after the whole Fedora rootfs build on a
+          # gitignored generated header (tools/s10plus/a45/navdock-art.h).
+          # Resolve every /nuxel/... checkout input measured by the builder now,
+          # in the cheap prepare job, instead of hours into the build.
+          python3 tools/s10plus/verify-s10plus-rootfs-inputs.py
+          python3 tests/ci/test_s10plus_rootfs_inputs.py
 
       - name: Verify installed-image capture before expensive beyond2lte builds
         # Informational only. The capture is the last handset image the owner

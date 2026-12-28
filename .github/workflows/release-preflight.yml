@@ -26,6 +26,13 @@ jobs:
           npm --prefix tests ci --ignore-scripts --no-fund --no-audit
       - name: Check both Exynos 9820 targets
         run: python3 tests/ci/test_exynos9820.py
+      - name: S10+ Fedora rootfs checkout-input preflight
+        run: |
+          # A missing/generated input only aborts the multi-hour rootfs build at
+          # that line (v0.9.90-beta died on gitignored navdock-art.h).  Resolve
+          # every /nuxel/... input the builder consumes against this checkout.
+          python3 tools/s10plus/verify-s10plus-rootfs-inputs.py
+          python3 -m unittest discover -s tests/ci -p 'test_s10plus_rootfs_inputs.py' -v
       - name: beyond2lte live payload manifest and source parity gate
         run: |
           # Replays the release workflow's payload step on this clean checkout:
