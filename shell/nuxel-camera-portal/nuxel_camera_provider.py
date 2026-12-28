@@ -550,6 +550,34 @@ def demosaic_element(calibration=None, output_format="NV12"):
     return "bayer2rgb name=demosaic"
 
 
+def _pipewire_sink_supports_bufferpool(Gst):
+    """Return whether pipewiresink exposes the optional use-bufferpool flag.
+
+    PipeWire's GStreamer plugin has carried this property on the target
+    Fedora 43 stack, while older distributions (for example Ubuntu 24.04's
+    GStreamer 1.24 / PipeWire 1.0 plugin used by CI) do not expose it.  The
+    buffer-pool setting remains unchanged on the handset when available and is
+    omitted only on stacks that cannot parse it.
+    """
+    probe = Gst.ElementFactory.make("pipewiresink", "nuxel-pipewire-probe")
+    return bool(probe is not None and probe.find_property("use-bufferpool") is not None)
+
+
+def _pipewire_sink_element(node_name, supports_bufferpool=True):
+    """Render the pipewiresink launch fragment for the negotiated pipeline."""
+    options = "pipewiresink name=pwsink mode=provide "
+    if supports_bufferpool:
+        options += "use-bufferpool=false "
+    options += (
+        "sync=false processing-deadline=0 "
+        "stream-properties=\"props,node.name=%s,media.class=Video/Source,"
+        "media.role=Camera,device.api=v4l2,api.v4l2.path=/dev/video0,"
+        "api.v4l2.cap.driver=exynos9820-csis,api.v4l2.cap.card=Nuxel-RearMain,"
+        "node.description=Nuxel-Camera\"" % node_name
+    )
+    return options
+
+
 def build_pipeline(node_name="org.nuxel.Camera.main", width=WIDTH, height=HEIGHT,
                    output_format="NV12", orientation="clockwise", calibration=None,
                    include_pipewire=True):
@@ -586,13 +614,8 @@ def build_pipeline(node_name="org.nuxel.Camera.main", width=WIDTH, height=HEIGHT
                   (fmt, out_w, out_h))
     pieces.append("identity name=processed")
     if include_pipewire:
-        pieces.append(
-            "pipewiresink name=pwsink mode=provide use-bufferpool=false sync=false "
-            "processing-deadline=0 "
-            "stream-properties=\"props,node.name=%s,media.class=Video/Source,"
-            "media.role=Camera,device.api=v4l2,api.v4l2.path=/dev/video0,"
-            "api.v4l2.cap.driver=exynos9820-csis,api.v4l2.cap.card=Nuxel-RearMain,"
-            "node.description=Nuxel-Camera\"" % node_name)
+        pieces.append(_pipewire_sink_element(
+            node_name, _pipewire_sink_supports_bufferpool(Gst)))
     else:
         pieces.append("fakesink name=dummy sync=false")
     pieces = [x for x in pieces if x]

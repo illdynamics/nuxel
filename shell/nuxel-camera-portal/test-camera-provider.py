@@ -56,6 +56,14 @@ class TestPipelineString(unittest.TestCase):
             self.assertIn("bayer2rgb", desc)
             self.assertIn("pipewiresink", desc)
             self.assertIn("appsrc", desc)
+        # The target's pipewiresink exposes use-bufferpool=false; older CI
+        # GStreamer/PipeWire stacks omit the property, so the launch fragment
+        # must retain it when available without failing on stacks without it.
+        modern = p._pipewire_sink_element("org.nuxel.Camera.test", True)
+        self.assertIn("use-bufferpool=false", modern)
+        legacy = p._pipewire_sink_element("org.nuxel.Camera.test", False)
+        self.assertNotIn("use-bufferpool", legacy)
+        self.assertIn("mode=provide", legacy)
 
     def test_never_uses_videotestsrc(self):
         # The build_pipeline string must never contain videotestsrc (the
