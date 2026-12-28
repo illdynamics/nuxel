@@ -25,7 +25,7 @@ Offline verification: AArch64 `camera-rawcap.c` cross compile passed; seven exis
 
 ## Matrix
 
-The R5 ledger lists five baseline modes, 54 partial candidates, one failed A06 and one source-gated enumeration-only A00. Most ordinary candidate RAW 1/8/30/120/300, ten cycles, and 60 s gates are cited from R4 §10.7. The runner credits those only after live CIS/CSIS hash match. It does not credit application reopen, lens/30↔60 transitions, or unsupported burst contracts. R5's clean 2L4-A01 600 s RAW gate is reusable only with matching artifacts.
+The R5 ledger lists five baseline modes, 54 partial candidates, one failed A06 and one source-gated enumeration-only A00. Most ordinary candidate RAW 1/8/30/120/300, ten cycles, and 60 s gates are cited from R4 §10.7. The runner credits those only after live CIS/CSIS hash match. It does not credit application reopen, lens/30↔60 transitions, or unsupported burst contracts. R5's clean 2L4-A01 600 s RAW gate is reusable only with matching artifacts. R7 added bounded 3M3-A06 RAW 1/8/30/120/300 physical evidence (all zero steady gaps/errors; 64/64 distinct sampled hashes on the long gates), but the runner still sees the historical A06 FAIL ledger row and must be given a reviewed promotion before it can plan the remaining 60 s/cycle gates; do not silently relabel it PASS.
 
 ## Resume sequence
 
