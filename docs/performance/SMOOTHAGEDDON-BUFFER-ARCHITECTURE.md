@@ -303,12 +303,55 @@ are implemented and regression-tested.
   files changed during decode are not cached. The HTTP route now authorizes
   with `_authorize_gallery_media()` before decoding, and the Gallery UI calls
   `bridgeFetch('/storage/waveform…')`.
-* **Evidence:** `tests/smoothageddon/test_gallery_waveform_cache.py` (13 checks)
+* **Evidence:** `tests/smoothageddon/test_gallery_waveform_cache.py` (15 checks
+  in R5; R2's original 13 plus same-size/mtime inode invalidation checks)
   exercises a real WAV, hit/miss behavior, mutation isolation, 8-way
-  concurrency, size invalidation, entry bound, malformed input and route/JS
-  authorization. No waveform data is written to disk.
+  concurrency, size/inode invalidation, entry bound, malformed input and
+  route/JS authorization. No waveform data is written to disk.
 
-### 6.4 Isolated aarch64 build, smoke and packaging
+### 6.4 Gallery full-media buffering elimination, MediaStore lookup and Range streaming (R3)
+
+* **Original/buffering problem:** Gallery media paths could resolve metadata via
+  a reconcile/index-write path and serve/read full media bodies instead of a
+  bounded seek. That amplified bridge memory, index churn and cache
+  invalidation misses for large captures.
+* **New architecture:** `services/nuxel-bridge/src/media_store.py` exposes a
+  read-only `lookup()` for already-indexed media identity; the bridge
+  `api.py` serves `/api/v1/gallery/camera-media` from a bounded file descriptor
+  with HTTP `Range` support (`206` exact/suffix/open ranges, `416` with real
+  size), refusing traversal, symlink swaps, deleted/replaced captures and
+  identity mismatches. Gallery's full-media path uses Range streaming rather
+  than buffering the complete object in Python. Cache keys for still/video
+  thumbnails and waveforms include resolved path plus device, inode, size and
+  `mtime_ns`, so atomic replacement and same-size/same-mtime rewrites invalidate
+  correctly.
+* **Source evidence:** `services/nuxel-bridge/src/{media_store.py,api.py,bridge.py,pwa_store.py}`,
+  `pwa/nuxel-apps/photos/js/photos.js`, `tests/smoothageddon/test_gallery_lookup_range.py`,
+  `services/nuxel-bridge/test-media-store.py`, `services/nuxel-bridge/test-camera-bridge.py`.
+* **Evidence (R5 reruns):** Gallery Lookup/Range 10 PASS, media-store 32 checks
+  with 0 failures, camera-bridge 26 checks with 0 failures, waveform cache 15
+  PASS; R4 `pwnage44000` 702 PASS includes still-thumbnail cache bounds,
+  corruption repair, concurrency and privacy. R4 live-payload gate passed with
+  840 files.
+* **Expected benefit:** removes whole-media bridge buffering and unnecessary
+  MediaStore index writes/syncs; avoids reading 64 MiB of sparse fixture video
+  bytes in the host lookup benchmark (host cache benefit only, not a handset
+  performance claim).
+
+### 6.5 Display allocator descriptor cleanup and real MemFd lifecycle (R3)
+
+* **Production cleanup:** the display allocator's error paths and camera
+  `gpu_dmabuf_alloc()` close every owned descriptor, including partial
+  ftruncate/fcntl/open/ioctl/mmap failures. Real host `memfd_create` paths prove
+  sealing (`F_SEAL_SHRINK|F_SEAL_GROW|F_SEAL_SEAL`) and clean descriptor
+  release on failure and `remove_buffer`.
+* **Evidence:** `tests/smoothageddon/test_dmabuf_negotiation_lifecycle.py`
+  contains 37 PASS checks in the R5 mission gate (normal plus ASan/UBSan
+  harnesses); production DECON `layout()`, `dmabuf-alloc.h`, display allocator
+  error paths, real MemFd and camera `gpu_dmabuf_alloc()` all compile and run
+  under ASan+UBSan. No descriptor or seal behavior is inferred from a mock.
+
+### 6.6 Isolated aarch64 build, smoke and final seven-file packaging (R4/R5)
 
 * `tools/performance/build-smoothageddon-arm64.sh` + inside script execute the
   canonical Fedora 43 build recipe in an isolated `linux/arm64` container with
@@ -318,18 +361,43 @@ are implemented and regression-tested.
   `nuxel-foreign-toplevel`. The build verifies ELF64 AArch64, ABI interpreter,
   NEEDED libraries, absence of RPATH/RUNPATH, resolved `ldd`, dynamic symbols
   and the statusbar signature marker.
-* The real aarch64 statusbar then runs under headless Wayland with
+* The real aarch64 statusbar runs under headless Wayland with
   `WLR_RENDERER=pixman`; the smoke verifies initial shm buffer creation,
   unchanged-repaint skip, model change repaint, portrait→landscape resize,
   scale change and the 10 s static timer producing zero new commits/pools.
 * `tools/performance/package-smoothageddon-userspace.py` emits the deterministic
-  5-file artifact (`nuxel-statusbar`, `pwa_store.py`, `api.py`, `photos.js`,
-  `nuxel-smooth-sample.py`) with manifest paths/sources/modes/SHA-256s and a
-  detached `.sha256`. Final R2 checksum is recorded in the offline ledger §5–6.
+  seven-file artifact: `nuxel-statusbar`, `pwa_store.py`, `api.py`,
+  `bridge.py`, `media_store.py`, `photos.js`, `nuxel-smooth-sample.py`.
+  Final R5 archive:
+  `build/out/smoothageddon-arm64/nuxel-smoothageddon-r3-userspace-arm64.tar.gz`
+  (203,014 B), SHA-256
+  `904ccf9c0abd374563079758f858aebfc27dd2df9c83ed70ffef9fb55f9918bf`,
+  manifest source commit `e4222ac2f2bfe722fcf5d52dce0543f175d1e6ff`.
+  Repeat packaging is byte-identical; per-file checksums/modes/source parity and
+  disposable staged install/rollback passed. Generated artifacts remain
+  untracked; exact hashes are in the offline ledger §5.3.
+
+### 6.7 R5 camera-provider compatibility and qualification boundary
+
+* `shell/nuxel-camera-portal/nuxel_camera_provider.py` probes whether
+  `pipewiresink` exposes `use-bufferpool`. The qualified Fedora 43 target stack
+  exposes it, so the target pipeline remains byte-for-byte the same
+  `use-bufferpool=false` graph. Ubuntu 24.04 CI's GStreamer 1.24 / PipeWire 1.0
+  plugin lacks the property, so the launch fragment omits it there instead of
+  failing to parse. The camera GPU ISP, DMA-BUF export/import, MemFd fallback
+  and privacy policies are unchanged.
+* `tests/smoothageddon/run-camera-provider-host.sh` uses system
+  `/usr/bin/python3`, compiles both native GStreamer ISP plugins and proves
+  14/14 camera-provider tests execute with 0 skips.
+* **Qualification boundary:** host-tested descriptor ownership, negotiation,
+  allocation, sealing and lifecycle behavior is PASS offline (including 12
+  ASan+UBSan checks). The real Mali/kbase zero-copy path, frame-time behavior,
+  panel/GPU utilization, thermal/battery and handset rendering remain
+  **PENDING** physical qualification in `SMOOTHAGEDDON-PHYSICAL-FINISHER.md`.
 
 ---
 
-## 7. Non-goals kept out (explicit)
+## 7. Non-goals, transport distinctions and qualification boundary
 
 * **MFC hardware video encode/decode** — `MFC_IMPLEMENTATION_CHANGED=NO`
   (absent qualified `mfc_fw.bin`; GStreamer guard stays).
@@ -339,29 +407,68 @@ are implemented and regression-tested.
   udmabuf and the DPP scans that out; there is no DRM/KMS overlay plane
   (no `/dev/dri`). Direct scanout is never forced where overlays/lockscreen/
   privacy require composition.
-* **Universal zero-copy** is not claimed: MemFd fallback, the software camera
-  path, the fbdev CPU bridge and the external fb1 bridge remain CPU copies.
-* **Custom WebKitGTK 6.0 port** is not active or claimed: the current policy
-  pins GNOME Platform 50 to WebKitGTK 2.54.1 and injects no vendor WebKit
-  override.
+* **Universal zero-copy is not claimed.** The following distinctions are
+  authoritative:
+
+| Path / mechanism | What it actually is | R5 qualification |
+|---|---|---|
+| WebKitGTK/GTK → Phoc (`zwp_linux_dmabuf_v1`) | DMA-BUF transport; GPU-rendered buffer exported/imported on Mali where the qualified path is active | Prior live evidence preserved; host lifecycle/negotiation tests PASS; physical recheck PENDING |
+| Phoc GLES2 → DECON panel | Compositor GLES2 render into linear udmabuf; DPP scanout of that output | Native DECON/fence code preserved; host layout/lifecycle PASS; physical PENDING |
+| Camera CSIS RAW → GPU | V4L2 EXPBUF DMA-BUF → EGL GR88 import → Panfrost shader → NV12 | M21 GPU path unchanged/preserved; physical camera checks PENDING |
+| Camera PipeWire DmaBuf | Real `SPA_DATA_DmaBuf` two-plane linear transport when consumer offers modifier | Negotiation/ownership/error tests PASS; physical PENDING |
+| Camera PipeWire MemFd fallback | CPU-accessible shared memory (`memfd_create` + mmap); **not GPU zero-copy** | Real host MemFd seals/lifecycle + ASan/UBSan PASS; never relabelled DMA-BUF |
+| Gallery full-media path | Bounded fd-based HTTP `Range` streaming instead of whole-file Python buffering | Host HTTP/Range/auth tests PASS; physical playback PENDING |
+| Camera MJPEG / fbdev / external fb1 bridges | Compatibility CPU copies, documented in §5 | Preserved by design; not zero-copy |
+| Host-tested lifecycle | Descriptor ownership, invalid layouts/imports, backpressure, disconnect, sealed MemFd, cleanup | **PASS offline** (12 ASan+UBSan checks + 14 camera-provider tests) |
+| Physical Mali/kbase performance | Real S10+ GPU/panel timing, thermal, battery, touch/rendering | **PENDING** (physical finisher) |
+
+* **Custom WebKitGTK 6.0 kbase port — NOT REQUIRED.** Existing evidence remains
+  valid: the qualified policy pins GNOME Platform 50 to WebKitGTK 2.54.1 with
+  no custom vendor WebKit/EGL override, and prior live evidence shows 926
+  DMA-BUF commits / 651 completed draws / 0 import failures. There is no active
+  consumer; sandboxing remains intact and no undocumented switches are used.
+* **Standalone offline vs future stages.** SMOOTHAGEDDON is offline-complete
+  when the offline gates in the ledger pass. Final combined integration of the
+  other daily-driver missions and physical handset performance qualification
+  remain separate future acceptance stages (both PENDING).
 
 ---
 
 ## 8. Integration constraints with the other daily-driver missions
 
-Read-only cross-check against fetched remote refs on 2026-12-27; no other
-branch was merged, checked out, edited or pushed.
+Read-only cross-check against fetched remote refs on 2026-12-28; no other
+branch was merged, checked out, edited or pushed. Merge-tests are read-only
+`git merge-tree --write-tree` against R5 source commit `e4222ac2`.
 
-| Mission / branch | Exact revision | Packaging/service overlap | Merge-test vs R2 branch |
+| Mission / ref | Exact revision | Relevant overlap / conflict | Merge-test vs R5 `e4222ac2` |
 |---|---|---|---|
-| CAMAGEDDON current main | camera source `2acd3c8f4444f3cb79b2ae0f9b561b4368da30e7`; consolidated PR merged in main | no camera file changed by SMOOTHAGEDDON | n/a |
-| CAMAGEDDON M22B continuation (`origin/cs/camageddon-m22b-final`) | `a208eb370e119929a8138caf6a7d6c14cd7b01cb` | camera drivers/docs only; no overlap | clean (`git merge-tree` exit 0) |
-| BOOTAGEDDON (`origin/cs/daily-driver-boot-optimize`) | `b1774a430ab179e77ebf2db6ce64df8b35645257` | touches `nuxel-bridge.service`, NFC units/daemon and runtime; no file overlap with R2; no new boot unit from R2 | clean (exit 0) |
-| USB-C / USBAGEDDON (`origin/cs/pwn-usbc-final`) | `09b2a11af93097bfb10318f8f7bde5d1449d794b` | touches `api.py` (auto-merges), audio route/output, kernel build; kernel `build-kernel.sh` has an independent main-vs-branch conflict | exit 1 only at `kernel/s10plus/build-kernel.sh`; no conflict with R2 files |
-| Earpiece / EARAGEDDON (`origin/cs/pwn-ear-final`) | `3fcca810a065a11da081596de963395184e1606c` | overlaps `api.py` and rootfs builder in different hunks; touches radio/audio services; R2 does not restart PipeWire/WirePlumber or change telephony | clean (exit 0); review service ordering when combining |
-| Mobile Stage 06/07 (`origin/cs/mobile-stage06-speaker-endgame`) | `394f58322f3eb515e9e9471dd2f5e149d73b110e` | already merged into main; no overlap | clean (exit 0) |
-| Telephony audio (`origin/cs/telephony-audio`) | `3aa3defcc5b9acc26b873a94a8f702623f78a786` | already merged into main; no overlap | clean (exit 0) |
-| PERF18W graphics stack | `d499292b` (in main) | profile/Phoc/wlroots/Mesa unchanged by R2 | no R2 conflict |
+| Main (`origin/main`) | `484b4b28f51292eb0414a63cf0d50bb59a59807c` | `api.py`, `bridge.py`, `package-live.py`, `verify-fedora-phone-rootfs.py`, rootfs builder and GPU manifest auto-merge; no MediaStore or camera-provider overlap | **clean** (exit 0) |
+| CAMAGEDDON M22B (`origin/cs/camageddon-m22b-final`) | `2f70e1f1508d87eef2f95b99bf8b8361cb865501` | camera drivers, `camera-rawcap.c` and camera docs/tests; does not touch `nuxel_camera_provider.py` or the R5 packaged files | **clean** (exit 0) |
+| BOOTAGEDDON (`origin/cs/daily-driver-boot-optimize`) | `955a1f12a42a3f10299858cfd27496e41547d253` | `nuxel-bridge.service`, NFC/notifications units, `nuxel-bootmode-oneshot.service`; no R5 file overlap; R5 adds no boot unit or PipeWire restart | **clean** (exit 0) |
+| USB-C / USBAGEDDON (`origin/cs/pwn-usbc-final`) | `09b2a11af93097bfb10318f8f7bde5d1449d794b` | `api.py` and `nuxel-audio-route.sh` auto-merge; its independent `kernel/s10plus/build-kernel.sh` conflict is unrelated to SMOOTHAGEDDON | **exit 1 only at `kernel/s10plus/build-kernel.sh`**; no SMOOTHAGEDDON-file conflict |
+| Earpiece / EARAGEDDON (`origin/cs/pwn-ear-final`) | `3fcca810a065a11da081596de963395184e1606c` | `api.py`, `bridge.py`, audio route and rootfs builder auto-merge in separate hunks; review radio/audio service ordering when combining; R5 does not restart PipeWire/WirePlumber | **clean** (exit 0) |
+| TELEPHONAGEDDON (`origin/cs/pwn-tel-in-final`) | `5ef963e347e9433962b955e2fb12d8bff7c9ab8b` | `package-live.py` and rootfs builder auto-merge; launcher `apps.js` / `lockscreen-controls.js` changes are outside R5's launcher files | **clean** (exit 0) |
 
-**Combined regression checklist** (future consolidated main): see
-`SMOOTHAGEDDON-PHYSICAL-FINISHER.md` §5.
+**Shared-area review:**
+
+* **Bridge APIs:** main, EARAGEDDON and USBAGEDDON add call/radio/lock-controls
+  RPC/DBus hunks while SMOOTHAGEDDON changes Gallery/MediaStore HTTP paths.
+  `git merge-tree` auto-merges them cleanly against `e4222ac2`; the final
+  combined tree must rerun HTTP/DBus authorization and call/telephony gates.
+* **MediaStore:** `media_store.py` is changed only by SMOOTHAGEDDON; none of the
+  five inspected mission branches modify it.
+* **Release packaging:** main and TELEPHONAGEDDON touch `package-live.py` /
+  rootfs packaging; SMOOTHAGEDDON's seven-file package and live/rootfs parity
+  hooks auto-merge, but the combined builder must be re-run before a combined
+  release.
+* **Camera provider:** M22B changes native camera drivers/docs, not the Python
+  provider; R5's provider change is host/CI portability only and keeps the
+  target `use-bufferpool=false` pipeline.
+* **Session configuration / PipeWire:** BOOTAGEDDON changes session/boot units;
+  USBAGEDDON and EARAGEDDON change audio route helpers. SMOOTHAGEDDON adds no
+  PipeWire/WirePlumber/session unit change and does not restart shared audio or
+  telephony during deployment.
+* **Integration status:** combined integration remains **PENDING**; no
+  authoritative feature branch was merged. The only observed conflict is
+  USBAGEDDON's unrelated kernel build script and does not block standalone
+  SMOOTHAGEDDON offline certification.
