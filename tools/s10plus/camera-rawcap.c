@@ -347,7 +347,21 @@ int main(int argc, char **argv){
            ts_span, ts_span>0 ? (double)measured/(ts_span/1e6) : 0);
     printf("RESULT steady_elapsed=%.3f steady_fps=%.2f\n", el_steady,
            measured>1 && el_steady>0 ? measured/el_steady : 0);
-    if(hash_every>0){ int uniq=0; for(int i=ramp;i<got;i++) if(hashv[i]) uniq++; printf("RESULT sampled=%d\n",uniq); }
+    if(hash_every>0){
+        int sampled=0, distinct=0;
+        /* Bound the uniqueness check independently of a 600-second capture.
+         * Count actual sampled hashes, not merely nonzero hash entries. */
+        unsigned long long seen[64];
+        for(int i=ramp;i<got;i++) if(hashv[i]){
+            sampled++;
+            if(sampled<=64){
+                int found=0;
+                for(int j=0;j<distinct;j++) if(seen[j]==hashv[i]){ found=1; break; }
+                if(!found) seen[distinct++]=hashv[i];
+            }
+        }
+        printf("RESULT sampled=%d distinct_first64=%d\n",sampled,distinct);
+    }
 
     if(want_still){
         char side[512];

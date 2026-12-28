@@ -1,6 +1,11 @@
 # CAMAGEDDON — Authoritative Current State (single source of truth)
 
-**Last updated: 2026-12-27 (FLASHBANG R4 CSIS-overflow fix + 60 FPS qualification).**
+**Last updated: 2026-12-28 (M22B R7 offline checkpoint; physical status remains at R6).**
+
+R7 source adds an opt-in GPU-to-MemFd path and a resumable RAW gate runner;
+neither has been deployed or physically qualified. Both known handset SSH
+endpoints timed out. The exact work, evidence limits and next executable
+actions are in `mission22b-r7-delta-ledger.md`. The MemFd 30 FPS guard remains.
 
 This is the single authoritative current-state document for the CAMAGEDDON
 camera programme. Historical mission ledgers (`pwn-cam-final-current-state.md`,
