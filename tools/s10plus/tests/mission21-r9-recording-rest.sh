@@ -30,7 +30,7 @@ for c in $(seq 1 5); do
     | python3 -c 'import json,sys;print(json.load(sys.stdin).get("recording_id",""))')
   if [[ ${#RID} != 32 ]]; then echo "cycle $c: start failed rid=$RID" | tee -a "$out/run.txt"; fail=1; continue; fi
   sleep 3
-  part=$(ls -t "$VIDEOS"/*.part 2>/dev/null | head -1)
+  part=$(find "$VIDEOS" -maxdepth 1 -type f -name '*.part' -printf '%T@ %p\n' 2>/dev/null | sort -n | tail -1 | cut -d' ' -f2-)
   s1=0; s2=0
   if [[ -n $part ]]; then s1=$(stat -c %s "$part" 2>/dev/null || echo 0); sleep 4; s2=$(stat -c %s "$part" 2>/dev/null || echo 0); fi
   echo "cycle $c: rid=$RID part=$(basename "${part:-none}") growth=$((s2-s1)) bytes/4s" | tee -a "$out/run.txt"
