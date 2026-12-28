@@ -83,6 +83,13 @@ class Native(unittest.TestCase):
                 'filesink name=clip', 'filesink name=clip location=' + str(clip))
             gst_library = ctypes.util.find_library("gstreamer-1.0")
             if not gst_library:
+                import shutil
+                gst_bin = shutil.which("gst-launch-1.0")
+                if gst_bin:
+                    candidate = Path(gst_bin).resolve().parent.parent / "lib/libgstreamer-1.0.dylib"
+                    if candidate.is_file():
+                        gst_library = str(candidate)
+            if not gst_library:
                 self.skipTest("GStreamer C library unavailable on this host")
             lib = C.CDLL(gst_library)
             ptr = C.c_void_p

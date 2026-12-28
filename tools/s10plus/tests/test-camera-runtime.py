@@ -757,14 +757,14 @@ class TelephotoPolicy(unittest.TestCase):
                       rt)
         self.assertIn("tele_shared_clock_param(True)", rt)
         self.assertIn("tele_shared_clock_param(False)", rt)
-        self.assertIn("SENSOR_3M3 = 'd7241d42d337511c98c7bc51a1d2f5aa3ba9fea4c21f04242f83cb2dc9dc5134'", rt)
+        self.assertIn("SENSOR_3M3 = 'a81850194e95b5e9f072f16d500a174ad305585af418e1bca00c26dd92422814'", rt)
         # 3M3 CSIS stream contract is source-backed (config_module_3m3[5]).
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
-        self.assertIn('"samsung,s5k3m3") && fmt->width == 2016 && fmt->height == 1512 &&',
-                      cs)
-        self.assertIn('link_freq == 598000000 && c->lanes == 4', cs)
+        self.assertIn('case CSIS_SENSOR_3M3:', cs)
+        self.assertIn('if (lanes != 4 || link_freq != 598000000)', cs)
+        self.assertIn('return (width == 2016 && height == 1512)', cs)
         self.assertIn('ISP_DUAL_PIXEL | (MIPI_DT_RAW10 << 2) | 1', cs)
-        self.assertIn('(736 << 16) | 128', cs)
+        self.assertIn('c->tail_h) << 16) | c->tail_w', cs)
         # Mission 09 qualifies the front S5K3J1 on the same csis2 receiver
         # (Aux), so the shared notifier must wait for it. Mission 10 adds the
         # S5K4HA on its own receiver (17090000); every endpoint is gated by
@@ -798,9 +798,12 @@ class TelephotoPolicy(unittest.TestCase):
         # 3J1 CSIS stream contract is source-backed (config_module_3j1[2]),
         # VC_ONLY/PD_NONE sharing the 3P9 receiver register model.
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
-        self.assertIn('"samsung,s5k3j1") && fmt->width == 1824 && fmt->height == 1368 &&', cs)
-        self.assertIn('link_freq == 903500000 && c->lanes == 4', cs)
-        self.assertIn('} else if (c->mode3p9 || c->mode3j1 || c->mode4ha) {', cs)
+        self.assertIn('case CSIS_SENSOR_3J1:', cs)
+        self.assertIn('if (link_freq != 903500000)', cs)
+        self.assertIn('(width == 1824 && height == 1368)', cs)
+        self.assertIn('} else if (c->pd_tail) {', cs)
+        self.assertIn('writel(ISP_QUAD_PIXEL | (MIPI_DT_RAW10 << 2) | 1,', cs)
+        self.assertIn('writel((c->tail_h << 16) | c->tail_w,', cs)
         # Runtime hand-off: 2-0010 is the physical client name for adapter 2.
         rt = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
         self.assertIn("front_shared_clock_param", rt)
@@ -834,8 +837,9 @@ class FrontAuxPolicy(unittest.TestCase):
         self.assertIn('278200000, 488500000,', src)
         self.assertNotIn('278200000, 977000000', src)
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
-        self.assertIn('"samsung,s5k4ha") && fmt->width == 3104 && fmt->height == 2326 &&', cs)
-        self.assertIn('link_freq == 488500000 && c->lanes == 2', cs)
+        self.assertIn('case CSIS_SENSOR_4HA:', cs)
+        self.assertIn('return lanes == 2 && link_freq == 488500000 &&', cs)
+        self.assertIn('height == 2326 || height == 1746', cs)
         self.assertIn('samsung,phy-split-2lane', cs)
         self.assertIn('csis_phy_configure_split2', cs)
         self.assertIn('csis_policy_armed("s5k_cis_front_aux_armed")', cs)

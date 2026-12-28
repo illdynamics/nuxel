@@ -119,7 +119,7 @@ RECORD = (
     "vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000 ! "
     "queue ! mux. pulsesrc name=mic ! queue max-size-buffers=5 ! audioconvert ! "
     "audioresample ! audio/x-raw,rate=48000,channels=2,format=S16LE ! "
-    "fdkaacenc bitrate=128000 ! queue ! mux. webmmux name=mux ! "
+    "opusenc bitrate=128000 ! queue ! mux.audio_0 webmmux name=mux ! "
     "filesink name=clip"
 )
 

@@ -22,6 +22,10 @@ ORDER = ("rear_main", "rear_wide", "rear_tele", "front_main", "front_aux")
 SHORT = (1, 8, 30, 120, 300)
 R5_RAW_HASHES = {"s5k-cis": "c329e07d496e9d6dbdd51973d975b5be59cb33464ecdfa3756368b250d06c623",
                  "exynos9820-csis": "29bd4fcdc0c61f259ff466b867a6970df658d67094ddedc8e058a7650a94d01f"}
+# R7's bounded A06 first light used these exact experimental modules.  The
+# historical A06 FAIL describes the old VC1 geometry, not this candidate.
+R7_A06_HASHES = {"s5k-cis": "4d3c3bc33f6f109c756e3274a70962e8ec3ae4066b8d05f6f5b8163ab59ef0f9",
+                 "exynos9820-csis": "06833864f276f9ab0b77d5c386016c13a28d75e83342db725658ba256a4920df"}
 R5_FIRMWARE_HASHES = {
     "s5k2l4.s5k": "4293e0b9f1f66833368e30739be468509e300882a74479f68aad354a94185f62",
     "s5k3p9.s5k": "496c10f6e4c6b6e85c8b9f3a68212a3244a57d3aca3a8e4019c83b0a29fd9ec7",
@@ -101,7 +105,7 @@ def parse_result(output, frames, nominal, w, h, min_seconds=0):
           (frames < 8 or float(values["steady_fps"]) >= nominal * 0.90) and
           float(values["steady_elapsed"]) >= min_seconds and
           int(values["sampled"]) >= min(frames, 8) and
-          int(values["distinct_first64"]) >= min(frames, 8))
+          int(values["distinct_first64"]) >= min(frames, 64))
     return ok, values, "" if ok else "RAW count/geometry/cadence/error gate failed"
 
 
@@ -144,6 +148,12 @@ def r5_raw_matches(live):
     return True
 
 
+def module_hashes_match(live, expected):
+    return all(any(k.endswith("/" + module + ".ko") and v == digest
+                   for k, v in live["artifacts"].items())
+               for module, digest in expected.items())
+
+
 def safe_resources(state):
     free = state["cma"].get("CmaFree", "0 kB").split()[0]
     if int(free) < 16384:
@@ -174,12 +184,14 @@ def main():
     if not mode:
         ap.error("mode absent from matrix")
     hist = history().get(args.mode, {})
-    if hist.get("status") in ("FAIL", "SOURCE_GATED") or "ENUM" in mode.get("stream_state", "") and hist.get("status") == "SOURCE_GATED":
+    if hist.get("status") == "SOURCE_GATED" or (hist.get("status") == "FAIL" and args.mode != "3M3-A06"):
         ap.error("mode is failed or source gated; no capture authorized")
     needed = gates(mode)
     if not needed:
         ap.error("burst or noncontinuous mode requires its source-specific contract")
     live = snapshot() if args.run else None
+    if args.run and args.mode == "3M3-A06" and not module_hashes_match(live, R7_A06_HASHES):
+        ap.error("A06 requires the exact R7 experimental CIS and CSIS artifacts")
     done = {r["gate"] for r in records(args.evidence)
             if r.get("mode") == args.mode and r.get("pass") and live and
             same_artifacts(r.get("identity", {}), live) and r.get("gate") in needed}
@@ -189,6 +201,8 @@ def main():
             reused.update([f"capture_{n}" for n in SHORT] + ["cycles_10", "sustain_60s"])
         if args.mode == "2L4-A01":
             reused.update(["sustain_600s", "cycles_20", "immediate_restarts_10"])
+    if live and args.mode == "3M3-A06" and module_hashes_match(live, R7_A06_HASHES):
+        reused.update(f"capture_{n}" for n in SHORT)
     done.update(reused)
     missing = [g for g in needed if g not in done]
     print(json.dumps({"mode": args.mode, "role": mode["role"], "historical": hist,
