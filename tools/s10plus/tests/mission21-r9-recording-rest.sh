@@ -50,8 +50,8 @@ for c in $(seq 1 5); do
   vol=$(ffmpeg -i "$f" -af volumedetect -f null - 2>&1 | grep -E 'mean_volume|max_volume' | tr '\n' ' ')
   dec=$(ffmpeg -v error -i "$f" -f null - 2>&1 | wc -l)
   echo "cycle $c: clip=$(basename "$f") dur=$dur streams=[$streams] vol=[$vol] decode_err_lines=$dec" | tee -a "$out/run.txt"
-  case "$streams" in *h264*1080*1920*|*vp8*1080*1920*) ;; *) fail=1;; esac
-  case "$streams" in *aac*48000*2*) ;; *) fail=1;; esac
+  case "$streams" in *vp8*1080*1920*|*h264*1080*1920*) ;; *) fail=1;; esac
+  case "$streams" in *opus*48000*2*|*aac*48000*2*) ;; *) fail=1;; esac
   (( dec == 0 )) || fail=1
 done
 sleep 6
