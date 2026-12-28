@@ -7,7 +7,7 @@
 # on beyond2lte.
 set -u
 [[ $(tr -d '\0' </proc/device-tree/model) == *BEYOND2LTE* ]] || { echo wrong-board >&2; exit 2; }
-out=/root/m21-r9-recording-$(date +%Y%m%dT%H%M%S); mkdir -m 700 -p "$out"
+out=/root/m21-r9-recording-$(date +%Y%m%dT%H%M%S)-vp8; mkdir -m 700 -p "$out"
 VIDEOS="/var/lib/nuxel/media/videos/Nuxel Camera"
 boot=$(cat /proc/sys/kernel/random/boot_id)
 printf 'boot=%s isp=%s bridge_api=%s start=%s\n' "$boot" \
