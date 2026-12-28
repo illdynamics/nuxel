@@ -332,4 +332,14 @@ See `docs/camera/mission22b-physical-acceptance.md` for current evidence.
 
 ## M22B R5 continuation — 2026-12-28
 
-The R4 candidate is runtime deployed under a candidate-specific approval manifest with fresh rollback `/root/m22b-r5-rollback-20261228T1604/`. Five baseline 30-frame regressions and clean eight-buffer 60 s RAW runs on 3P9-A13, 4HA-A06 and 3J1-A20 are recorded in physical acceptance §11. Corrected BA10 still decode and sensor-subdevice exposure/gain readback yielded native 3J1-A12 and 2L4-A08 RAW16/DNG files outside Git. Full still, control, GPU, recording, app and 3M3-A06 gates remain open; rear-main 600 s rerun is in progress. Historical estimates above are superseded by the 61-row R5 delta ledger. No boot write/reboot/TWRP flash.
+The R4 candidate was runtime deployed under a candidate-specific approval manifest with fresh rollback `/root/m22b-r5-rollback-20261228T1604/`. Five baseline 30-frame regressions, clean eight-buffer 60 s RAW runs on 3P9-A13, 4HA-A06 and 3J1-A20, and a clean 36,000-frame/599.551 s 2L4-A01 RAW run are recorded in physical acceptance §11. Corrected BA10 decode and DNG tags yielded native RAW16/DNG/JPEG files for all five sensors, 50 distinct DNG still captures with 50 clean baseline returns, and physical exposure/gain response on all five. New 3P9-A13 GPU/DMA-BUF transport delivered a clean 112.0 fps producer run for 64.471 s; full application and recording qualification remains open. 3M3-A06 VC1 tail VRESOL mismatch remains unresolved. Historical estimates above are superseded by the 61-row R5 delta ledger. No boot write/reboot/TWRP flash.
+
+R5 final delta: the corrected DNG CFA writer passed a second 50/50 still
+capture/return set, and 2L4-A08 passed an isolated 60 s 1920x1080 GPU and
+DMA-BUF run. Video-only 2L4-A01→MemFd→OpenH264 encoded 29.77 fps from a
+native 60 fps source; 1080p60 recording is not qualified. The legacy rollback
+CSIS-first reload failed to create the shared/front receiver nodes; loading
+the R5 CIS before CSIS restored all four receivers. Final five baseline
+30-frame regressions passed, candidate high-load gates are off, and the normal
+provider logged idle STREAMOFF. Full M22 physical and application acceptance
+remains open; details in physical acceptance §11.3–11.6.

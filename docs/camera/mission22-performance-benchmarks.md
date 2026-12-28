@@ -8,6 +8,7 @@ application, preview, or recording result.
 | Sensor / mode | Test | Measured source cadence | Gaps / errors | Evidence |
 | --- | --- | ---: | --- | --- |
 | 2L4-A01 4032×2268 | R4 600 s, 4 buffers, 36,004 frames | 60.04 fps | 7 steady sequence gaps, 8 driver drops; zero fatal/receiver/DMA errors | physical acceptance §10.11 |
+| 2L4-A01 4032×2268 | R5 599.551 s, 8 buffers, 36,000 frames | 60.04 fps | zero sequence gaps, drops, receiver/DMA errors | physical acceptance §11, private `2l4-a01-600s.log` |
 | 3P9-A13 1152×864 | R5 60.025 s, 8 buffers, 6,720 frames | 111.95 fps | zero gaps/timeouts/bad/errored buffers | physical acceptance §11 |
 | 4HA-A06 768×576 | R5 59.933 s, 8 buffers, 7,200 frames | 120.13 fps | zero gaps/timeouts/bad/errored buffers | physical acceptance §11 |
 | 3J1-A20 3968×2232 | R5 59.936 s, MODE_SELECT=18, 8 buffers, 3,600 frames | 60.06 fps | zero gaps/timeouts/bad/errored buffers | physical acceptance §11 |
@@ -17,15 +18,38 @@ four buffers yielded five steady gaps; eight buffers yielded zero. R4 front
 auxiliary A06 and front main A20 also had starvation gaps with four buffers;
 their R5 eight-buffer runs were clean. This identifies inadequate queue depth
 for the lightweight capture consumer in those runs. The production ISP source
-currently requests 12 V4L2 buffers (`nuxel-isp.c` `NBUF`); that pipeline still
-needs its own matched high-resolution/high-FPS measurement.
+requests 12 V4L2 buffers (`nuxel-isp.c` `NBUF`). R5 measured its unchanged
+binary on new ultrawide A13 through GPU and PipeWire as recorded below;
+other new modes still need matched measurements.
 
-R5 rear-main eight-buffer 600 s rerun is in progress at the §11 partial
-checkpoint, with a durable device log at
-`/root/m22b-r5-private-evidence/2l4-a01-600s.log`.
+R5 rear-main eight-buffer 600 s rerun passed the strict RAW endurance subgate;
+its durable device log is
+`/root/m22b-r5-private-evidence/2l4-a01-600s.log`. Remaining rear-main
+application and recording lifecycle gates prevent full 60 fps certification.
 
-No matched RAW→GPU→PipeWire→DMA-BUF/MemFd→application→display→software encode
-profile has yet been measured for the new modes. Latency, unique frames per
-stage, CPU/GPU usage, copies, buffer lifetime and software recording limits
-remain open. Historical M21 results apply only to their original configuration.
-No 4K60 recording or universal zero-copy claim is made.
+| New-mode 3P9-A13 stage | R5 measurement | Scope |
+| --- | --- | --- |
+| RAW→GPU ISP | 7,218 frames / 64.471 active s = 112.0 fps; zero sequence gaps | Isolated `wide-isp-clean.log` |
+| GPU→PipeWire DMA-BUF | zero GPU drops, PipeWire no-buffer events, RAW copies or publication copies; 12 V4L2 buffers | Same isolated run; installed ISP SHA-256 `1068098a…` |
+| PipeWire→GStreamer DMA-BUF client | 6,720 buffers / 64.484 s = 104.2 delivered fps, EOS | `wide-dma6720-clean.log`; delivery below sensor cadence |
+| Content sample | 32/32 distinct hashes, 32/32 DMA-BUF memories, monotonic PTS | `wide-unique.log`; no whole-run uniqueness claim |
+| Plain NV12 MemFd→software encode | 240 native 1152×864 MP4 frames / 4.437 s = 54.1 fps container average; 239 decoded, 236 unique decoded | `wide-240.mp4`, `wide-encode.log`; video only, NV12→I420 copy, not a 112 fps recording pass |
+
+New-mode displayed preview, application and recording profile qualification,
+stage latency, CPU/GPU utilization, complete buffer ownership and 600 s
+endurance remain open. Historical M21 results apply only to their original
+configuration. No 4K60 recording or universal zero-copy claim is made.
+
+R5 also measured 2L4-A08 4032x3024@24 native input through the unchanged GPU
+ISP to 1920x1080 NV12 DMA-BUF: 1,462 RAW source frames and 1,461 published
+frames in 60.806 s (24.0 fps), with zero source gaps/GPU drops/PipeWire
+no-buffer events/RAW or publication copies. The client consumed 1,440 frames
+in 60.989 s (23.61 fps), and 32/32 separate samples were unique DMA-BUF frames
+with monotonic PTS. See physical acceptance §11.4 and private `mainhi-*.log`.
+
+The 2L4-A01 60 fps RAW input to OpenH264 probe selected MemFd fallback and
+the installed 30 fps compatibility guard: 3,898 source frames/64.805 s,
+1,946 processed at 30.0 fps, 1,927 encoded in 64.737 s (29.77 fps), 33/33
+distinct decoded sample hashes, with one RAW and publication copy per
+processed frame. It was video-only and the encoder logged an EOS warning.
+1080p60 recording is not qualified; see physical acceptance §11.5.

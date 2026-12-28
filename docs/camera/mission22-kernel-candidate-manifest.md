@@ -172,3 +172,19 @@ rollback directory and updated for these exact installed module/firmware
 hashes. It retained the live kernel/config/overlay and other module hashes;
 its verification passed during supported rear telephoto switching. No boot
 write, reboot or TWRP flash was used.
+
+## R5 final load-order and safe idle configuration
+
+The CSIS driver's DT endpoint selection calls exported CIS policy symbols at
+CSIS probe. After unbinding camera clients and unloading both modules, load
+`s5k-cis.ko` **before** `exynos9820-csis.ko`. A CSIS-first reload on this
+boot omitted the `17050000` and `17090000` receiver nodes with `-EINVAL`,
+even with the correct artifact hashes. CIS-first restored all four receiver
+nodes and final five baseline 30-frame captures. The final installed hashes
+are the R5 candidate table above; the approval manifest pins those exact
+module and five firmware hashes. The final CIS load has `rear_main_60=N` and
+`maximum_modes=N`; the provider selects baseline roles and idles STREAMOFF
+after five seconds. The legacy snapshot remains at
+`/root/m22b-r5-rollback-20261228T1604/`, but its CSIS-first restoration
+attempt is not credited as a five-sensor baseline pass. See physical
+acceptance §11.6. No boot write, reboot or flash.

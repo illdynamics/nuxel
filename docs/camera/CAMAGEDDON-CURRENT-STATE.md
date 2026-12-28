@@ -85,4 +85,16 @@ Mission 22 offline scope; M22B is 0% → Mission 22 combined ≈ 37–40%.
 
 ## M22B R5 live checkpoint — 2026-12-28
 
-Earlier M22B 0% and wrong-config entries above are historical. The exact R4 candidate (`s5k-cis c329e07d…`, `exynos9820-csis 29bd4fcd…`) was runtime deployed on live kernel #18 with a fresh rollback at `/root/m22b-r5-rollback-20261228T1604/`. All five baselines passed R5 30-frame zero-gap regressions. Three R4 starvation-affected RAW 60 s runs (3P9-A13, 4HA-A06, 3J1-A20) passed with eight buffers. Two native RAW16/DNG still files were physically written; full still qualification remains open. Rear-main A01 600 s eight-buffer rerun is in progress. 3M3-A06 PDAF-tail mismatch and cross-layer gates remain open. No reboot, flash, or release. Current evidence: `mission22b-physical-acceptance.md` §11 and `mission22b-r5-delta-ledger.md`.
+Earlier M22B 0% and wrong-config entries above are historical. The exact R4 candidate (`s5k-cis c329e07d…`, `exynos9820-csis 29bd4fcd…`) was runtime deployed on live kernel #18 with a fresh rollback at `/root/m22b-r5-rollback-20261228T1604/`. All five baselines passed R5 30-frame zero-gap regressions. The three R4 starvation-affected RAW 60 s runs (3P9-A13, 4HA-A06, 3J1-A20) passed with eight buffers. Rear-main A01 passed a 36,000-frame/599.551 s RAW run at 60.04 fps with zero gaps or receiver/DMA errors. Five native RAW16/DNG/JPEG file subgates, 50/50 DNG still capture and baseline return cycles, and five exposure/gain physical response checks passed. New ultrawide A13 completed an isolated 64.471 s 112.0 fps GPU/DMA-BUF producer run with zero gaps/drops/copies; the DMA-BUF client received 6,720 buffers. Full still optics, 3M3-A06 PDAF-tail mismatch, controls, recording and application gates remain open. No reboot or flash. Current evidence: `mission22b-physical-acceptance.md` §11 and `mission22b-r5-delta-ledger.md`.
+
+Final R5 checkpoint: corrected CFA-tag DNG writer passed a second 50/50
+physical capture and baseline return cycle set. Isolated 2L4-A08 native
+4032x3024→GPU→1920x1080 DMA-BUF transport published 1,461 frames in
+60.806 s; 32/32 samples were unique. A video-only 2L4-A01→MemFd→OpenH264
+probe encoded 1,927 1080p frames in 64.737 s (29.77 fps); the installed
+MemFd guard reduced the 60 fps sensor input to 30 fps output, so 1080p60
+recording remains unavailable. Final safe handset state uses the R5 module
+hashes with `rear_main_60=N maximum_modes=N`; all five baseline 30-frame
+regressions passed after CIS-before-CSIS loading. The normal provider is
+active and logged five-second idle STREAMOFF. No test lease, reboot or flash;
+§11.6 records exact hashes and logs. M22 remains BLOCKED.

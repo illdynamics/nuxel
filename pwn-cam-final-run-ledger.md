@@ -3784,3 +3784,21 @@ deployment + §04/§05 qualification can start. Full detail in
 ## 2026-12-28 — M22B R5 live checkpoint
 
 USB SSH `ssh -p 2022 root@10.100.10.1`; boot `7e55a02b-a982-493d-a48b-a32976b4ed99`; kernel #18. Fresh rollback `/root/m22b-r5-rollback-20261228T1604/`. R4 candidate hashes: CIS `c329e07d…`, CSIS `29bd4fcd…`, installed and approved by candidate-specific runtime manifest. Five baseline `rawcap3 30 4 /dev/videoN 4 0` regressions: 30/30, zero gaps/errors each. R5 clean eight-buffer RAW 60 s: 3P9-A13 6720 frames 111.95 fps; 4HA-A06 7200 frames 120.13 fps; 3J1-A20 3600 frames 60.06 fps; zero gaps/errors each. Fixed `camera-rawcap.c` BA10 unpacking and sensor-subdevice exposure/gain readback; seven still tests pass; physical native 3J1-A12 and 2L4-A08 RAW16/DNG private files captured. Rear-main A01 600 s eight-buffer rerun in progress; §11 physical acceptance is authoritative. No reboot/flash. Handset owned by test session, not released at checkpoint.
+
+### R5 final checkpoint, 2026-12-28
+
+Physical acceptance §11.1–11.6 supersedes the partial paragraph above.
+2L4-A01 strict RAW 600 s passed 36,000 frames at 60.04 fps with zero gaps,
+drops or receiver/DMA errors. Five native RAW16/DNG/JPEG file subgates and
+exposure/gain physical response are recorded. The DNG writer's wrong CFA
+tag was corrected in tracked source; seven offline tests passed and the ARM
+diagnostic hash `a9a30755…` repeated 50/50 still capture and baseline return
+cycles. Isolated GPU/DMA-BUF 60 s subgates passed on 3P9-A13 and 2L4-A08.
+Video-only 2L4-A01→MemFd→OpenH264 encoded 1,927 1080p frames/64.737 s at
+29.77 fps, so 1080p60 recording remains unavailable. The legacy rollback
+CSIS-first reload lacked shared/front receiver nodes; CIS-before-CSIS R5
+candidate reload restored all four. Final candidate loaded with
+`rear_main_60=N maximum_modes=N`; five 30-frame baseline captures passed and
+normal provider logged five-second idle STREAMOFF. Exclusive test lease
+released. Boot ID unchanged, reboot 0, TWRP 0. M22 physical acceptance remains
+BLOCKED by the per-mode and cross-layer gates in the R5 delta ledger.

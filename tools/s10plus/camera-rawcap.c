@@ -67,19 +67,19 @@ static int write_pgm(const char *path, unsigned W, unsigned H, const uint16_t *c
 }
 
 /* Minimal DNG: TIFF little-endian (II), single IFD0, uncompressed strip.
- * Tags: geometry + ColorLinearRAW(32803) + BitsPerSample=16 + DNGVersion/Backward
- * + UniqueCameraModel + CFARepeatPatternDim/CFAPattern (GRBG). Tag numbers for
- * the CFA pair validated against exiftool during M22A offline development. */
+ * Tags: geometry + ColorLinearRAW(32803) + BitsPerSample=16 + WhiteLevel=1023
+ * + DNGVersion/Backward + UniqueCameraModel + CFARepeatPatternDim/CFAPattern (GRBG). Tag numbers for
+ * the CFA pair validated against exiftool. */
 static int write_dng(const char *path, unsigned W, unsigned H, const uint16_t *codes,
                      const char *model){
     /* IFD layout mirrors exiftool's canonical DNG encoding (validated offline):
-     * header 8B; IFD at 8: u16 count + n*12 + u32 next; n=13 tags sorted ascending.
+     * header 8B; IFD at 8: u16 count + n*12 + u32 next; n=15 tags sorted ascending.
      * All values inline except UniqueCameraModel ASCII (count>4 -> offset after IFD).
-     * CFAPattern 0x8172 type=2 count=4 inline {0,1,2,1} = GRBG (G=0,R=1,B=2).
+     * CFAPattern 0x828E type=1 count=4 inline {1,0,2,1} = GRBG (R=0,G=1,B=2).
      * DNGVersion 0xC612 / DNGBackwardVersion 0xC613 type=1(BYTE) count=4 inline. */
-    unsigned ntags = 13;
-    unsigned ifd_end = 8 + 2 + ntags*12 + 4;              /* 170 */
-    unsigned model_off = ifd_end;                         /* 170 */
+    unsigned ntags = 15;
+    unsigned ifd_end = 8 + 2 + ntags*12 + 4;              /* 194 */
+    unsigned model_off = ifd_end;                         /* 194 */
     unsigned mlen = (unsigned)strlen(model) + 1;
     unsigned data_off = model_off + mlen;
     unsigned strip_bytes = W*H*2u;
@@ -90,7 +90,7 @@ static int write_dng(const char *path, unsigned W, unsigned H, const uint16_t *c
 
     unsigned char *ifd = buf + 8;
     /* entries sorted by tag number: type 3=SHORT,4=LONG,2=BYTE/ASCII */
-    struct { unsigned tag, type, count; unsigned long val; } e[13] = {
+    struct { unsigned tag, type, count; unsigned long val; } e[15] = {
         {0x0100, 4, 1, W},                 /* ImageWidth */
         {0x0101, 4, 1, H},                 /* ImageLength */
         {0x0102, 3, 1, 16},                /* BitsPerSample */
@@ -100,10 +100,12 @@ static int write_dng(const char *path, unsigned W, unsigned H, const uint16_t *c
         {0x0115, 3, 1, 1},                 /* SamplesPerPixel */
         {0x0116, 4, 1, H},                 /* RowsPerStrip */
         {0x0117, 4, 1, strip_bytes},       /* StripByteCounts */
-        {0x8172, 2, 4, 0},                 /* CFAPattern GRBG inline: G R / B G = {0,1,2,1} */
+        {0x828D, 3, 2, 0x00020002UL},      /* CFARepeatPatternDim = 2x2 */
+        {0x828E, 1, 4, 0},                 /* CFAPattern GRBG inline: G R / B G = {1,0,2,1} */
         {0xC612, 1, 4, 0x00000401UL},      /* DNGVersion = 1.4.0.0 inline bytes {1,4,0,0} */
         {0xC613, 1, 4, 0x00000101UL},      /* DNGBackwardVersion = 1.1.0.0 inline {1,1,0,0} */
         {0xC614, 2, mlen, model_off},      /* UniqueCameraModel (ASCII, out-of-line) */
+        {0xC61D, 4, 1, 1023},              /* WhiteLevel: RAW10 codes in 16-bit words */
     };
     unsigned short *p = (unsigned short *)ifd;
     p[0] = ntags;
@@ -111,8 +113,8 @@ static int write_dng(const char *path, unsigned W, unsigned H, const uint16_t *c
         unsigned char *en = ifd + 2 + i*12;
         put_u16le(en, e[i].tag); put_u16le(en+2, e[i].type);
         put_u32le(en+4, e[i].count);
-        if (e[i].tag == 0x8172){                         /* CFAPattern inline bytes */
-            en[8] = 0; en[9] = 1; en[10] = 2; en[11] = 1; /* GRBG row-major: G R / B G */
+        if (e[i].tag == 0x828E){                         /* CFAPattern inline bytes */
+            en[8] = 1; en[9] = 0; en[10] = 2; en[11] = 1; /* GRBG row-major: G R / B G */
         } else {
             put_u32le(en+8, e[i].val);
         }

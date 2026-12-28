@@ -110,7 +110,13 @@ rollback snapshot and matching provenance checks. All five preserved RAW
 baselines passed 30-frame zero-gap regressions. R5 closed the previously
 gapped 60 s RAW runs for 3P9-A13, 4HA-A06 and 3J1-A20 using eight queued
 buffers; full cross-layer acceptance remains open. The rear-main A01 600 s
-eight-buffer rerun was still in progress at the §11 partial checkpoint.
+eight-buffer RAW rerun completed with 36,000 frames, 60.04 fps and zero gaps,
+drops or receiver/DMA errors. Native RAW16/DNG/JPEG file subgates now exist
+for all five sensors; a corrected DNG CFA tag writer passed 50/50 new capture
+and baseline return cycles. R5 isolated GPU/DMA-BUF transport passed 60 s runs
+on 3P9-A13 and 2L4-A08, with 32/32 unique sample frames for each. Full
+optical, displayed preview, controls, recording and application acceptance
+remain open.
 `mission22b-physical-acceptance.md` §10–11 and
 `mission22b-r5-delta-ledger.md` govern current per-mode status. M22 functional
 application integration is a current gate; later M23/M24 UX work is separate.

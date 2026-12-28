@@ -1,12 +1,12 @@
 # Mission 22B — physical acceptance checkpoint
 
-Date: 2026-12-27 (Europe/Amsterdam)
+Updated: 2026-12-28 (Europe/Amsterdam)
 
 **Status: `MISSION_22_BLOCKED`**
 
-This records the entry checks and blockers, not a Mission 22 pass. No candidate module,
-firmware table, overlay, kernel or boot image was deployed. The physical
-qualification gates in §§02–19 remain open.
+Sections 1–9 record the historical 2026-12-27 entry checkpoint; R3/R4 and
+the current R5 candidate deployment and physical results are in §§10–11.
+This remains a blocked Mission 22 acceptance, with mandatory gates open.
 
 ## 1. Governing scope and evidence
 
@@ -619,5 +619,251 @@ evidence; their GRBG phase and scene content have not been independently
 validated. No full still gate is claimed. SCP retrieval, for example:
 `scp -P 2022 root@10.100.10.1:/root/m22b-r5-private-evidence/3j1-a12.dng .`.
 The per-mode disposition is in `mission22b-r5-delta-ledger.md`. Rear-main
-eight-buffer 600 s run is in progress at this checkpoint; the durable device
-output path is `/root/m22b-r5-private-evidence/2l4-a01-600s.log`.
+eight-buffer 600 s run subsequently **PASS_R5 for the strict RAW endurance
+subgate**: `rawcap3 36000 8 /dev/video0 4 0` granted eight buffers, returned
+36000 measured frames/599.551 s at 60.04 fps, zero steady/all sequence gaps,
+timeouts, bad/errored buffers. CSIS after STREAMOFF: `running=0 fatal=0`,
+`done=36005 dropped=0 dma_errors=0 receiver_errors=0`; `CmaFree=137148 kB`.
+The durable log is `/root/m22b-r5-private-evidence/2l4-a01-600s.log`, SHA-256
+`7f4a03799cf18f4a929f78168d82c3271b57307f5d34590315058684143a4ea3`.
+BIG thermal zone was observed at 39–46 °C during sampled checks, 40 °C at
+exit. No thermal protection was changed. Application reopen, recording
+cycles, still and cross-layer gates remain open, so native 60 fps is not yet
+fully qualified under the M22 contract.
+
+### 11.1 Five-sensor native RAW/DNG and basic control effects
+
+R5 physically captured one native full-resolution frame per sensor after four
+ramp frames with `camera-rawcap`; all five had zero timeouts, bad/errored
+buffers or sequence gaps. The raw pixel data is 16-bit little-endian BA10
+RAW10, without upscaling. Every DNG reports the native width/height and an
+explicit S5K sensor/mode model; a byte comparison confirmed its image strip
+equals the paired RAW16 file. The sidecars contain the sensor subdevice's
+exposure/gain readbacks and capture timestamp.
+
+| Sensor / mode | Native pixels | RAW16 SHA-256 | DNG SHA-256 | Sample variation, stride 997 |
+| --- | ---: | --- | --- | --- |
+| 2L4-A08 | 4032×3024 | `b5c70727dae57124…` | `7a6847e171284ff8…` | 36 unique, range 58–104 |
+| 3P9-A00 | 4608×3456 | `6cfaac6318ed08a7…` | `a31ebcfb615b4133…` | 104 unique, range 55–296 |
+| 3M3-A00 | 4032×3024 | `7353d06ae774e442…` | `a772f8b0d22252b1…` | 38 unique, range 49–97 |
+| 3J1-A12 | 3648×2736 | `6e72ea12617eba80…` | `f9d01a588cdf837a…` | 17 unique, range 59–81 |
+| 4HA-A00 | 3104×2326 | `3948a85977678027…` | `e51605c0c8ebbef7…` | 24 unique, range 53–229 |
+
+Final DNGs were recaptured after the tracked writer gained explicit
+`CFARepeatPatternDim=2×2` and `WhiteLevel=1023`. On the handset all five
+reported 15 sorted TIFF tags, correct native dimensions and S5K model,
+and pixel strips byte-identical to their final RAW16 partners. The earlier
+minimal 13-tag DNGs were superseded; no result from them is counted as a
+final DNG file check.
+
+For all five stored native RAW16 frames, the 10-bit codes were scaled by 64
+into FFmpeg's 16-bit Bayer input range; device FFmpeg accepted
+`bayer_grbg16le` and produced one software MJPEG still per sensor. The first
+unscaled trial produced a nearly black JPEG and was replaced after visual
+inspection. `ffprobe`
+confirmed the JPEG widths/heights above (4032×3024, 4608×3456,
+4032×3024, 3648×2736, 3104×2326) with no rescale. The JPEG SHA-256
+prefixes in row order are `33e4a3dc`, `c0e6f061`, `05397de1`, `8e05e5b9`,
+`8b787b8f`; files have the matching `.jpeg` base names in the private
+evidence directory. These are native resolution software encodes from the
+physical RAW frames, not application or Gallery captures.
+
+The dim scene limits optical conclusions, particularly on the two front
+sensors. The corrected 3P9 JPEG visibly contains dim tree and window
+outlines, establishing scene content for that one file. These are native
+RAW/DNG/JPEG file and metadata subgates only. Physical still transitions are
+recorded in §11.2; application preview restore, Bayer phase, orientation and
+optical content qualification remain open. Private evidence is outside Git at
+`/root/m22b-r5-private-evidence/` and the matching workstation directory
+`/Users/wicked/x/m22b-r5-private-evidence/`. Retrieval example:
+`scp -P 2022 'root@10.100.10.1:/root/m22b-r5-private-evidence/*.dng' .`.
+
+R5 also measured physical exposure/gain response on all five sensors using
+native RAW16 frames and restored every changed control. Exact ranges,
+95th-percentile sample results and private evidence filenames are in
+`mission22-hardware-controls.md` §R5. No other hardware-control gate is
+credited from API readback alone.
+
+### 11.2 Full-resolution still transitions and new-mode transport
+
+With the same corrected `camera-rawcap` binary (`ba1b4a5d…`), R5 ran ten
+full-resolution DNG captures per sensor through the guarded runtime switch.
+Each capture followed four ramp frames, saved a native DNG in `/run`, then
+returned to a 30-frame zero-gap baseline V4L2 stream. The ten DNG hashes
+were distinct for each sensor. The front auxiliary maximum and baseline are
+the same 3104×2326 mode, so its ten cycles test stop/restart and file output,
+not a geometry change. All 50 still file captures and 50 baseline returns
+passed; per-cycle full SHA-256 values are in private
+`still-transitions-ROLE.log` on the handset and matching workstation private
+directory. These are physical V4L2 mode transitions; they do not establish
+application preview restoration or Gallery publication.
+
+| Role | Full still mode → baseline mode | DNG captures / distinct hashes | Clean 30-frame returns |
+| --- | --- | ---: | ---: |
+| rear_main | 2L4-A08 4032×3024 → A05 2016×1512 | 10 / 10 | 10 / 10 |
+| rear_wide | 3P9-A00 4608×3456 → A10 2304×1728 | 10 / 10 | 10 / 10 |
+| rear_tele | 3M3-A00 4032×3024 → A05 2016×1512 | 10 / 10 | 10 / 10 |
+| front_main | 3J1-A12 3648×2736 → A14 1824×1368 | 10 / 10 | 10 / 10 |
+| front_aux | 4HA-A00 3104×2326 → A00 3104×2326 | 10 / 10 | 10 / 10 |
+
+For new-mode transport, a private diagnostic pinned 3P9-A13 with
+`S10_CID_MODE_SELECT=14`, set both sensor and CSIS active pads to 1152×864
+and media bus code `0x300a`, and ran the unchanged installed ISP
+`1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a`
+through `nuxel-camera-runtime --switch rear_wide --command`. An initial
+STREAMON failed `-EPIPE` because the CSIS pad retained the previous
+4608×3456 still geometry; setting the matching pads resolved it. A GStreamer
+PipeWire consumer with `video/x-raw(memory:DMABuf),format=NV12` completed
+6,720 buffers in 64.484 s. The isolated ISP process reported 7,218 frames
+over 64.471 active seconds (112.0 fps), zero source gaps, zero GPU drops,
+zero PipeWire no-buffer events and zero RAW or publication copies. A separate
+32-frame GStreamer appsink sample had 32 distinct SHA-256 values, 32 DMA-BUF
+memories and monotonic PTS. The long client delivery rate was 104.2 fps,
+below the sensor rate; display latency and full-run consumer uniqueness are
+still unmeasured. Private logs: `wide-dma6720-clean.log`,
+`wide-isp-clean.log`, `wide-unique.log`, `wide-isp-unique.log`.
+
+The same new mode negotiated **MemFd fallback** with a plain NV12 GStreamer
+consumer. A separate video-only OpenH264/MP4 diagnostic finalized 240 encoded
+frames at native 1152×864 in 4.64 s; it required an NV12→I420 software
+conversion. `ffprobe` reported 240 MP4 frames over 4.437 s, with 239 decoded
+frames and 236 distinct decoded frame hashes. The ISP's MemFd compatibility
+guard deliberately reduced the source cadence; this is **not** a qualified
+112 fps recording profile or a production application recording. It has no
+microphone audio. Private evidence: `wide-240.mp4`, `wide-encode.log`. No
+displayed preview, portal/GTK/PWA/Gallery, 60/600 s recording, application
+reopen or complete A/V gate is credited.
+
+### 11.3 DNG CFA metadata correction and evidence scope
+
+R5 review found that the first five DNG files and the 50 transition-cycle
+DNG files used TIFF tag `0x8172` for `CFAPattern`. ExifTool did not report a
+CFA pattern for those files. The tracked writer now uses TIFF `0x828E`, BYTE
+indices `{1,0,2,1}` for its declared GRBG order (R=0, G=1, B=2), alongside
+`CFARepeatPatternDim=2x2` and `WhiteLevel=1023`. Seven synthetic offline
+tests pass, including an ExifTool check of `[Green,Red][Blue,Green]`. The
+cross-compiled ARM writer SHA-256 is
+`a9a30755e6a4fd3c6c1139a99c8168aff2d0e083cd3db4908fda16f45df6f5ff`;
+its installed diagnostic copy under `/root/m22b-r5-private-evidence/` has
+the same hash and passed a device synthetic write. This verifies file format,
+not the physical Bayer phase, which remains open.
+
+The original five handset captures were preserved. Private workstation
+copies named `*.cfa-fixed.dng` change only that tag ID, type and four pattern
+bytes. Each corrected file's image strip SHA-256 equals its paired physical
+`*.raw16` exactly; ExifTool reports the native dimensions, GRBG pattern,
+2x2 repeat and white level on all five. Corrected-file SHA-256 values:
+2L4-A08 `e47453592b05f0043ab31fc76c955fd08047b9d1a91d0b798e1b9d71d4f1aad0`,
+3P9-A00 `bfad868c7de7e30d4e9d8d72ead40a85ef608f80cd63937d54a1cd20d0148efb`,
+3M3-A00 `5a4d3ecd2f6314e8d76f728b9b38ff1c86dcc335fe4d930a5dc757c0b5e2b432`,
+3J1-A12 `2eb676c0926f915053bd90de59c867e6340edea49f55012575b00576fef645ff`,
+4HA-A00 `6d1a7fafde902ffdd82ac12a19be15da94a122f1c017ea1dec954a885ec48386`.
+These are metadata repairs of captured sensor data, not new physical frames.
+The previous 50 cycles still prove native frame capture, distinct content,
+mode switching and baseline return; their deleted `/run` DNG files cannot
+establish corrected per-cycle CFA metadata. The corrected writer then repeated
+the ten physical capture/return cycles on each of the five sensors through the
+guarded runtime switch. All 50 DNG hashes were distinct within their sensor;
+all 50 baseline 30-frame returns had zero gaps. Each run log records the
+corrected binary hash above. Workstation and handset private logs are named
+`still-transitions-cfa-ROLE.log`; their SHA-256 values by role are rear_main
+`c0b9c853c17cdf7d9a81dc3f5519a4b5be23296ae438ded03828ba33db02f6a5`,
+rear_wide `0c4e0a2bd0946783e14a28eb6dbea07fad3f5b5146fe93793b97e97c429d3a32`,
+rear_tele `ce49759121b3f5ebd5132943cc2efb62d2d03cb14a57850ae12ef3726547667e`,
+front_main `02995eec75e6f3f5bd0ef97312de940d9c34280e0954c241097d1fd37b841d14`,
+front_aux `29c81822cf39461ff0d1d67846c227d1d99e38a6b4a1d3e16f69664b309d3729`.
+This verifies corrected-writer physical still cycles; application preview
+restoration and sensor-specific optical Bayer phase remain open.
+
+### 11.4 Rear-main maximum native input through GPU and DMA-BUF
+
+With the same candidate modules, R5 pinned `2L4-A08` (4032x3024@24) using
+`MODE_SELECT=5` and matched both sensor and CSIS pads. The installed unchanged
+`nuxel-isp` (`1068098a…`) processed this native RAW input to 1920x1080 NV12
+GPU output; the GStreamer client explicitly negotiated DMA-BUF at 24/1.
+The 60.806 s isolated ISP run reported 1,462 source frames, 1,461 GPU and
+PipeWire frames, 24.0 fps published, zero source gaps, GPU drops, PipeWire
+no-buffer events and RAW/publication copies. The client received 1,440 frames
+and EOS in 60.989 s (23.61 fps delivery). The RAW DMA-BUF export granted
+eight buffers at 8,064-byte pitch; NV12 publication reported 1,920-byte
+stride. A separate 32-frame DMA-BUF client sample had 32 distinct SHA-256
+values and monotonic PTS, with 41.388–41.914 ms PTS intervals. During the
+long run the ISP sampled at 15.7% process CPU and 128,184 KiB RSS after
+37 s; the sampled BIG thermal zone was 39–42 C. These samples do not prove
+whole-run uniqueness, end-to-end display latency or full CPU/GPU budget.
+Private logs: `mainhi-isp-clean.log` SHA-256 `a3c8b607a83a8c92b8755ce10f85f490646ff5414bf736df993cc1e212e4b806`,
+`mainhi-dma1440-clean.log` `4cb2c3dcd7121a2f65fd2a99f742a21e211e0a30f6c5cdcd87aa40070a6c9c2b`,
+`mainhi-unique.log` `c78558a7e5aaf314b0b26aca10a830f001dc9d596ef726aff3161021f4abefa3`.
+The first uniqueness attempt used the ultrawide 1152x864 caps and negotiated
+no frames; a retry failed because its script was unreadable to the `nuxel`
+user. The corrected caps and readable script produced the 32/32 result above.
+This is an isolated transport subgate, not displayed preview, application
+capture or recording qualification.
+
+### 11.5 Rear-main 60 fps input to software recording probe
+
+An isolated video-only probe pinned 2L4-A01 4032x2268@60 (`MODE_SELECT=3`),
+published 1920x1080 NV12, and used GStreamer OpenH264/MP4 for 64.9 s with
+graceful EOS on interrupt. The encoder's ordinary system-memory caps selected
+the installed ISP's MemFd fallback, whose explicit compatibility guard
+decimated 60 fps input to 30 fps processed output. The ISP reported 3,898
+RAW source frames over 64.805 s (60.15 fps by count), 1,946 processed frames
+at 30.0 fps, zero source gaps and PipeWire no-buffer events, 1,946 RAW copies
+and 1,945 publication copies; `gpu_frames=0`. `ffprobe` counted 1,927 H.264
+frames in a finalized 1920x1080 MP4 lasting 64.737 s (29.77 encoded fps),
+and decoded all 1,927; 33/33 evenly spaced decoded samples had distinct
+frame hashes. The file SHA-256 is
+`db58c05d3ba81b71e53a672556818e23c8c024ed684fb7109d59308bb12cda62`.
+The OpenH264 encoder emitted `cmInitParaError` during EOS, although the MP4
+was finalized and decodable; its cause and controlled recovery remain open.
+The BIG thermal sample rose to 67 C during this high-load test and was 56 C
+after it stopped; CMA recovered to 173,792 KiB. No protection was bypassed.
+Private logs: `main60-isp-encode.log` SHA-256
+`9b2cd56cbe2a9dc9627d3cf74a23b057f546a2cba1fd4d3a45a645cede6bf62a`,
+`main60-encode-gst.log` SHA-256
+`b71ac6184a1c0ffff4db7fe53501391aae7dd12a61ca45c8ae97cafcf8ddb8cb`.
+This establishes that the current MemFd software path does not sustain a
+1080p60 encoded profile. It is video-only: no microphone, application,
+Gallery, 600 s recording, repeated start/stop or A/V qualification is claimed.
+
+### 11.6 Final guarded stack and five baseline regression
+
+With M22 cross-layer gates still open, R5 attempted the fresh legacy rollback
+`/root/m22b-r5-rollback-20261228T1604/`. Its installed hashes matched the
+snapshot, but loading CSIS before CIS caused the CSIS DT endpoint parser to
+reject `17050000` and `17090000` with `-EINVAL`: its policy lookup requires
+exported CIS symbols at probe. Rear main and ultrawide baselines passed;
+telephoto/front main/front auxiliary could not start because their receiver
+nodes were absent. This failed restoration is not counted as five-sensor
+acceptance. The same load-order fault reproduced when reloading the R5 modules
+CSIS-first; the kernel logs isolated `no supported sensor endpoint in the
+device tree`. R5 then loaded CIS **before** CSIS, restoring all four receiver
+nodes. This was an initialization order correction, with no kernel source or
+DT change and no reboot.
+
+The final safe idle configuration uses the byte-identical R5 candidate CIS
+`c329e07d496e9d6dbdd51973d975b5be59cb33464ecdfa3756368b250d06c623`
+and CSIS `29bd4fcdc0c61f259ff466b867a6970df658d67094ddedc8e058a7650a94d01f`;
+the approval manifest pins their five installed candidate firmware hashes and
+retains the live kernel/config/overlay hashes. Both `rear_main_60` and
+`maximum_modes` are **N** in the loaded CIS; the normal provider selects its
+five baseline roles. The legacy rollback remains available and untouched at the
+path above. Baseline `rawcap3-cfa 30 8 /dev/videoN 4 0 --size WxH` through
+the guarded runtime switch passed 30 measured frames and zero steady gaps,
+timeouts or bad/errored buffers for all five roles: 2L4-A05 31.05 fps,
+3P9-A10 62.14 fps, 3M3-A05 31.09 fps, 3J1-A14 31.31 fps, 4HA-A00
+24.82 fps (steady timestamp values). Device and workstation private logs
+`restore-baseline-ROLE.log` have SHA-256 values rear_main
+`9db5b1bd55e8c686e1040f30862fa4484112c7a442ed688de71532205081b458`,
+rear_wide `63d7ad898a6fa8ec1d035a1c44b1ae196e2e2c77dae84a4200ac641b1646f32f`,
+rear_tele `3b128aa4b6b7197a1ae4f4ab85dbc6cbdf36060704d1609f179057adce9d1478`,
+front_main `a4a61b3f8c8f7350207d497411796a1a855a5013bc371b1cc3721d74b4d93a2d`,
+front_aux `a6b2c7958df01cf678a4da99b775e97d4d29bd03a8ed784b71baf8139c82755b`.
+
+At final check the provider was active with its ordinary rear-main owner,
+the exclusive test lease was released, idle sensor STREAMOFF was logged after
+five seconds, BIG thermal was 41 C, and boot ID remained
+`7e55a02b-a982-493d-a48b-a32976b4ed99`. Intentional/unexpected reboots:
+0/0; TWRP flashes: 0. The guarded high-load modes require a new controlled
+test session to enable; ordinary source modes remain subject to their own
+acceptance ledger.
