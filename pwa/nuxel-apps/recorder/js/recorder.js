@@ -797,10 +797,29 @@
   // folder that are not indexed yet become playable entries (existing audio is
   // never lost just because the webview's storage was cleared).
   async function reconcileFilesystem() {
+    // Default storage is the user's real VoiceRecordings directory.  Never
+    // let an empty/placeholder setting hide valid on-disk recordings after
+    // a reload or reboot.
     var logical = logicalLocation(settings.saveLocation);
+    if (!logical || logical === '/') logical = '/VoiceRecordings';
     var res = await bridgeCall('storage', 'list-dir', { path: logical });
     if (!res || res.success === false) return;
     var entries = res.entries || res.items || res.files || [];
+    // A clean index is normal after the WebKit store is reset.  Do not keep
+    // a stale `stored: local` metadata row when the real file vanished.
+    var diskNames = {};
+    entries.forEach(function (e) {
+      var n = String(e.name || '').toLowerCase();
+      if (n) diskNames[n] = true;
+    });
+    var before = recordings.length;
+    recordings = recordings.filter(function (r) {
+      var l = r.logicalPath || logicalLocation(r.path || '');
+      if (!l || l.indexOf(logical + '/') !== 0) return true;
+      var n = l.slice(logical.length + 1).toLowerCase();
+      return diskNames[n] || r.stored === 'local';
+    });
+    if (recordings.length !== before) save(REC_KEY, recordings);
     var known = {};
     recordings.forEach(function (r) { known[(r.logicalPath || logicalLocation(r.path || '')).toLowerCase()] = true; });
     var added = 0;

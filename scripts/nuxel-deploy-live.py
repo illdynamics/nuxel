@@ -81,6 +81,12 @@ def targets_for(source: str):
         base = name.rsplit('/',1)[-1]
         if base in ("gpu-manifest.json", "SHA256SUMS"):
             return [("/usr/share/nuxel/" + base, 0o644)]
+        # The GPU release tree carries a static nuxel-session.sh snapshot
+        # beside the current tools/s10plus/a45/nuxel-session.sh.  They differ
+        # after later camera/portal fixes; map the GPU copy to provenance only
+        # so a live deploy does not fail with a conflicting-source error.
+        if name == "nuxel-session.sh":
+            return [("/usr/share/doc/nuxel/gpu-nuxel-session.sh", 0o644)]
         manifest = load_gpu_manifest()
         for entry in manifest['files']:
             # Accept both flat sources and nested webkit/ sources.
@@ -107,6 +113,13 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-bridge/mic_provider.py", 0o644)]
     if source.startswith("pwa/"):
         out = [("/usr/share/nuxel/" + source, 0o644)]
+        # The handset has two historical docroots: the rootfs tree served by
+        # nuxel-web (/usr/share/nuxel) and an older /nuxel mirror.  A stale
+        # Recorder JS in that mirror caused the live double-/api/v1 404 even
+        # after the first fix.  Keep both copies in lockstep so the live
+        # bridge and the app bytes cannot drift.
+        if source.startswith("pwa/nuxel-apps/recorder/"):
+            out.append(("/nuxel/" + source, 0o644))
         if source == "pwa/nuxel-common/app-registry.json":
             out.append(("/etc/nuxel/app-registry/app_registry.json", 0o644))
         if source == "pwa/nuxel-common/bridge-version.json":
@@ -776,6 +789,8 @@ def main(argv=None) -> int:
         'test -x /usr/bin/nuxel-firewall; '
         'test -x /usr/libexec/nuxel/nuxel-display-ctl; '
         'test -f /usr/lib/nuxel/nuxel-display/nuxel-wl-fb-ext.c; '
+        'grep -q "/recorder/file?path=" /usr/share/nuxel/pwa/nuxel-apps/recorder/js/recorder.js; '
+        '! grep -q "/api/v1/api/v1/" /usr/share/nuxel/pwa/nuxel-apps/recorder/js/recorder.js; '
         'test -f /etc/systemd/system/nuxel-displayd.service; '
         'grep -q "ExecStartPre=+/bin/sh" /etc/systemd/system/nuxel-bridge.service; '
         'grep -q "Location control" /usr/share/nuxel/pwa/nuxel-apps/settings/apps-permissions-settings.js; '
