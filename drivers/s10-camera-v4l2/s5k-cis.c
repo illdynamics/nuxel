@@ -250,7 +250,9 @@ static const struct s5k_mode s5k3p9_modes[] = {
 	     0, 0, 4608, 3456, 0, 0),
 };
 
-/* S5K3M3 setA: 9 source-backed modes (fimc-is-cis-3m3-setA.h). All rows
+/* S5K3M3 setA: 10 source-backed modes (fimc-is-cis-3m3-setA.h): the 9 M22A
+ * rows plus the §39 gated special-purpose A08 1344x756@120 (source index 8,
+ * appended at slot 0x109). All rows
  * share pclk 481 MHz and the 598 MHz DDR link; module cfg rows carry DUAL
  * PD tails of varying geometry. Crop left/top are the register values
  * verbatim (0x0344/0x0346), crop size is the output geometry. Array order
@@ -282,9 +284,18 @@ static const struct s5k_mode s5k3m3_modes[] = {
 	/* A09 - 2016x1134@30 wide crop (line length 13002). */
 	MODE_STREAM(2016, 1134, 13002, 1232, 481000000, 598000000,
 	     96, 432, 2016, 1134, 128, 544),
+	/* M24A §39 SPECIAL_PURPOSE_MODE gated row: A08 1344x756@120 (source
+	 * index 8). Exact pllinfo {mipi 1196 MHz, pclk 481 MHz, fll 0x0382,
+	 * llp 0x1168}; PD_NONE identity tail; crop start regs verbatim
+	 * {0x0344=96, 0x0346=432}. Enum-only unless maximum_modes arms it. */
+	MODE_ENUM(1344, 756, 4456, 898, 481000000, 598000000,
+	     96, 432, 1344, 756, 0, 0),
 };
 
-/* S5K3J1 setA: 19 source-backed modes (fimc-is-cis-3j1-setA.h). The PD
+/* S5K3J1 setA: 22 source-backed modes (fimc-is-cis-3j1-setA.h): the 19 M22A
+ * rows plus the three §39 gated special-purpose high-speed rows A09@120,
+ * A10@240 and A11@120 (source indices 9..11, appended at slots 0x113..0x115).
+ * The PD
  * rows (module cfg idx0..8, 15..18) run at pclk 807.72/806 MHz with a
  * 903.5 MHz DDR link and QUAD PD tails; the nonPD rows A12/A13/A14 use the
  * longer 359/359/356-op tables at the same link; A19/A20@60 run pclk
@@ -358,6 +369,20 @@ static const struct s5k_mode s5k3j1_modes[] = {
 	 * sherlonq error documented in the register audit. */
 	MODE_STREAM(3216, 2208, 9384, 2864, 807720000, 903500000,
 	     164, 0, 3216, 2208, 3216, 552),
+	/* M24A §39 SPECIAL_PURPOSE_MODE gated high-speed rows (source indices
+	 * 9..11). All PD_NONE identity tails; crop start regs halved per the
+	 * verified 3J1 convention. Enum-only unless maximum_modes arms them. */
+	/* A09 - 1988x1120@120 (pclk 806 MHz, fll 1222, llp 5480); default
+	 * 1988x1120 variant. */
+	MODE_ENUM(1988, 1120, 5480, 1222, 806000000, 903500000,
+	     0, 124, 1988, 1120, 0, 0),
+	/* A10 - 1988x1120@240 (pclk 812.2 MHz, fll 1251, llp 2704);
+	 * MODE_SELECT=21. */
+	MODE_ENUM(1988, 1120, 2704, 1251, 812200000, 903500000,
+	     0, 124, 1988, 1120, 0, 0),
+	/* A11 - 912x684@120 (pclk 807.24 MHz, fll 746, llp 8984). */
+	MODE_ENUM(912, 684, 8984, 746, 807240000, 903500000,
+	     160, 2, 912, 684, 0, 0),
 };
 
 /* Stock fimc-is-cis-4ha-setA.h pllinfos: mipi_datarate 977 Mbit/s per lane
@@ -390,7 +415,9 @@ static const struct s5k_mode s5k4ha_modes[] = {
 	     104, 80, 3104, 2328, 0, 0),
 };
 
-/* S5K2L4 setA: 12 source-backed operational modes (fimc-is-cis-2l4-setA.h).
+/* S5K2L4 setA: 18 source-backed modes (fimc-is-cis-2l4-setA.h): the 12
+ * M22A operational rows plus the six §39 special-purpose gated rows
+ * A12..A17 (source pointer indices 12..17).
  * All rows share pclk 4321.776 MHz (1080444000*4); the link frequency and
  * frame length select the mode. Module cfg PD tails are QUAD for every
  * streaming row (PD_MOD3, VC_ONLY); the special-purpose SSM/mode2 rows
@@ -407,7 +434,13 @@ static const struct s5k_mode s5k4ha_modes[] = {
  * picks the variant: 4032x3024 -> A00 enum (A08@24 via MODE_SELECT=5);
  * 4032x2268 -> A01@60 gated (A02@30 via MODE_SELECT=4, A09@24 via
  * MODE_SELECT=10); 3024x3024 -> A04@30 (A11@24 via MODE_SELECT=7);
- * 4032x1908 -> A03@30 (A10@24 via MODE_SELECT=8). */
+ * 4032x1908 -> A03@30 (A10@24 via MODE_SELECT=8). M24A appends the six
+ * §39 special-purpose gated rows at slots 0x10C..0x111 (array indices
+ * 12..17): 2016x1134 first match stays A06@30; A12@240 via MODE_SELECT=13,
+ * A14 SSM_960@60 via MODE_SELECT=15, A15 SSM_480@60 via MODE_SELECT=16;
+ * 1280x720 first match is A16 SSM_960 (A17 SSM_480 via MODE_SELECT=18).
+ * All six are PD_NONE identity tails with the full-native readout window and
+ * stay enum-only unless maximum_modes arms them for physical qualification. */
 static const struct s5k_mode s5k2l4_modes[] = {
 	/* A00 - full-resolution 4032x3024@30. Enumeration-only: the preserved
 	 * stock table conflicts with the source expansion (298 vs 294 ops);
@@ -450,6 +483,30 @@ static const struct s5k_mode s5k2l4_modes[] = {
 	/* A07 - 1504x1504@30 square crop. */
 	MODE_STREAM(1504, 1504, 5696, 25280, 4321776000LL, 676000000,
 	     0, 0, 4032, 3024, 1504, 376),
+	/* M24A §39 SPECIAL_PURPOSE_MODE gated rows (source indices 12..17).
+	 * Exact pllinfo/setfile values from fimc-is-cis-2l4-setA.h; all PD_NONE
+	 * identity tails; enum-only unless maximum_modes arms them. */
+	/* A12 - 2016x1134@240 mode2 HSR (fll 0x13F8, llp 0x0370*4). */
+	MODE_ENUM(2016, 1134, 3520, 5112, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 0, 0),
+	/* A13 - 1008x756@120 mode2 HSR (fll 0x1C80, llp 0x04D0*4). */
+	MODE_ENUM(1008, 756, 4928, 7296, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 0, 0),
+	/* A14 - 2016x1134@60 SSM_960 (fll 0x4FC0, llp 0x0370*4); default
+	 * 2016x1134@60 variant via MODE_SELECT=15. */
+	MODE_ENUM(2016, 1134, 3520, 20416, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 0, 0),
+	/* A15 - 2016x1134@60 SSM_480 twin (same output timing; embedded data
+	 * window differs); MODE_SELECT=16. */
+	MODE_ENUM(2016, 1134, 3520, 20416, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 0, 0),
+	/* A16 - 1280x720@60 SSM_960 (fll 0x3900, llp 0x04D0*4); default
+	 * 1280x720 variant. */
+	MODE_ENUM(1280, 720, 4928, 14592, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 0, 0),
+	/* A17 - 1280x720@60 SSM_480 twin; MODE_SELECT=18. */
+	MODE_ENUM(1280, 720, 4928, 14592, 4321776000LL, 1027000000,
+	     0, 0, 4032, 3024, 0, 0),
 };
 
 static const struct s5k_model s5k3p9_model = {
@@ -1705,12 +1762,23 @@ static int s5k_load_firmware(struct s5k *s, const struct s5k_model *base)
 	model->modes = modes;
 	/* Keep the new mode unavailable to ACTIVE format negotiation until
 	 * explicitly armed for a guarded physical qualification session. */
-	if (base == &s5k2l4_model)
+	if (base == &s5k2l4_model) {
 		modes[2].stream_mode = rear_main_60;
+		/* M24A §39 special-purpose gated rows A12..A17 (indices 12..17):
+		 * enum-only by default, armed for guarded physical qualification. */
+		if (maximum_modes)
+			for (i = 12; i < 18; i++)
+				modes[i].stream_mode = true;
+	}
 	if (base == &s5k3p9_model)
 		modes[1].stream_mode = maximum_modes;
 	if (base == &s5k3m3_model || base == &s5k3j1_model)
 		modes[0].stream_mode = maximum_modes;
+	if (base == &s5k3m3_model && maximum_modes)
+		modes[9].stream_mode = true;  /* A08 1344x756@120 */
+	if (base == &s5k3j1_model && maximum_modes)
+		for (i = 19; i < 22; i++)    /* A09/A10/A11 high-speed */
+			modes[i].stream_mode = true;
 	if (base == &s5k4ha_model) {
 		/* Section 39 assigns the 4HA A01..A05 FIRMWARE_TABLE_UPDATE to
 		 * M23; their tables now exist in the rebuilt container, so arm
