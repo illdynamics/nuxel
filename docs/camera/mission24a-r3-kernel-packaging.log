@@ -1,0 +1,35 @@
+# Mission 24A R3 — complete kernel module packaging evidence
+Generated: 2026-12-29T09:31:55Z
+Kernel source: kernel/s10plus/.build/src @ f7194c1d15ed
+Cross compiler: aarch64-linux-gnu-gcc (GCC) 15.2.0
+Host: Darwin arm64 15.7.9
+Kernel release: 4.14.253-gf7194c1d15ed-dirty
+vmlinux Module.symvers:     9983 symbols
+mux Module.symvers:       13 symbols
+
+## Verify output
+OK kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/ak7374.ko name=ak7374 depends='' crc_imports=37
+     vermagic=4.14.253-gf7194c1d15ed-dirty SMP preempt mod_unload modversions aarch64
+OK kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/exynos9820-csis.ko name=exynos9820_csis depends='' crc_imports=32
+     vermagic=4.14.253-gf7194c1d15ed-dirty SMP preempt mod_unload modversions aarch64
+OK kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/s10-isppre-hold.ko name=s10_isppre_hold depends='' crc_imports=7
+     vermagic=4.14.253-gf7194c1d15ed-dirty SMP preempt mod_unload modversions aarch64
+OK kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/s5k-cis.ko name=s5k_cis depends='mux-core' crc_imports=83
+     vermagic=4.14.253-gf7194c1d15ed-dirty SMP preempt mod_unload modversions aarch64
+KERNEL_MODULE_ABI_VERIFY_OK
+
+## ELF identities
+kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/ak7374.ko                 ELF64 AArch64 REL (Relocatable file)
+kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/exynos9820-csis.ko        ELF64 AArch64 REL (Relocatable file)
+kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/s10-isppre-hold.ko        ELF64 AArch64 REL (Relocatable file)
+kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/s5k-cis.ko                ELF64 AArch64 REL (Relocatable file)
+kernel/s10plus/.build/out/drivers/mux/mux-core.ko                                          ELF64 AArch64 REL (Relocatable file)
+kernel/s10plus/.build/out/drivers/mux/mux-gpio.ko                                          ELF64 AArch64 REL (Relocatable file)
+
+## SHA-256
+363e8a0bd362fd770beee731ff0a5640a9258709c3fd27161ca67506e6c7f862  kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/ak7374.ko
+031d4db13e70c09ef4d7e18f407be8e0c8ec08669e0f6631292d80027321317f  kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/exynos9820-csis.ko
+6636a710b37ce576540d6b5b428b26aacd660b759a7fcdb3b2796d3b9110e76e  kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/s10-isppre-hold.ko
+3100c6e68050fc980613a70cb8225cae3593f47093740eff6e691484988d4fac  kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/s5k-cis.ko
+88415d932a51d958ed72879487802c5f101620a240e17f17550869c4b3e19d2c  kernel/s10plus/.build/out/drivers/mux/mux-core.ko
+36bcb77d88fbf2c7f3c8fc6d54648cf14de1d18939b985d6d36af110b5bd3eca  kernel/s10plus/.build/out/drivers/mux/mux-gpio.ko

@@ -13,6 +13,8 @@ Hardware responses here are injectable doubles offline; physical qualification
 of every boundary remains pending M24B. Mocked frame progression in tests is
 explicitly synthetic, not physical evidence.
 """
+import json
+import os
 import time
 
 BOUNDARIES = (
@@ -67,6 +69,20 @@ def make_active_config(model, role, mode_id, gates=None):
     if row['role'] != role:
         raise SwitchError('ROLE_MISMATCH',
                           'mode %s belongs to %s, not %s' % (mode_id, row['role'], role))
+    # Mission 24A R3: a mode that is not selectable under the allowed gates
+    # must never be programmable from any production caller.  ENUM_ONLY rows
+    # (2L4-A00) and every non-production-exposed row stay unreachable.
+    if not model.is_exposed(mode_id, gates):
+        gated_by = row.get('gated_by')
+        if gated_by and not all(gates.get(g) for g in (
+                [gated_by] if isinstance(gated_by, str) else gated_by)):
+            raise SwitchError('GATE_NOT_ARMED',
+                              'mode %s requires gate %r (not armed)' % (mode_id, gated_by),
+                              'dependencies')
+        raise SwitchError('MODE_NOT_SELECTABLE',
+                          'mode %s is not selectable (stream_state=%s, production_exposed=%s)'
+                          % (mode_id, row.get('stream_state'), row.get('production_exposed')),
+                          'validate_sensor_mode')
     gated_by = row.get('gated_by') or []
     if isinstance(gated_by, str):
         gated_by = [gated_by]  # model stores single gates as bare strings
@@ -172,6 +188,9 @@ class TransactionalModeSwitcher:
                               'recording_state')
 
         photo_cfg = make_active_config(self.model, role, photo_mode_id, gates)
+        if prev is None:
+            raise SwitchError('NO_PREVIOUS_PREVIEW',
+                              'no previous preview configuration to restore')
         # Transition to photo geometry through the full transactional pipeline.
         self.switch(role, photo_mode_id, gates=gates, fault_at=fault_at)
         capture_error = None
@@ -184,11 +203,8 @@ class TransactionalModeSwitcher:
         except SwitchError as exc:
             capture_error = exc
         # Restore preview configuration unconditionally (even on failure).
-        if prev is not None and prev['mode_id'] != photo_mode_id:
+        if prev['mode_id'] != photo_mode_id:
             self.switch(role, prev['mode_id'], gates=prev.get('gates'), fault_at=fault_at)
-        elif prev is None:
-            raise SwitchError('NO_PREVIOUS_PREVIEW',
-                              'no previous preview configuration to restore')
         if capture_error is not None:
             raise capture_error
         return {'photo': frame, 'restored_preview': dict(self.active)}
@@ -334,6 +350,7 @@ class TransactionalModeSwitcher:
 
     def _rollback(self, prev, failed_boundary, fault_at):
         """Deterministically restore the previous working configuration."""
+        self.active = None  # R3: no stale active-mode reporting during rollback
         self._record('rollback', 'start', failed_at=failed_boundary,
                      restoring=prev['mode_id'])
         # Release orphaned buffers from the failed target geometry first.
@@ -352,6 +369,10 @@ class TransactionalModeSwitcher:
                 fn()
                 self._record('rollback.' + name, 'ok')
             except Exception as exc:
+                # R3: the rollback itself may hit an injected fault at the same
+                # boundary while re-applying the previous config.  Always raise
+                # RollbackError with the failed rollback step and leave the
+                # switcher in the safe, unpublished (active=None) state.
                 raise RollbackError(
                     'rollback failed at %s (%s) while restoring %s'
                     % (name, exc, prev['mode_id']), name)
@@ -572,7 +593,97 @@ class V4L2Adapter:
                 'mode_id': cfg['mode_id']}
 
 
-def load_switcher(model_path=None, prefs_path=None):
+DEFAULT_PERMISSIONS_DIR = os.environ.get('NUXEL_PERMISSIONS_DIR') or \
+    '/var/lib/nuxel/permissions'
+DEFAULT_PRIVACY_DOC = '/etc/nuxel/privacy/camera.json'
+DEFAULT_GATES = ('rear_main_60', 'maximum_modes')
+
+
+def armed_gates(env=None):
+    """Gates armed by the kernel module params at boot (same contract as GTK)."""
+    environ = os.environ if env is None else env
+    armed = set(filter(None, environ.get('NUXEL_CAMERA_GATES', '').split(',')))
+    return {g: g in armed for g in DEFAULT_GATES}
+
+
+def _safe_app_id(app_id):
+    return str(app_id).replace('/', '_').replace('..', '_')
+
+
+def _read_json(path):
+    try:
+        with open(path) as fh:
+            doc = json.load(fh)
+        return doc if isinstance(doc, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+class ProductionPolicy:
+    """File-backed policy for a production TransactionalModeSwitcher.
+
+    Reads the same authoritative stores the bridge enforces so a production
+    switch honours permission grants, the camera privacy switch, recording
+    ownership and the boot-armed hardware gates.  Every reader is fail-closed:
+    a missing or unreadable privacy document counts as locked.
+    """
+
+    def __init__(self, permissions_dir=None, privacy_doc=None, recorder=None):
+        self.permissions_dir = permissions_dir or DEFAULT_PERMISSIONS_DIR
+        self.privacy_doc = privacy_doc or DEFAULT_PRIVACY_DOC
+        self.recorder = recorder
+
+    def permission(self, app_id):
+        doc = _read_json(os.path.join(self.permissions_dir,
+                                      _safe_app_id(app_id) + '.json'))
+        if not doc:
+            return False
+        for key, value in doc.items():
+            if key in ('camera:capture', 'camera_capture') and value:
+                return True
+        return False
+
+    def privacy(self):
+        doc = _read_json(self.privacy_doc)
+        blocked = doc.get('blocked') if isinstance(doc, dict) else None
+        # Fail closed: only an explicit JSON {"blocked": false} unblocks.
+        if blocked is False:
+            return {'locked': False}
+        return {'locked': True, 'reason': 'camera privacy switch engaged or unreadable'}
+
+    def owner(self):
+        return None  # single-session provider; no competing owner observed
+
+    def recording(self):
+        if callable(self.recorder):
+            try:
+                return dict(self.recorder() or {})
+            except Exception:
+                return {'recording': True, 'session': 'unknown'}
+        return {'recording': False, 'session': None}
+
+
+def build_switcher(model, hw, *, app_id='nuxel-camera', permissions_dir=None,
+                   privacy_doc=None, recorder=None, session_id=None):
+    """Construct the production switcher with the real policy checked.
+
+    No caller may construct a bare TransactionalModeSwitcher for production
+    switching: policy defaults in TransactionalModeSwitcher are open-for-all
+    test doubles, so production entry points must come through here.
+    """
+    policy = ProductionPolicy(permissions_dir=permissions_dir,
+                              privacy_doc=privacy_doc, recorder=recorder)
+    return TransactionalModeSwitcher(
+        model, hw,
+        permissions=policy.permission,
+        privacy_state=policy.privacy,
+        owner=policy.owner,
+        recording_state=policy.recording,
+        session_id=session_id or app_id)
+
+
+def load_switcher(model_path=None, prefs_path=None, *, hw, app_id='nuxel-camera',
+                  permissions_dir=None, privacy_doc=None, recorder=None):
     """Convenience factory for the portal/GTK/PWA entry points."""
     import sys
     here = __file__.rsplit('/', 1)[0]
@@ -581,4 +692,7 @@ def load_switcher(model_path=None, prefs_path=None):
         sys.path.insert(0, caps_dir)
     from nuxel_camera_caps import load_model
     model = load_model(model_path)
-    return TransactionalModeSwitcher(model, hw=None), model
+    return build_switcher(model, hw, app_id=app_id,
+                          permissions_dir=permissions_dir,
+                          privacy_doc=privacy_doc,
+                          recorder=recorder), model

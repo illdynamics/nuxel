@@ -1628,6 +1628,19 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             pass
         helper = os.environ.get("NUXEL_CAMERA_PREVIEW_HELPER", "/usr/libexec/nuxel/nuxel-camera-preview-stream.py")
         node = status.get("verified_node") or "org.nuxel.Camera.main"
+        # Mission 24A R3 (§13): the independent video-mirror preference is
+        # applied on the encoded recording branch, never on the live preview,
+        # and the canonical provider orientation is left untouched.  Read the
+        # shared preference contract through the bridge (fail closed: no
+        # mirror when preferences are unavailable).
+        mirror_video = False
+        try:
+            prefs = self._call_bridge("CameraGetPreferences", app_id)
+            role = status.get("role") or ""
+            entry = ((prefs or {}).get("cameras") or {}).get(role) or {}
+            mirror_video = bool(entry.get("mirror_video"))
+        except Exception:
+            mirror_video = False
         env = dict(os.environ)
         env["PIPEWIRE_RUNTIME_DIR"] = "/run/nuxel-wayland"
         env["XDG_RUNTIME_DIR"] = "/run/nuxel-wayland"
@@ -1636,7 +1649,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             proc = subprocess.Popen(
                 [sys.executable, helper, "--node", node, "--record-path", part,
                  "--mic-device", device, "--max-seconds", "300",
-                 "--control-fifo", fifo, "--stream-path", stream_path],
+                 "--control-fifo", fifo, "--stream-path", stream_path]
+                + (["--mirror-video"] if mirror_video else []),
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
                 start_new_session=True, text=False)
         except OSError as exc:

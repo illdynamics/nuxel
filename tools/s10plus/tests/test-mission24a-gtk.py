@@ -173,5 +173,179 @@ class TestGalleryBranding(unittest.TestCase):
         self.assertIn('org.nuxel.CameraNative', text)  # app identity unchanged
 
 
+class TestPhotoModeWiring(unittest.TestCase):
+    """R3: the saved photo_mode preference must reach the capture path."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.mod = load_native(pathlib.Path(self.tmp.name) / 'prefs.json')
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def test_target_photo_mode_from_explicit_preference(self):
+        W = self.mod.CameraNativeWindow
+        s = Stub('rear_wide')
+        s._prefs_for_role = lambda: W._prefs_for_role(s)
+        self.mod.CAMERA_PREFS.set_role('rear_wide', {'photo_mode': '3P9-A10'})
+        self.assertEqual(W._target_photo_mode(s), '3P9-A10')
+
+    def test_target_photo_mode_falls_back_to_profile(self):
+        W = self.mod.CameraNativeWindow
+        s = Stub('front_main')
+        s._prefs_for_role = lambda: W._prefs_for_role(s)
+        got = W._target_photo_mode(s)
+        res = self.mod.CAMERA_MODEL.resolve_profile('front_main', 'balanced',
+                                                    self.mod._gates())
+        self.assertEqual(got, res['photo']['id'])
+
+    def test_take_photo_routes_selected_photo_mode_to_switcher(self):
+        W = self.mod.CameraNativeWindow
+        s = Stub('rear_wide')
+        s._prefs_for_role = lambda: W._prefs_for_role(s)
+        s._verified = True
+        s._frame = b'jpeg'
+        s._still_frame = None
+        s._last_frame = __import__('time').monotonic()
+        s._active_cfg = {'mode_id': '3P9-A03'}
+        self.mod.CAMERA_PREFS.set_role('rear_wide', {'photo_mode': '3P9-A10'})
+        captured = {}
+        s._capture_photo_mode = lambda mode: captured.setdefault('mode', mode)
+        s._save = lambda kind, data, **kw: captured.setdefault('save', kind)
+        s._target_photo_mode = lambda: W._target_photo_mode(s)
+        s._active_cfg_mode = lambda: W._active_cfg_mode(s)
+        # Pretend the v4l2 nodes exist so the switcher branch is taken.
+        orig_exists = self.mod.os.path.exists
+        self.mod.os.path.exists = lambda p: True
+        try:
+            W._take_photo(s)
+        finally:
+            self.mod.os.path.exists = orig_exists
+        self.assertEqual(captured.get('mode'), '3P9-A10')
+
+
+class TestPolicyBackedSwitcher(unittest.TestCase):
+    """R3: production switching must enforce real permission/privacy/recording."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = pathlib.Path(self.tmp.name)
+        self.mod = load_native(self.dir / 'prefs.json')
+        sys.path.insert(0, str(ROOT / 'shell/nuxel-camera-portal'))
+        import nuxel_camera_switch as sw
+        self.sw = sw
+        import importlib
+        importlib.reload(sw)
+        self.sw = sw
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def _hw(self):
+        return sw_stub_hw()
+
+    def test_permission_grant_file_required(self):
+        swmod = self.sw
+        hw = self._hw()
+        model = self.mod.CAMERA_MODEL
+        perms = self.dir / 'perms'
+        perms.mkdir()
+        privacy = self.dir / 'camera.json'
+        privacy.write_text('{"blocked": false}')
+        switcher = swmod.build_switcher(model, hw, app_id='nuxel-camera',
+                                        permissions_dir=str(perms),
+                                        privacy_doc=str(privacy))
+        with self.assertRaises(swmod.SwitchError) as ctx:
+            switcher.switch('rear_wide', '3P9-A10')
+        self.assertEqual(ctx.exception.code, 'PERMISSION_DENIED')
+        # Grant the permission file -> switch succeeds.
+        (perms / 'nuxel-camera.json').write_text(
+            '{"camera:capture": {"granted_at": 1, "duration": "always"}}')
+        cfg = switcher.switch('rear_wide', '3P9-A10')
+        self.assertEqual(cfg['mode_id'], '3P9-A10')
+
+    def test_privacy_document_fails_closed(self):
+        swmod = self.sw
+        model = self.mod.CAMERA_MODEL
+        perms = self.dir / 'perms'
+        perms.mkdir()
+        (perms / 'nuxel-camera.json').write_text('{"camera:capture": {"granted_at": 1}}')
+        # Missing privacy doc must fail closed (locked).
+        privacy = self.dir / 'missing.json'
+        switcher = swmod.build_switcher(model, self._hw(), permissions_dir=str(perms),
+                                        privacy_doc=str(privacy))
+        with self.assertRaises(swmod.SwitchError) as ctx:
+            switcher.switch('rear_wide', '3P9-A10')
+        self.assertEqual(ctx.exception.code, 'PRIVACY_LOCKED')
+        privacy.write_text('{"blocked": true}')
+        with self.assertRaises(swmod.SwitchError) as ctx:
+            switcher.switch('rear_wide', '3P9-A10')
+        self.assertEqual(ctx.exception.code, 'PRIVACY_LOCKED')
+
+    def test_recording_callback_rejects_change(self):
+        swmod = self.sw
+        perms = self.dir / 'perms'
+        perms.mkdir()
+        (perms / 'nuxel-camera.json').write_text('{"camera:capture": {"granted_at": 1}}')
+        privacy = self.dir / 'camera.json'
+        privacy.write_text('{"blocked": false}')
+        state = {'recording': False}
+        switcher = swmod.build_switcher(self.mod.CAMERA_MODEL, self._hw(),
+                                        permissions_dir=str(perms),
+                                        privacy_doc=str(privacy),
+                                        recorder=lambda: state)
+        switcher.switch('rear_wide', '3P9-A10')
+        state['recording'] = True
+        with self.assertRaises(swmod.SwitchError) as ctx:
+            switcher.switch('rear_wide', '3P9-A04')
+        self.assertEqual(ctx.exception.code, 'RECORDING_ACTIVE')
+
+    def test_enum_only_mode_rejected(self):
+        swmod = self.sw
+        model = self.mod.CAMERA_MODEL
+        hw = self._hw()
+        # 2L4-A00 is ENUM_ONLY: never programmable through production switch.
+        with self.assertRaises(swmod.SwitchError) as ctx:
+            swmod.TransactionalModeSwitcher(model, hw).switch('rear_main', '2L4-A00')
+        self.assertEqual(ctx.exception.code, 'MODE_NOT_SELECTABLE')
+
+
+def sw_stub_hw():
+    class HW:
+        def dependencies_ok(self):
+            return True
+
+        def quiesce(self):
+            pass
+
+        def drain_buffers(self):
+            return 0
+
+        def resolve_fences_dma_buf(self):
+            return {'fences': 0}
+
+        def stop_streaming(self):
+            pass
+
+        def apply_sensor_config(self, cfg):
+            self.mode = cfg['mode_id']
+
+        def apply_receiver_config(self, cfg):
+            self.geom = (cfg['width'], cfg['height'])
+
+        def renegotiate_buffers(self, cfg):
+            return ['b']
+
+        def restart_streaming(self):
+            pass
+
+        def capture_frame(self, timeout_s=2.0):
+            self._seq = getattr(self, '_seq', 0) + 1
+            return {'seq': self._seq, 'timestamp_ns': self._seq,
+                    'width': getattr(self, 'geom', (2304, 1728))[0],
+                    'height': getattr(self, 'geom', (2304, 1728))[1]}
+    return HW()
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

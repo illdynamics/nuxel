@@ -45,6 +45,8 @@ def main():
                     help="Mission 15: FIFO receiving a single stop command")
     ap.add_argument("--stream-path", default="",
                     help="Mission 15: bounded MJPEG output file for the active recorder")
+    ap.add_argument("--mirror-video", action="store_true",
+                    help="Mission 24A R3: apply the user video mirror to the encoded branch")
     args = ap.parse_args()
 
     Gst.init(None)
@@ -86,7 +88,9 @@ def main():
         # software path and the media store already accepts video/webm; keep
         # the same real camera/microphone clocks and bounded queue policy.
         # WebM accepts Opus/Vorbis, not the AAC output of fdkaacenc.
-        base += (" t. ! queue max-size-buffers=4 ! "
+        video_mirror = ("videoflip method=horizontal-flip ! "
+                        if args.mirror_video else "")
+        base += (" t. ! queue max-size-buffers=4 ! " + video_mirror +
                  "vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000 ! "
                  "queue ! mux.video_0 pulsesrc name=mic device=%s ! queue max-size-buffers=5 ! "
                  "audioconvert ! audioresample ! "

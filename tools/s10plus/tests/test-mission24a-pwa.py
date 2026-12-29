@@ -173,5 +173,39 @@ class BridgeContract(unittest.TestCase):
         self.assertIn('NUXEL_CAMERA_REPO', bridge)
 
 
+class TestPhotoVideoMirrorWiring(unittest.TestCase):
+    """R3: photo/video mirror preferences must reach the actual saved media."""
+
+    def test_capture_photo_applies_saved_photo_mirror_pixels(self):
+        js = read(CAMERA_JS)
+        self.assertIn("var photoMirror = entry ? Boolean(entry.mirror_photo) : false;", js)
+        self.assertIn('ctx.translate(canvas.width, 0);', js)
+        self.assertIn('ctx.scale(-1, 1);', js)
+        # The photo mirror must use the photo preference, not preview mirror.
+        cap = js[js.index('async function capturePhoto'):]
+        cap = cap[:cap.index('function flashShutter')]
+        self.assertIn('mirror_photo', cap)
+        self.assertNotIn('mirror_preview', cap)
+
+    def test_video_mirror_preference_reaches_bridge_recorder(self):
+        api = read(API_PY)
+        helper = read(ROOT / 'services/nuxel-bridge/src/camera_preview_stream.py')
+        self.assertIn('mirror_video = bool(entry.get("mirror_video"))', api)
+        self.assertIn('(["--mirror-video"] if mirror_video else [])', api)
+        self.assertIn('ap.add_argument("--mirror-video", action="store_true"', helper)
+        self.assertIn('videoflip method=horizontal-flip', helper)
+        # The video mirror is on the encoded branch only, not the preview branch.
+        enc_idx = helper.index('vp8enc')
+        flip_idx = helper.index('videoflip method=horizontal-flip')
+        self.assertLess(flip_idx, enc_idx)
+
+
+class TestPwaPhotoModePreference(unittest.TestCase):
+    def test_photo_mode_select_has_selected_value_helper(self):
+        js = read(CAMERA_JS)
+        self.assertIn("['photo-mode', 'photo_mode']", js)
+        self.assertIn("fillModeSelect($('photo-mode'), role, 'photo', entry && entry.photo_mode);", js)
+
+
 if __name__ == '__main__':
     unittest.main(verbosity=2)

@@ -766,7 +766,21 @@
       canvas.width = mjpegLive ? img.naturalWidth : video.videoWidth;
       canvas.height = mjpegLive ? img.naturalHeight : video.videoHeight;
       var ctx = canvas.getContext('2d');
+      // Mission 24A R3 (§13): the preview stream already carries the canonical
+      // mounting orientation (front cameras arrive pre-mirrored at the provider
+      // boundary) and the user preview mirror is a pure CSS class on the
+      // element, so the canvas pixels always reflect the canonical state. The
+      // independent saved-photo mirror preference is applied here, on the
+      // actual saved pixels, never inherited from the preview toggle.
+      var entry = currentEntry();
+      var photoMirror = entry ? Boolean(entry.mirror_photo) : false;
+      var canonicalMirrored = !!state.role && state.role.indexOf('front') === 0;
+      if (photoMirror !== canonicalMirrored) {
+        ctx.translate(canvas.width, 0);
+        ctx.scale(-1, 1);
+      }
       ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       // toBlob -> ArrayBuffer -> base64 (bounded), never an ever-growing data-URL array.
       var blob = await new Promise(function (resolve) {
         canvas.toBlob(resolve, 'image/jpeg', 0.92);
