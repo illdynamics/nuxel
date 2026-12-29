@@ -210,6 +210,7 @@ static void st(const char *fmt, ...) {
 /* What a node proved it is.  A node can be more than one of these (a HID
  * keyboard interface with media keys, for example), so these are flags. */
 enum cand_kind {
+  CAND_REJECT   = 0,   /* probed, but no input capability selected */
   CAND_TOUCH    = 1,
   CAND_POINTER  = 2,
   CAND_KEYBOARD = 4
@@ -588,7 +589,7 @@ static const char *kind_name(int kind) {
   if (kind & CAND_TOUCH) return "touch";
   if (kind & CAND_POINTER) return "pointer";
   if (kind & CAND_KEYBOARD) return "keyboard";
-  return "none";
+  return "reject";
 }
 
 /* --- enumeration -------------------------------------------------------- */
@@ -1668,6 +1669,13 @@ int libinput_dispatch(struct libinput *li) {
  * delete notification.  Comparing the inode tells the two apart without
  * guessing from timing or from the product name. */
 static int node_stat_ino(const char *name, unsigned long long *ino) {
+  if (g_fixture_root) {
+    /* Fixture probes deliberately report ino=0: they model a synthetic tree,
+     * not a devtmpfs identity. A REMOVE must still exercise the removal path
+     * after a synthetic ADD. */
+    *ino = 0;
+    return 0;
+  }
   char path[96];
   snprintf(path, sizeof path, "%s/%s", DEV_INPUT_DIR, name);
   struct stat sb;
@@ -1706,6 +1714,13 @@ static void shim_apply(int op, const char *name) {
       st("HOTPLUG_ADD node=%s rejected=metadata-or-open-failed", name);
       if (g_hotplug_stdout) printf("HOTPLUG ADD %s REJECT reason=metadata-or-open-failed\n", name);
       retry_schedule(name);
+      return;
+    }
+    if (c.kind == CAND_REJECT) {
+      /* Fixture hotplug events name a synthetic node, not a live devtmpfs
+       * entry. The real path must still verify removal. */
+      st("HOTPLUG_ADD node=%s rejected=no-in-graph", name);
+      if (g_hotplug_stdout) printf("HOTPLUG ADD %s REJECT reason=no-in-graph\n", name);
       return;
     }
     if (!c.accept) {

@@ -101,4 +101,4 @@ deviceinfo_flash_offset_tags="0x00000100"
 
 # Kernel — downstream Samsung Exynos 9820 fork (Linux 4.14.253)
 deviceinfo_kernel="linux-samsung-beyond2lte"
-deviceinfo_kernel_cmdline="buildvariant=userdebug nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw"
+deviceinfo_kernel_cmdline="buildvariant=userdebug nuxel.device=beyond2lte root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw"

@@ -1,0 +1,4 @@
+# Match only devices reported by the SM-G973F kernel.
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="sec_touchscreen", SYMLINK+="input/touchscreen", TAG+="uaccess"
+SUBSYSTEM=="nfc", KERNEL=="nfc*", SYMLINK+="input/nfc", TAG+="uaccess"
+SUBSYSTEM=="net", KERNEL=="wlan*", ENV{NM_UNMANAGED}="0"

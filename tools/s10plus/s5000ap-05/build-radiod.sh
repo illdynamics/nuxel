@@ -5,21 +5,24 @@
 # Mirrors the on-device build script (/root/nx-radio-build/build_tel05.sh),
 # which is the authoritative cross-compile command for the S10+ (aarch64).
 # Build on the device (native aarch64) or a matching sysroot.
-set -uo pipefail
+set -euo pipefail
+OUT="${1:-$(dirname "$0")/nuxel-radiod}"
+OUT="$(realpath -m "$OUT")"
 H="$(cd "$(dirname "$0")" && pwd)"
 cd "$H" || exit 1
 
 CFLAGS=(-O2 -Wall -Wextra -Werror -std=gnu11 -DNUXEL_HAVE_ALSA -DNUXEL_HAVE_PULSE)
+pkg-config --exists alsa libpulse libsystemd sqlite3
 ALSA_CFLAGS=($(pkg-config --cflags alsa 2>/dev/null))
 ALSA_LIBS=($(pkg-config --libs alsa 2>/dev/null))
-PULSE_CFLAGS=($(pkg-config --cflags libpulse-simple 2>/dev/null))
-PULSE_LIBS=($(pkg-config --libs libpulse-simple 2>/dev/null))
+PULSE_CFLAGS=($(pkg-config --cflags libpulse 2>/dev/null))
+PULSE_LIBS=($(pkg-config --libs libpulse 2>/dev/null))
 AMR_LIBS=(-lopencore-amrnb -lopencore-amrwb)
 if echo '#include <vo-amrwbenc/enc_if.h>' | gcc -E -x c - >/dev/null 2>&1; then
   CFLAGS+=(-DNUXEL_HAVE_AMRWBENC); AMR_LIBS+=(-lvo-amrwbenc)
 fi
 
-gcc "${CFLAGS[@]}" "${ALSA_CFLAGS[@]}" "${PULSE_CFLAGS[@]}" -I"$H/src" -o "$H/nuxel-radiod" \
+gcc "${CFLAGS[@]}" "${ALSA_CFLAGS[@]}" "${PULSE_CFLAGS[@]}" -I"$H/src" -pthread -o "$OUT" \
  "$H/src/radiod.c" "$H/src/oes_cert.c" "$H/src/transport.c" "$H/src/sipc5_fmt.c" \
  "$H/src/rfs_proto.c" "$H/src/rfs_respond.c" "$H/src/fmt_tx.c" \
  "$H/src/fmt_rx.c" "$H/src/data_session.c" "$H/src/mbim_tx.c" "$H/src/rfs_nv.c" "$H/src/efs_nv.c" "$H/src/nv_items.c" \
@@ -29,6 +32,5 @@ gcc "${CFLAGS[@]}" "${ALSA_CFLAGS[@]}" "${PULSE_CFLAGS[@]}" -I"$H/src" -o "$H/nu
  "$H/src/ims_iil.c" "$H/src/ims_iil_rx.c" "$H/src/iil_pdn.c" "$H/src/iil_auth.c" \
  "$H/src/ims_sdm.c" "$H/src/ims_msisdn.c" \
  "$H/src/ims_sip.c" "$H/src/ims_sip_tr.c" "$H/src/ims_security.c" "$H/src/ims_sms.c" \
- -lsystemd -lsqlite3 -lm "${ALSA_LIBS[@]}" "${PULSE_LIBS[@]}" "${AMR_LIBS[@]}" 2>&1 | tail -25
-echo "build rc=${PIPESTATUS[0]}"
-ls -la "$H/nuxel-radiod" 2>&1
+ -lsystemd -lsqlite3 -lm "${ALSA_LIBS[@]}" "${PULSE_LIBS[@]}" "${AMR_LIBS[@]}"
+test -x "$OUT"

@@ -47,7 +47,9 @@ def main():
     if magic!=b'ANDROID!' or page!=2048 or second!=0:raise ValueError('unexpected Android boot format')
     def pad(x):return (x+page-1)//page*page
     header_cmdline=data[64:576].split(b'\0')[0].decode()  # starts after 8+10*4+16=64
-    if 'nuxel.device=s10plus' not in header_cmdline:raise ValueError('not a Nuxel S10+ boot image')
+    devices = [arg for arg in header_cmdline.split() if arg.startswith("nuxel.device=")]
+    if devices not in (["nuxel.device=beyond2lte"], ["nuxel.device=s10plus"]):
+        raise ValueError("not a Nuxel S10+ boot image")
     kern=data[page:page+klen]
     ram_start=page+pad(klen)
     ram=data[ram_start:ram_start+rlen]
