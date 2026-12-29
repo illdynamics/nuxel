@@ -1,0 +1,124 @@
+diff --git a/drivers/mfd/max77705.c b/drivers/mfd/max77705.c
+index 71217c9dee7e..33242309c49c 100644
+--- a/drivers/mfd/max77705.c
++++ b/drivers/mfd/max77705.c
+@@ -99,12 +99,29 @@ static struct mfd_cell max77705_devs[] = {
+ #endif
+ };
+ 
++/* A delayed MUIC debug read can outlive the client data it expects.  Never
++ * turn that diagnostic access into a NULL i2c_lock dereference and panic.
++ */
++static struct max77705_dev *max77705_clientdata_checked(struct i2c_client *i2c)
++{
++	struct max77705_dev *max77705;
++
++	if (!i2c)
++		return NULL;
++	max77705 = i2c_get_clientdata(i2c);
++	if (unlikely(!max77705))
++		dev_err_ratelimited(&i2c->dev, "MAX77705 client data missing\n");
++	return max77705;
++}
++
+ int max77705_read_reg(struct i2c_client *i2c, u8 reg, u8 *dest)
+ {
+-	struct max77705_dev *max77705 = i2c_get_clientdata(i2c);
++	struct max77705_dev *max77705 = max77705_clientdata_checked(i2c);
+ 	struct otg_notify *o_notify = get_otg_notify();
+ 	int ret, i;
+ 
++	if (!max77705)
++		return -ENODEV;
+ 	mutex_lock(&max77705->i2c_lock);
+ 	for (i = 0; i < I2C_RETRY_CNT; ++i) {
+ 		ret = i2c_smbus_read_byte_data(i2c, reg);
+@@ -131,10 +148,12 @@ EXPORT_SYMBOL_GPL(max77705_read_reg);
+ 
+ int max77705_bulk_read(struct i2c_client *i2c, u8 reg, int count, u8 *buf)
+ {
+-	struct max77705_dev *max77705 = i2c_get_clientdata(i2c);
++	struct max77705_dev *max77705 = max77705_clientdata_checked(i2c);
+ 	struct otg_notify *o_notify = get_otg_notify();
+ 	int ret, i;
+ 
++	if (!max77705)
++		return -ENODEV;
+ 	mutex_lock(&max77705->i2c_lock);
+ 	for (i = 0; i < I2C_RETRY_CNT; ++i) {
+ 		ret = i2c_smbus_read_i2c_block_data(i2c, reg, count, buf);
+@@ -157,10 +176,12 @@ EXPORT_SYMBOL_GPL(max77705_bulk_read);
+ 
+ int max77705_read_word(struct i2c_client *i2c, u8 reg)
+ {
+-	struct max77705_dev *max77705 = i2c_get_clientdata(i2c);
++	struct max77705_dev *max77705 = max77705_clientdata_checked(i2c);
+ 	struct otg_notify *o_notify = get_otg_notify();
+ 	int ret, i;
+ 
++	if (!max77705)
++		return -ENODEV;
+ 	mutex_lock(&max77705->i2c_lock);
+ 	for (i = 0; i < I2C_RETRY_CNT; ++i) {
+ 		ret = i2c_smbus_read_word_data(i2c, reg);
+@@ -182,12 +203,14 @@ EXPORT_SYMBOL_GPL(max77705_read_word);
+ 
+ int max77705_write_reg(struct i2c_client *i2c, u8 reg, u8 value)
+ {
+-	struct max77705_dev *max77705 = i2c_get_clientdata(i2c);
++	struct max77705_dev *max77705 = max77705_clientdata_checked(i2c);
+ 	struct otg_notify *o_notify = get_otg_notify();
+ 	int ret = -EIO, i;
+ 	int timeout = 2000; /* 2sec */
+ 	int interval = 100;
+ 
++	if (!max77705)
++		return -ENODEV;
+ 	while (ret == -EIO) {
+ 		mutex_lock(&max77705->i2c_lock);
+ 		for (i = 0; i < I2C_RETRY_CNT; ++i) {
+@@ -220,12 +243,14 @@ EXPORT_SYMBOL_GPL(max77705_write_reg);
+ 
+ int max77705_bulk_write(struct i2c_client *i2c, u8 reg, int count, u8 *buf)
+ {
+-	struct max77705_dev *max77705 = i2c_get_clientdata(i2c);
++	struct max77705_dev *max77705 = max77705_clientdata_checked(i2c);
+ 	struct otg_notify *o_notify = get_otg_notify();
+ 	int ret = -EIO, i;
+ 	int timeout = 2000; /* 2sec */
+ 	int interval = 100;
+ 
++	if (!max77705)
++		return -ENODEV;
+ 	while (ret == -EIO) {
+ 		mutex_lock(&max77705->i2c_lock);
+ 		for (i = 0; i < I2C_RETRY_CNT; ++i) {
+@@ -258,10 +283,12 @@ EXPORT_SYMBOL_GPL(max77705_bulk_write);
+ 
+ int max77705_write_word(struct i2c_client *i2c, u8 reg, u16 value)
+ {
+-	struct max77705_dev *max77705 = i2c_get_clientdata(i2c);
++	struct max77705_dev *max77705 = max77705_clientdata_checked(i2c);
+ 	struct otg_notify *o_notify = get_otg_notify();
+ 	int ret, i;
+ 
++	if (!max77705)
++		return -ENODEV;
+ 	mutex_lock(&max77705->i2c_lock);
+ 	for (i = 0; i < I2C_RETRY_CNT; ++i) {
+ 		ret = i2c_smbus_write_word_data(i2c, reg, value);
+@@ -284,11 +311,13 @@ EXPORT_SYMBOL_GPL(max77705_write_word);
+ 
+ int max77705_update_reg(struct i2c_client *i2c, u8 reg, u8 val, u8 mask)
+ {
+-	struct max77705_dev *max77705 = i2c_get_clientdata(i2c);
++	struct max77705_dev *max77705 = max77705_clientdata_checked(i2c);
+ 	struct otg_notify *o_notify = get_otg_notify();
+ 	int ret, i;
+ 	u8 old_val, new_val;
+ 
++	if (!max77705)
++		return -ENODEV;
+ 	mutex_lock(&max77705->i2c_lock);
+ 	for (i = 0; i < I2C_RETRY_CNT; ++i) {
+ 		ret = i2c_smbus_read_byte_data(i2c, reg);
