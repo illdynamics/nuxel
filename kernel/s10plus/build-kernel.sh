@@ -388,14 +388,25 @@ if [[ "$ENABLE_CAMERA" = 1 ]]; then
         --verify-config "${KOUT}/.config" --baseline "${KOUT}/.config.pre-camera"
 fi
 
+# --- isolated USB-C native transfer experiment (opt-in only) ---
+# Preserve the normal capability fragment and all existing parity gates.
+if [[ "${NUXEL_USBC_NATIVE:-0}" = "1" ]]; then
+    echo "[kernel] USB-C native UAC experiment: disabling Samsung offload"
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --enable SND_USB_AUDIO --disable SND_EXYNOS_USB_AUDIO
+    "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" HOSTCFLAGS="${HOSTCFLAGS}" KCFLAGS="${KCFLAGS}" olddefconfig
+    grep -qx 'CONFIG_SND_USB_AUDIO=y' "${KOUT}/.config" || { echo '[kernel] native USB audio missing' >&2; exit 1; }
+    for feature in USB USB_XHCI_HCD USB_XHCI_PLATFORM USB_DWC3 USB_DWC3_DUAL_ROLE USB_GADGET; do
+        grep -qx "CONFIG_${feature}=y" "${KOUT}/.config" || {
+            echo "[kernel] missing required USB capability: $feature" >&2
+            exit 1
+        }
+    done
+    if grep -Eq '^CONFIG_SND_EXYNOS_USB_AUDIO=[ym]$' "${KOUT}/.config"; then
+        echo '[kernel] Samsung USB audio offload remains enabled' >&2; exit 1
+    fi
+fi
+
 # --- optional forced kernel release suffix (M22B handset ABI matching) ---
-# The pinned tree derives its release from CONFIG_LOCALVERSION_AUTO=y plus the
-# git state, yielding 4.14.253-gf7194c1d15ed-dirty.  The rev26 handset runs
-# 4.14.253-g73727632c863-dirty #17, whose commit is absent from every retained
-# object store.  NUXEL_LOCALVERSION forces the exact release string so module
-# vermagic matches the running kernel for loadable-module delivery:
-#   NUXEL_DEVICE=s10plus NUXEL_LOCALVERSION=-g73727632c863-dirty \
-#       bash kernel/s10plus/build-kernel.sh --camera
 if [[ -n "${NUXEL_LOCALVERSION:-}" ]]; then
     sed -i.bak "s/^CONFIG_LOCALVERSION=\".*\"/CONFIG_LOCALVERSION=\"${NUXEL_LOCALVERSION}\"/" "${KOUT}/.config"
     sed -i.bak 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "${KOUT}/.config"
@@ -404,12 +415,6 @@ if [[ -n "${NUXEL_LOCALVERSION:-}" ]]; then
         HOSTCFLAGS="${HOSTCFLAGS}" KCFLAGS="${KCFLAGS}" olddefconfig >/dev/null
     grep -q "^CONFIG_LOCALVERSION=\"${NUXEL_LOCALVERSION}\"" "${KOUT}/.config" || {
         echo "[kernel] ERROR: forced LOCALVERSION did not stick" >&2; exit 1; }
-    # setlocalversion appends "+" when AUTO=n, the LOCALVERSION env var is unset
-    # and the tree is a git checkout not at an annotated tag (src/.git exists).
-    # The handset kernel was built with CONFIG_LOCALVERSION_AUTO=y, whose release
-    # string carries no "+".  Export an empty LOCALVERSION so ${LOCALVERSION+set}
-    # is "set" and the "+" branch is skipped; CONFIG_LOCALVERSION then applies
-    # verbatim and utsrelease.h matches the running kernel exactly.
     export LOCALVERSION=""
     rm -f "${KOUT}/include/config/kernel.release"
     echo "[kernel] forced release suffix: ${NUXEL_LOCALVERSION} (LOCALVERSION= exported, no trailing +)"

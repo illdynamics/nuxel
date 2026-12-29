@@ -155,7 +155,7 @@ def test_recorder_redesign_and_robust_playback():
     for ident in ("mic-status", "empty", "level", "pause", "recordings"):
         assert 'id="%s"' % ident in html, ident
     # Playback uses the stable token-mediable media URL and reports errors.
-    assert "/api/v1/media/file?path=" in js
+    assert "/api/v1/recorder/file?path=" in js
     assert "Cannot play" in js
     # Pause/resume + rename + delete confirmation + seek.
     assert "togglePause" in js and "currentTime = pct * dur" in js
