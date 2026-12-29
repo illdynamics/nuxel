@@ -1276,3 +1276,22 @@ recording-profile measurement at the new sensor geometries.
 
 Status: MISSION_22A_OFFLINE_COMPLETE_WITH_DOCUMENTED_BLOCKERS; MISSION_22B_READY=YES.
 Overall Mission 22 estimate ~75%. No handset connections, reboots or flashes in M22A.
+
+## M22B R5 execution delta — 2026-12-28
+
+The R4 candidate was deployed and all five baseline regression captures passed. The R5 61-row delta ledger records reused R4 subtests, clean eight-buffer sustained RAW results for 3P9-A13, 4HA-A06 and 3J1-A20, and a clean 2L4-A01 600 s RAW run. Native RAW16/DNG/JPEG files exist for all five sensors, with 50/50 full-resolution DNG capture and baseline return cycles. 3P9-A13 completed an isolated clean 64.471 s GPU/DMA-BUF producer run. Continue exact outstanding gates in `docs/camera/mission22b-r5-delta-ledger.md`: 3M3-A06 source-backed tail geometry, optical and application still checks, remaining physical controls, other new-mode GPU/transport, software recording, application lifecycle and final regressions. Restore the fresh verified rollback if qualification remains blocked.
+
+R5 final checkpoint: corrected DNG CFA metadata passed repeated 50/50 physical
+still cycles; 2L4-A08 added a 60 s native high-resolution GPU/DMA-BUF
+transport subgate. The video-only 2L4-A01 software path encoded 29.77 fps
+because MemFd processing was guarded at 30 fps; 1080p60 recording stays
+unavailable. The legacy rollback load order exposed missing shared/front
+receivers; the safe five-sensor configuration is the exact R5 CIS/CSIS with
+`rear_main_60=N maximum_modes=N`, loaded CIS before CSIS. Five 30-frame
+baselines passed, provider idle STREAMOFF verified, exclusive lease released.
+Remaining gates and owner-dependent optics/flash/microphone checks stay open;
+physical acceptance §11.3–11.6 is authoritative.
+
+## M22B R6 checkpoint — 2026-12-28
+
+See [R6 delta ledger](docs/camera/mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.

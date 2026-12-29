@@ -1831,7 +1831,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         import uuid
         rec_id = uuid.uuid4().hex
         os.makedirs(self._camera_rec_dir(), mode=0o750, exist_ok=True)
-        final_base = os.path.join(self._camera_rec_dir(), "nuxel-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + rec_id[:10] + ".mp4")
+        final_base = os.path.join(self._camera_rec_dir(), "nuxel-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + rec_id[:10] + ".webm")
         part = final_base + ".part"
         # Mission 15: the HTTP bridge runs with ProtectSystem=strict and
         # ReadWritePaths=/run/nuxel (not the bare /run), so the bounded
@@ -1851,6 +1851,16 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             pass
         helper = os.environ.get("NUXEL_CAMERA_PREVIEW_HELPER", "/usr/libexec/nuxel/nuxel-camera-preview-stream.py")
         node = status.get("verified_node") or "org.nuxel.Camera.main"
+        # M22B: the recording helper bound is bounded but not a 300 s hard stop.
+        # The preview helper was already spawned with --max-seconds 900.  The
+        # recorder must also permit the 600 s endurance gate; an operator can
+        # bound it lower with NUXEL_CAMERA_RECORD_MAX_SECONDS, and it is capped
+        # at 900 s so a runaway recording never grows without bound in /run.
+        try:
+            record_max_seconds = int(os.environ.get("NUXEL_CAMERA_RECORD_MAX_SECONDS", "900"))
+        except ValueError:
+            record_max_seconds = 900
+        record_max_seconds = max(5, min(record_max_seconds, 900))
         env = dict(os.environ)
         env["PIPEWIRE_RUNTIME_DIR"] = "/run/nuxel-wayland"
         env["XDG_RUNTIME_DIR"] = "/run/nuxel-wayland"
@@ -1858,7 +1868,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         try:
             proc = subprocess.Popen(
                 [sys.executable, helper, "--node", node, "--record-path", part,
-                 "--mic-device", device, "--max-seconds", "300",
+                 "--mic-device", device, "--max-seconds", str(record_max_seconds),
                  "--control-fifo", fifo, "--stream-path", stream_path],
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
                 start_new_session=True, text=False)
@@ -1950,7 +1960,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             try:
                 probe = subprocess.run(
                     ["ffprobe", "-v", "error", "-select_streams", "v:0",
-                     "-show_entries", "stream=width,height:format=duration",
+                     "-show_entries", "stream=width,height,codec_name:format=duration",
                      "-of", "csv=p=0", final],
                     capture_output=True, text=True, timeout=10)
                 lines = [ln.strip() for ln in (probe.stdout or "").splitlines() if ln.strip()]
@@ -1969,7 +1979,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             meta["width"], meta["height"] = width, height
             meta["capture"] = {"id": os.path.basename(final), "name": os.path.basename(final),
                                "path": final, "size": os.path.getsize(final),
-                               "mime": "video/mp4", "width": width, "height": height,
+                               "mime": "video/webm", "width": width, "height": height,
                                "camera": meta["role"], "orientation": orientation,
                                "duration": duration}
             self._call_bridge("CameraCaptureMeta", meta["app_id"], meta["capture"]["id"],

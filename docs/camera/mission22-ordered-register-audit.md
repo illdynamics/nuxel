@@ -2,7 +2,7 @@
 
 Static three-way comparison: pinned Linux4 setA source vs rebuilt .s5k containers vs native driver arrays. No device access.
 
-Forensic document: `camageddon-modes.md` (4714 lines), SHA-256 `a32f85753c9d8824e8121071ba6ecb16e162f3e977c8fe0b0b7a13765018087c`; sherlonq source identical: True.
+Forensic document: `camageddon-modes.md` (4714 lines), SHA-256 `a32f85753c9d8824e8121071ba6ecb16e162f3e977c8fe0b0b7a13765018087c`; sherlonq source identical: False.
 
 ## Container identities
 

@@ -81,16 +81,18 @@ def main():
             raise SystemExit("record path must be absolute")
         if not os.path.isdir(os.path.dirname(args.record_path)):
             raise SystemExit("record directory does not exist")
+        # The native handset cannot sustain OpenH264 at the 1080p source
+        # cadence.  The installed realtime VP8 encoder is the measured
+        # software path and the media store already accepts video/webm; keep
+        # the same real camera/microphone clocks and bounded queue policy.
+        # WebM accepts Opus/Vorbis, not the AAC output of fdkaacenc.
         base += (" t. ! queue max-size-buffers=4 ! "
-                 "openh264enc bitrate=2000000 complexity=0 rate-control=1 gop-size=30 ! "
-                 "h264parse config-interval=-1 ! "
-                 "video/x-h264,stream-format=avc,alignment=au ! queue ! mux. "
-                 "pulsesrc name=mic device=%s ! queue max-size-buffers=5 ! "
+                 "vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000 ! "
+                 "queue ! mux.video_0 pulsesrc name=mic device=%s ! queue max-size-buffers=5 ! "
                  "audioconvert ! audioresample ! "
                  "audio/x-raw,rate=48000,channels=2,format=S16LE ! "
-                 "fdkaacenc bitrate=128000 ! queue ! mux. "
-                 "mp4mux name=mux fragment-duration=2000 ! "
-                 "filesink name=clip location=%s"
+                 "opusenc bitrate=128000 ! queue ! mux.audio_0 "
+                 "webmmux name=mux ! filesink name=clip location=%s"
                  % (args.mic_device.replace(" ", "\\ "),
                     args.record_path.replace(" ", "\\ ")))
     pipe = Gst.parse_launch(base)

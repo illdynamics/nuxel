@@ -60,9 +60,21 @@ class Native(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             app["authorize"](True)
 
+    def test_pwa_recorder_uses_realtime_software_vp8(self):
+        src = (ROOT / 'services/nuxel-bridge/src/camera_preview_stream.py').read_text()
+        self.assertIn('vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000', src)
+        self.assertIn('opusenc bitrate=128000 ! queue ! mux.audio_0', src)
+        self.assertIn('webmmux name=mux', src)
+        self.assertNotIn('openh264enc', src)
+        api = (ROOT / 'services/nuxel-bridge/src/api.py').read_text()
+        self.assertIn('rec_id[:10] + ".webm"', api)
+        self.assertIn('"mime": "video/webm"', api)
+
     def test_encoder(self):
         # Exercise GStreamer via its C API so the host need not run GTK.
         app = native()
+        self.assertIn('vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000', app['RECORD'])
+        self.assertNotIn('openh264enc', app['RECORD'])
         with tempfile.TemporaryDirectory() as d:
             clip = Path(d) / 'clip.webm'
             graph = (app['PREVIEW'] + app['RECORD']).replace(
@@ -70,6 +82,13 @@ class Native(unittest.TestCase):
                 'pulsesrc name=mic', 'audiotestsrc num-buffers=94 samplesperbuffer=1024').replace(
                 'filesink name=clip', 'filesink name=clip location=' + str(clip))
             gst_library = ctypes.util.find_library("gstreamer-1.0")
+            if not gst_library:
+                import shutil
+                gst_bin = shutil.which("gst-launch-1.0")
+                if gst_bin:
+                    candidate = Path(gst_bin).resolve().parent.parent / "lib/libgstreamer-1.0.dylib"
+                    if candidate.is_file():
+                        gst_library = str(candidate)
             if not gst_library:
                 self.skipTest("GStreamer C library unavailable on this host")
             lib = C.CDLL(gst_library)

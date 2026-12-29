@@ -146,3 +146,45 @@ Historical build-log reference (gf7194 era): `docs/camera/mission22-kernel-build
 SHA-256 `3fe386ad0a5f2efcca183ceea164f6383a879df2154109ebecd41737bbc012a3`; build
 config SHA-256 `b6c0453b9ec917a6d961a814e56c27d2c4a537f244629e7b512aed525e48290a`;
 patch application log SHA-256 `e3c89dce0fe4b3342376fbfc2a9f14dca69339c2ad200b307fa1d1dd5ca772a0`.
+
+## R5 actual runtime candidate (2026-12-28)
+
+The historical M22A build and read-only snapshot above are not the deployed
+R5 artifacts. Same live boot ID as R4:
+`7e55a02b-a982-493d-a48b-a32976b4ed99`; kernel/config `#18`, config SHA
+`a68bd686e37fefcf9107b8d18b5c2991385a7dd6570b1fe6b460a081b5e99917`.
+R4 §10.4–10.8 records the exact candidate's live CRC/import and physical
+verification; R5 re-used byte-identical local files and verified installed
+hashes. Fresh rollback: `/root/m22b-r5-rollback-20261228T1604/`.
+
+| Installed candidate artifact | SHA-256 |
+| --- | --- |
+| `s5k-cis.ko` | `c329e07d496e9d6dbdd51973d975b5be59cb33464ecdfa3756368b250d06c623` |
+| `exynos9820-csis.ko` | `29bd4fcdc0c61f259ff466b867a6970df658d67094ddedc8e058a7650a94d01f` |
+| `s5k2l4.s5k` | `4293e0b9f1f66833368e30739be468509e300882a74479f68aad354a94185f62` |
+| `s5k3p9.s5k` | `496c10f6e4c6b6e85c8b9f3a68212a3244a57d3aca3a8e4019c83b0a29fd9ec7` |
+| `s5k3m3.s5k` | `a81850194e95b5e9f072f16d500a174ad305585af418e1bca00c26dd92422814` |
+| `s5k3j1.s5k` | `882507b778ab9361301e2a45b848c9aef515f0fd5e5db6c11f0560b099eac910` |
+| `s5k4ha.s5k` | `07cb8b887dd8bef20594874d7e37b2ffd07869d5911694978b839536720ac48d` |
+
+The supported runtime switch's approval manifest was backed up in that
+rollback directory and updated for these exact installed module/firmware
+hashes. It retained the live kernel/config/overlay and other module hashes;
+its verification passed during supported rear telephoto switching. No boot
+write, reboot or TWRP flash was used.
+
+## R5 final load-order and safe idle configuration
+
+The CSIS driver's DT endpoint selection calls exported CIS policy symbols at
+CSIS probe. After unbinding camera clients and unloading both modules, load
+`s5k-cis.ko` **before** `exynos9820-csis.ko`. A CSIS-first reload on this
+boot omitted the `17050000` and `17090000` receiver nodes with `-EINVAL`,
+even with the correct artifact hashes. CIS-first restored all four receiver
+nodes and final five baseline 30-frame captures. The final installed hashes
+are the R5 candidate table above; the approval manifest pins those exact
+module and five firmware hashes. The final CIS load has `rear_main_60=N` and
+`maximum_modes=N`; the provider selects baseline roles and idles STREAMOFF
+after five seconds. The legacy snapshot remains at
+`/root/m22b-r5-rollback-20261228T1604/`, but its CSIS-first restoration
+attempt is not credited as a five-sensor baseline pass. See physical
+acceptance §11.6. No boot write, reboot or flash.

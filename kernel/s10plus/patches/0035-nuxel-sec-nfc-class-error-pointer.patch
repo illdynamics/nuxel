@@ -1,0 +1,11 @@
+diff --git a/drivers/nfc/sec_nfc.c b/drivers/nfc/sec_nfc.c
+--- a/drivers/nfc/sec_nfc.c
++++ b/drivers/nfc/sec_nfc.c
+@@ -996,2 +996,2 @@
+-	if (IS_ERR(&nfc_class))
++	if (IS_ERR(nfc_class))
+ 		NFC_LOG_ERR("NFC: failed to create nfc_test class\n");
+@@ -1005,2 +1005,2 @@
+-	if (IS_ERR(&nfc_class))
++	if (IS_ERR(nfc_class))
+ 		NFC_LOG_ERR("NFC: failed to create nfc class\n");

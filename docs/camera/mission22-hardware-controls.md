@@ -161,3 +161,37 @@ Prepared procedures (no handset action in M22A):
    only if a source-backed actuator path is recovered.
 6. Readback audit: every RO control (LINK_FREQ, PIXEL_RATE, HBLANK, PD_TAIL_*)
    must equal the model/source value after probe and after each mode switch.
+
+## R5 physical delta
+
+The corrected still helper read `V4L2_CID_EXPOSURE` and
+`V4L2_CID_ANALOGUE_GAIN` on the sensor subdevice after device captures:
+3J1-A12 reported exposure 1377/gain 128; 2L4-A08 reported exposure
+6069/gain 128. Those initial captures established readback; the physical
+response tests are below. Focus, PDAF effects, OIS, EIS, AE/AWB response,
+HDR, calibration consumption, zoom and lens correction remain unqualified.
+Flash/torch still require
+specific owner consent. See physical acceptance §11 and the R5 delta ledger.
+
+Subsequent R5 physical RAW comparisons changed the controls on each live
+sensor subdevice after S_FMT, captured one full-resolution frame after four
+ramp frames, and restored the original values. The same spatial stride-101
+RAW16 sample gives the 95th-percentile 10-bit code below. Exposure low is
+200 lines; default exposure varies by mode. Gain low/default is 128 and high
+is 512. The tested room scene was dim, so these show a measurable response,
+not an optical calibration or full dynamic-range characterization.
+
+| Sensor / native mode | Exposure 200 → default, gain 128 | Gain 128 → 512, default exposure |
+| --- | ---: | ---: |
+| 2L4-A08 | p95 68 → 77 at 200 → 4000 lines (targeted comparison) | p95 77 → 116 at 4000 lines |
+| 3P9-A00 | p95 66 → 73 at 200 → 1759 lines | p95 73 → 94 |
+| 3M3-A00 | p95 67 → 73 at 200 → 1633 lines | p95 73 → 94 |
+| 3J1-A12 | p95 67 → 72 at 200 → 1377 lines | p95 72 → 99 |
+| 4HA-A00 | p95 67 → 71 at 200 → 912 lines | p95 71 → 88 |
+
+All set/readback ioctls succeeded and the original gain/exposure readbacks
+were restored. The 11 control-comparison RAW16 files and sidecars were copied
+to `/Users/wicked/x/m22b-r5-private-evidence/` outside Git, SHA-256 verified
+against the handset, and then removed from the handset to recover space. The
+five native still pairs and JPEGs remain on both hosts. Only exposure and gain have this R5 physical effect
+evidence; other hardware controls retain their open dispositions.
