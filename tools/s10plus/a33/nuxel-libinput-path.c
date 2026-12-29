@@ -1668,6 +1668,13 @@ int libinput_dispatch(struct libinput *li) {
  * delete notification.  Comparing the inode tells the two apart without
  * guessing from timing or from the product name. */
 static int node_stat_ino(const char *name, unsigned long long *ino) {
+  if (g_fixture_root) {
+    /* Fixture probes deliberately report ino=0: they model a synthetic tree,
+     * not a devtmpfs identity. A REMOVE must still exercise the removal path
+     * after a synthetic ADD. */
+    *ino = 0;
+    return 0;
+  }
   char path[96];
   snprintf(path, sizeof path, "%s/%s", DEV_INPUT_DIR, name);
   struct stat sb;
