@@ -20,7 +20,7 @@ import re
 import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-SRC = os.path.join(ROOT, "kernel", "s10plus", ".build", "src")
+SRC = os.environ.get("NUXEL_KERNEL_SRC_DIR", os.path.join(ROOT, "kernel", "s10plus", ".build", "src"))
 GADGET = os.path.join(SRC, "drivers", "usb", "gadget", "function")
 
 REQUIRED = (

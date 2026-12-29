@@ -38,6 +38,14 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def verify_loaded_module_identity(name, path):
+    """The approved file must be the image actually loaded in this boot."""
+    note_path = MODULE / name.replace('-', '_') / 'notes/.note.gnu.build-id'
+    note = note_path.read_bytes()
+    require(len(note) == 36 and note[:16] == struct.pack('<III4s', 4, 20, 3, b'GNU\0')
+            and note in path.read_bytes(), f'{name} loaded build ID differs from installed module')
+
+
 def config_check(data):
     lines = set(data.splitlines())
     for name in ('OF_OVERLAY', 'OF_DYNAMIC', 'OF_RESOLVE', 'MEDIA_CONTROLLER',
@@ -218,6 +226,7 @@ def verify_loaded():
         path = Path(subprocess.check_output(['modinfo', '-n', name], text=True).strip())
         require(path.is_file() and digest(path) == approval.get(name),
                 f'{name} does not match the approved artifact')
+        verify_loaded_module_identity(name, path)
     fw = Path('/lib/firmware')
     require(digest(fw / 'camera-runtime.dtbo') == approval.get('overlay'), 'overlay mismatch')
     require(digest(fw / 'samsung/s10/s5k2l4.s5k') == approval.get('2l4'), '2l4 firmware mismatch')

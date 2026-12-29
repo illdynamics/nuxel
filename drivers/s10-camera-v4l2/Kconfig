@@ -2,6 +2,7 @@
 config VIDEO_S10_CAMERA
 	tristate "Samsung S10+ (Exynos 9820) native camera drivers"
 	depends on MEDIA_CONTROLLER && VIDEO_V4L2_SUBDEV_API && VIDEO_V4L2 && GPIOLIB
+	depends on !VIDEO_EXYNOS_FIMC_IS2
 	select V4L2_FWNODE
 	select VIDEOBUF2_DMA_CONTIG
 	# s5k-cis.c uses mux_control_get/select/deselect for the sub-camera
@@ -19,4 +20,4 @@ config VIDEO_S10_CAMERA
 	  Bayer video nodes via videobuf2 DMA-contig.
 
 	  Say Y (or M) to enable the Nuxel native camera. The vendor FIMC-IS2
-	  driver is independent and can be left enabled as a rollback.
+	  driver must be disabled because it claims the same sensor clients.
