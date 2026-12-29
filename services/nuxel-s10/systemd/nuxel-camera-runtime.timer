@@ -1,10 +1,11 @@
 [Unit]
 Description=Deferred Nuxel camera probe after boot (opt in)
 ConditionPathExists=/etc/nuxel/camera/runtime-approved.json
+ConditionPathExists=/etc/nuxel/privacy/camera.json
 
 [Timer]
 OnBootSec=90s
 AccuracySec=5s
 
-[Install]
-WantedBy=timers.target
+# Intentionally no [Install]: the provider is enabled directly at boot; this
+# timer is an opt-in recovery/deferred probe, never a second startup owner.

@@ -1,0 +1,20 @@
+[Unit]
+Description=Nuxel bounded camera startup/recovery gate
+Documentation=file:///usr/share/doc/nuxel/camera-provider.md
+After=nuxel-camera-runtime.service nuxel-audio-session.service local-fs.target
+Requires=nuxel-camera-runtime.service
+ConditionPathExists=/etc/nuxel/camera/runtime-approved.json
+ConditionPathExists=/etc/nuxel/privacy/camera.json
+StartLimitIntervalSec=180
+StartLimitBurst=4
+
+[Service]
+Type=oneshot
+# --recover only reconciles already-approved bindings and refuses a live lease.
+ExecStart=/usr/lib/nuxel/nuxel-camera-runtime --recover
+TimeoutStartSec=30
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=nuxel-camera-provider.service

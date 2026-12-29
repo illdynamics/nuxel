@@ -2562,20 +2562,66 @@ static void term_open_window(void) {
 
 /* Resolve a registry id in the running launcher page.  The id is validated
    (registry-id charset only) so a control-FIFO writer can never inject script. */
+/* A launch command must not be silently lost before the main view has attached
+ * its launcher page or after a bridge-driven refresh replaced it.  Retry a
+ * bounded number of times (200 ms) and report the real outcome; a dead/blank
+ * WebKit view cannot claim a successful launch. */
+static void launcher_launch(const char *app_id);
+
+static gboolean launcher_launch_retry(gpointer data) {
+  static unsigned attempts;
+  char *app_id = data;
+  if (!app_id) return G_SOURCE_REMOVE;
+  if (g_main_view) {
+    /* Do not claim success merely from the webview pointer: the page side
+       reports ok/not-found/error.  Keep the command bounded and idempotent. */
+    launcher_launch(app_id);
+    attempts = 0;
+    g_free(app_id);
+    return G_SOURCE_REMOVE;
+  }
+  if (++attempts >= 25) {
+    st("LAUNCH_FAILED id=%s (webview unavailable after bounded retry)", app_id);
+    attempts = 0;
+    g_free(app_id);
+    return G_SOURCE_REMOVE;
+  }
+  return G_SOURCE_CONTINUE;
+}
+
 static void launcher_launch(const char *app_id) {
-  if (!g_main_view || !app_id || !*app_id) return;
+  if (!app_id || !*app_id) {
+    st("LAUNCH_REFUSED empty-id");
+    return;
+  }
   for (const char *p = app_id; *p; p++)
     if (!(isalnum((unsigned char)*p) || *p == '.' || *p == '_' || *p == '-')) {
       st("LAUNCH_REFUSED id=%s (invalid charset)", app_id);
       return;
     }
+  if (!g_main_view) {
+    st("LAUNCH_DEFERRED id=%s (webview not ready)", app_id);
+    g_timeout_add(200, launcher_launch_retry, g_strdup(app_id));
+    return;
+  }
   GString *g = g_string_new("");
-  g_string_append_printf(g, "window.appRegistry && window.appRegistry.launchApp(%s);", 
-                         g_strdup_printf("'%s'", app_id));
+  /* Passing an id to launchApp is only a request; app.js may mark the app
+     FAILED when the bridge refuses the native launch.  Observe that state and
+     report a refused/nonexistent registry id instead of a false success. */
+  g_string_append_printf(g,
+    "(function(){try{var A=window.appRegistry;if(!A||!A.launchApp)return 'no-registry';"
+    "var a=A.getApp?A.getApp('%s'):null;if(!a){window.webkit.messageHandlers.nuxelDiag&&"
+    "window.webkit.messageHandlers.nuxelDiag.postMessage('LAUNCH_STATE not-found id=%s');return 'not-found';}"
+    "A.launchApp('%s');setTimeout(function(){try{var s=window.__nuxelLastLaunchRefusal;"
+    "if(s&&s.target==='%s'){window.webkit.messageHandlers.nuxelDiag&&"
+    "window.webkit.messageHandlers.nuxelDiag.postMessage('LAUNCH_REFUSED '+JSON.stringify(s));}"
+    "}catch(e){}},2500);return 'ok';}catch(e){return 'error:'+String(e);}})();",
+    app_id, app_id, app_id, app_id);
   webkit_web_view_evaluate_javascript(g_main_view, g->str, -1, NULL, NULL, NULL, NULL, NULL);
   g_string_free(g, TRUE);
   st("LAUNCH app_id=%s via launcher registry", app_id);
 }
+
 
 /* A32 — stale-frontend invalidation, on the device that must never show one.
  *

@@ -1,0 +1,85 @@
+#!/usr/bin/python3
+"""Bounded, tracked startup gate for the native camera provider.
+
+The systemd manager has already run the approved runtime probe.  This helper
+does not load modules or toggles hardware; it checks the installed ABI,
+privacy and calibration inputs and writes a bounded failure/readiness journal.
+The provider itself remains the single process that opens a sensor, and its
+five-second idle STREAMOFF keeps the node discoverable without capture.
+"""
+import argparse
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+RUNTIME = "/usr/lib/nuxel/nuxel-camera-runtime"
+PROVIDER = "/usr/libexec/nuxel/nuxel_camera_provider.py"
+PROVIDER_UNIT = "nuxel-camera-provider.service"
+ROLE_DIR = os.environ.get("NUXEL_CAMERA_ROLE_DIR", "/etc/nuxel/camera/calibration")
+PRIVACY = os.environ.get("NUXEL_CAMERA_PRIVACY", "/etc/nuxel/privacy/camera.json")
+PROVIDER = os.environ.get("NUXEL_CAMERA_PROVIDER", PROVIDER)
+RUNTIME = os.environ.get("NUXEL_CAMERA_RUNTIME_BIN", RUNTIME)
+ROLES = {
+    "rear_main": "s5k2l4-rear-main.json",
+    "rear_wide": "s5k3p9-rear-ultrawide.json",
+    "rear_tele": "s5k3m3-rear-telephoto.json",
+    "front_main": "s5k3j1-front-main.json",
+    "front_aux": "s5k4ha-front-aux.json",
+}
+
+
+def role_from_env():
+    role = (os.environ.get("NUXEL_CAMERA_ROLE") or "rear_main").strip()
+    return role if role in ROLES else None
+
+
+def validate(role):
+    if role not in ROLES:
+        raise ValueError("unknown or missing camera role")
+    profile = Path(ROLE_DIR) / ROLES[role]
+    try:
+        doc = json.loads(profile.read_text())
+    except (OSError, ValueError) as exc:
+        raise ValueError("role calibration unavailable: %s" % exc)
+    if doc.get("role") != role or not doc.get("sensor") or not doc.get("capture"):
+        raise ValueError("role calibration identity is incomplete")
+    if not Path(doc["capture"]).exists():
+        raise ValueError("capture node unavailable: %s" % doc["capture"])
+    privacy = Path(PRIVACY)
+    try:
+        policy = json.loads(privacy.read_text())
+    except (OSError, ValueError) as exc:
+        raise ValueError("camera privacy policy unavailable: %s" % exc)
+    if policy.get("blocked") is not False:
+        raise ValueError("camera privacy is blocked")
+    if not os.path.isfile(PROVIDER) or not os.access(PROVIDER, os.X_OK):
+        raise ValueError("provider executable unavailable")
+    if not os.path.isfile(RUNTIME) or not os.access(RUNTIME, os.X_OK):
+        raise ValueError("runtime executable unavailable")
+    return True
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__)
+    ap.add_argument("--check-only", action="store_true",
+                    help="validate files and policy without asking systemd")
+    args = ap.parse_args(argv)
+    role = role_from_env()
+    try:
+        validate(role)
+        if not args.check_only:
+            # The boot service has already converged the approved binding set;
+            # a start is idempotent and the provider owns crash recovery.
+            subprocess.run(["systemctl", "start", PROVIDER_UNIT], check=True, timeout=20)
+        print(json.dumps({"camera_startup": "ready", "role": role,
+                          "capture_verified": False}, sort_keys=True))
+        return 0
+    except (OSError, ValueError, subprocess.SubprocessError) as exc:
+        print("camera startup refused: %s" % exc, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

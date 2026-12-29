@@ -525,10 +525,13 @@ fi
 # consumer links, so it is a node-only discovery publisher while idle.  Start
 # it at session start (idempotent; the camera portal impl also starts it) so the
 # public camera interface is truthful without any app opening the camera first.
-if [ -f /etc/systemd/system/nuxel-camera-provider.service ] || \
-   [ -f /lib/systemd/system/nuxel-camera-provider.service ]; then
-  systemctl --no-block start nuxel-camera-provider.service 2>/dev/null || \
-    say "camera provider start failed; camera discovery remains unavailable"
+# The provider is enabled by the systemd camera boot gate after the approved
+# runtime probe.  The session only observes readiness; starting the provider
+# here would bypass its runtime/approval dependency ordering.
+if [ -f /etc/systemd/system/nuxel-camera-boot.service ] || \
+   [ -f /lib/systemd/system/nuxel-camera-boot.service ]; then
+  systemctl --no-block start nuxel-camera-boot.service 2>/dev/null || \
+    say "camera boot gate start failed; camera discovery remains unavailable"
 fi
 # PWNAGE-109000 (owner: "apps do not see the microphone"): the audio server
 # runs in the ROOT compositor runtime and re-creates pulse/ on every boot.

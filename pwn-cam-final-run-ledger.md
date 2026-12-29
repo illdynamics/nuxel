@@ -3806,3 +3806,20 @@ BLOCKED by the per-mode and cross-layer gates in the R5 delta ledger.
 ## M22B R6 checkpoint — 2026-12-28
 
 See [R6 delta ledger](docs/camera/mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.
+
+
+## 2026-12-29 — Mission 18A offline checkpoint (camera-only R4)
+
+Offline implementation and fixture qualification completed on `cs/pwn-cam-m18a`
+from M24A baseline `f39d6821610ba5afdbd22244ed8a23d204abc345`. Handset actions:
+0 (no SSH/ADB/USB/network probe/deploy/restart/reboot/TWRP/Heimdall/flash).
+Added the tracked `nuxel-camera-boot.service` recovery gate, startup checker,
+provider/unit ordering and bounded retry state, staged-root installer lifecycle,
+FIFO launcher bounded deferred/refusal reporting, and packaging mappings.
+Offline tests: 276 passed across `tools/s10plus/tests/test-*.py`; focused new
+`test-camera-boot.py` 12 passed; bridge/A52 contract suites passed. Source
+payload `2cbff469416f0f7a8d7589bb91e23bedfa6dbd857189912783b6452470807207`
+(851 files, v0.9.90-beta) passed source-only verification. Physical startup,
+installed parity, real media, reboots, cold boot and hardware recovery remain
+NOT RUN pending M18B handover/M23B merge. Codec capability remains
+`DEFERRED_OUTSIDE_CAMAGEDDON`. See `docs/camera/mission18a-offline-handover.md`.
