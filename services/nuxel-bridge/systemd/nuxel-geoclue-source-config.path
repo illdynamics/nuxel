@@ -1,0 +1,13 @@
+[Unit]
+Description=Reconcile GeoClue source switches when the location policy changes
+Documentation=file:///usr/share/doc/nuxel/docs/hardware/gps/PWN-GNSS-FINAL-RESULTS.md
+
+[Path]
+# The bridge (unprivileged) atomically replaces this file via os.replace().
+# PathChanged fires on modification/replacement without re-triggering while
+# the file merely exists (PathExists/Glob would loop the oneshot).
+PathChanged=/var/lib/nuxel/permissions/location-policy.json
+Unit=nuxel-geoclue-source-config.service
+
+[Install]
+WantedBy=multi-user.target

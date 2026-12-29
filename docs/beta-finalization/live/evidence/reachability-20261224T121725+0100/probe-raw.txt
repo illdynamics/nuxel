@@ -1,0 +1,11 @@
+dev=/dev/cu.usbmodem1101 bytes_in=7833 echo_ok=True error=None elapsed=0.330s
+sample:
+FS_PROP_STATE : 17
+6,20999,346219773,-;max77705: max77705_sysfs_get_local_prop: usb: CCIC_SYSFS_USBPD_TYPE : 0
+3,21000,346278674,-;s3c64xx-spi 10970000.spi: Set SPI clock rate: 25000000(100000000)
+ SUBSYSTEM=platform
+ DEVICE=+platform:10970000.spi
+3,21001,346376256,-;s3c64xx-spi 10970000.spi: Set SPI clock rate: 25000000(100000000)
+ SUBSYSTEM=platform
+ DEVICE=+platform:10970000.spi
+3,21002,3465560

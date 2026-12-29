@@ -912,6 +912,18 @@
   var fpVerifyStopped = false;
   var fpVerifyCancelled = false;
   var fpVerifyPollTimer = null;
+  function fpRecognitionDiagnostic(r) {
+    // Only numeric driver diagnostics: never render arbitrary native output.
+    var d = r && r.diagnostic;
+    if (!d || typeof d !== 'object') return '';
+    var parts = [];
+    if (Number.isInteger(d.exit_code)) parts.push('driver exit ' + d.exit_code);
+    var reply = d.reply;
+    ['result', 'origin', 'status2'].forEach(function (key) {
+      if (reply && /^0x[0-9a-fA-F]{8}$/.test(reply[key])) parts.push(key + '=' + reply[key]);
+    });
+    return parts.length ? ' (' + parts.join(', ') + ')' : '';
+  }
   function fpVerifyProgress() {
     if (!fpVerifyBusy || fpVerifyCancelled) return;
     authorityCall('fingerprint', 'recognition-status', {}).then(function (st) {
@@ -931,6 +943,7 @@
     });
   }
   function fpVerifyOpen() {
+    authorityCall("fingerprint", "recognition-status", { observation: "verify_clicked" });
     if (fpVerifyBusy || fpVerifyStopped) return;
     if (!fpState || fpState.ready !== true || fpState.enrolled !== true) {
       setText('sec-fp-result', 'No verified enrolled fingerprint is available to recognize.');
@@ -989,7 +1002,7 @@
         setText('sec-fp-result', 'Fingerprint recognized (non-unlocking security check). Production unlock remains disabled.');
       } else {
         fpVerifyStopped = true;
-        setText('sec-fp-result', 'Recognition stopped: ' + ((r && r.error) || 'unconfirmed_result') + '. No authentication was granted. Do not retry.');
+        setText('sec-fp-result', 'Recognition stopped: ' + ((r && r.error) || 'unconfirmed_result') + fpRecognitionDiagnostic(r) + '. No authentication was granted. Do not retry.');
       }
       if (run) run.disabled = fpVerifyStopped;
     }, function () {
