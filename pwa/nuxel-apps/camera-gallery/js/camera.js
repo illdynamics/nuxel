@@ -41,6 +41,13 @@
     recordState: 'idle',
     policyMisses: 0,       // consecutive non-authoritative policy poll misses
     bridgeOffline: false,
+    // Mission 24A §16: the shared capability model and per-camera preference
+    // contract. The PWA has no gate arming (no privileged console), so gated
+    // rows stay hidden and profiles fall back through the shared resolver
+    // exactly like GTK Camera — one authoritative document, no separate JS
+    // hardware inventory.
+    model: null,
+    prefs: null,
   };
 
   function $(id) { return document.getElementById(id); }
@@ -74,6 +81,164 @@
       return fallback && typeof fallback === 'object'
         ? Object.assign({ __offline: true }, fallback) : fallback;
     });
+  }
+
+  // ---- Mission 24A §16: shared capability model + preference contract -----
+  // One authoritative schema v2 document (configs/nuxel/camera/
+  // capability-model.json) serves GTK Camera, this PWA and the trusted bridge.
+  // The bundled js/capability-model.json is a byte-identical copy used only as
+  // an offline fallback when the bridge RPC camera.capabilities is unavailable;
+  // the live model always comes from the bridge verb so surfaces cannot drift.
+  var GATES = { rear_main_60: false, maximum_modes: false };
+
+  var PROFILE_LABELS = {
+    balanced: 'Balanced', performance: 'Performance',
+    maximum_quality: 'Maximum Quality', high_resolution_video: 'High-resolution Video',
+    slow_motion: 'Slow Motion', low_power: 'Low Power', pro_custom: 'Pro / Custom',
+  };
+
+  function capabilityModel() {
+    return (typeof window !== 'undefined' && window.NuxelCapabilityModel) || null;
+  }
+
+  async function loadConfig() {
+    var cm = capabilityModel();
+    if (!cm) return;
+    try {
+      var caps = await bridgeCall('camera', 'capabilities', {}, null);
+      if (caps && caps.success && caps.model) {
+        state.model = new cm.CapabilityModel(caps.model);
+      } else if (!state.model) {
+        state.model = await cm.loadModel('js/capability-model.json');
+      }
+    } catch (e) { /* honest degradation: config controls stay at defaults */ }
+    try {
+      var prefRes = await bridgeCall('camera', 'get-preferences', {}, null);
+      if (prefRes && prefRes.success && prefRes.cameras) state.prefs = prefRes.cameras;
+    } catch (e) { /* client-side model-derived defaults remain */ }
+    renderConfig();
+  }
+
+  function currentEntry() {
+    var role = state.role;
+    if (!role) return null;
+    var entry = (state.prefs || {})[role];
+    if (!entry && state.model) {
+      try {
+        var d = state.model.mirrorDefaults(role);
+        entry = { profile: 'balanced', preview_mode: null, photo_mode: null,
+                  video_mode: null, mirror_preview: !!d.preview,
+                  mirror_photo: !!d.photo, mirror_video: !!d.video };
+      } catch (e) { return null; }
+    }
+    return entry || null;
+  }
+
+  function modeOptionLabel(opt) {
+    var label = opt.resolution;
+    if (opt.fps) label += ' \u00b7 ' + (Math.round(opt.fps * 10) / 10) + ' fps';
+    if (opt.gated_by) label += ' \u00b7 gated (' + opt.gated_by + ')';
+    return label;
+  }
+
+  function fillModeSelect(sel, role, kind, currentValue) {
+    if (!sel) return;
+    sel.innerHTML = '';
+    var auto = document.createElement('option');
+    auto.value = '';
+    auto.textContent = 'From profile (auto)';
+    sel.appendChild(auto);
+    if (!state.model || !role) { sel.disabled = true; return; }
+    var opts;
+    try { opts = state.model.streamOptions(role, kind, GATES); }
+    catch (e) { sel.disabled = true; return; }
+    for (var i = 0; i < opts.length; i++) {
+      var o = document.createElement('option');
+      o.value = opts[i].id;
+      o.textContent = modeOptionLabel(opts[i]);
+      sel.appendChild(o);
+    }
+    sel.disabled = false;
+    // Obsolete persisted ids fall back to profile resolution, never fabricated.
+    sel.value = currentValue || '';
+    if (sel.value !== (currentValue || '')) sel.value = '';
+  }
+
+  function renderConfig() {
+    var entry = currentEntry();
+    var role = state.role;
+    var profSel = $('profile-select');
+    if (profSel) {
+      profSel.innerHTML = '';
+      var cm = capabilityModel();
+      var names = (cm && cm.PROFILE_NAMES) || [];
+      var avail = {};
+      if (state.model && role) {
+        try { avail = state.model.profileAvailability(role, GATES); } catch (e) { avail = {}; }
+      }
+      for (var i = 0; i < names.length; i++) {
+        var name = names[i];
+        var o = document.createElement('option');
+        o.value = name;
+        var a = avail[name];
+        o.textContent = PROFILE_LABELS[name] || name;
+        if (a && !a.available) o.textContent += ' \u2014 unavailable';
+        o.disabled = Boolean(a && !a.available);
+        profSel.appendChild(o);
+      }
+      profSel.value = (entry && entry.profile) || 'balanced';
+      if (profSel.selectedOptions.length && profSel.selectedOptions[0].disabled) {
+        // Stored profile unavailable for this role: show the honest fallback.
+        profSel.value = 'balanced';
+      }
+    }
+    fillModeSelect($('preview-mode'), role, 'preview', entry && entry.preview_mode);
+    fillModeSelect($('photo-mode'), role, 'photo', entry && entry.photo_mode);
+    fillModeSelect($('video-mode'), role, 'video', entry && entry.video_mode);
+    var pairs = [['mirror-preview', 'mirror_preview'], ['mirror-photo', 'mirror_photo'],
+                 ['mirror-video', 'mirror_video']];
+    for (var j = 0; j < pairs.length; j++) {
+      var cb = $(pairs[j][0]);
+      if (cb) { cb.checked = Boolean(entry && entry[pairs[j][1]]); cb.disabled = !role; }
+    }
+    applyPreviewMirror();
+  }
+
+  function previewMirrorFlip() {
+    // Canonical mounting correction is applied at the provider boundary (front
+    // cameras arrive pre-mirrored). User mirroring applies on top of that in
+    // final upright image coordinates, so a CSS flip is only needed when the
+    // user preference differs from the canonical state for this role. This
+    // prevents double mirroring on front cameras (§13).
+    var entry = currentEntry();
+    var want = entry ? Boolean(entry.mirror_preview) : false;
+    var canonicalMirrored = !!state.role && state.role.indexOf('front') === 0;
+    return want !== canonicalMirrored;
+  }
+
+  function applyPreviewMirror() {
+    var flip = previewMirrorFlip();
+    ['video-preview', 'preview-stream'].forEach(function (id) {
+      var el = $(id);
+      if (el) el.classList.toggle('mirrored', flip);
+    });
+  }
+
+  async function savePrefPatch(patch) {
+    if (!state.role) { toast('Select a physical lens first'); return; }
+    var res = await bridgeCall('camera', 'set-preferences',
+                               { role: state.role, patch: patch }, null);
+    if (res && res.success && res.entry) {
+      var prefs = Object.assign({}, state.prefs || {});
+      prefs[state.role] = res.entry;
+      state.prefs = prefs;
+      applyPreviewMirror();
+      toast('Saved camera settings for ' + state.role.replace(/_/g, ' '));
+    } else {
+      var code = (res && (res.error_code || res.error)) || 'preference store unavailable';
+      toast('Settings not saved: ' + code);
+      renderConfig(); // revert UI to stored truth; never fabricate success
+    }
   }
 
   // ---- lifecycle / state --------------------------------------------------
@@ -235,6 +400,9 @@
       state.busy = false;
       if (picker) { picker.value = state.role || previous || ''; picker.disabled = false; }
       setCaptureDisabled(!state.captureVerified);
+      // Mission 24A §13/§16: per-camera independence — reload this role's
+      // preferences and re-render the config controls after a lens switch.
+      await loadConfig();
     }
   }
 
@@ -318,6 +486,7 @@
         m.lastFrameMs = Date.now();
         globalThis.__nuxelMjpegFrames = m.frames;
         img.classList.remove('hidden');
+        applyPreviewMirror(); // Mission 24A §13: user preview mirror on MJPEG path too
         var ph = $('viewfinder-placeholder');
         if (ph) ph.classList.add('hidden');
         updateIndicator();
@@ -410,9 +579,10 @@
         if (video) {
           video.srcObject = stream;
           video.muted = true;
-          // Mission 12: front mirroring is applied at the provider boundary;
-          // the stream already arrives mirrored, so no CSS mirror here.
-          video.classList.remove('mirrored');
+          // Mission 12/24A §13: canonical mounting correction happens at the
+          // provider boundary (front arrives pre-mirrored); user preview
+          // mirroring applies on top via the shared preference contract.
+          applyPreviewMirror();
           await video.play();
           if (state.stream !== stream) return false;
           video.classList.remove('hidden');
@@ -794,7 +964,8 @@
   }
 
   function openGallery() {
-    // Delegate to the standalone Photos app: single verified library.
+    // Delegate to Nuxel Gallery (the org.nuxel.Photos package identity is
+    // preserved for compatibility): single verified library, trusted launch.
     var b = bridge();
     if (b && typeof b.openApp === 'function') {
       b.openApp('org.nuxel.Photos');
@@ -824,6 +995,39 @@
 
     var picker = $('physical-lens');
     if (picker) picker.addEventListener('change', function () { selectRole(picker.value); });
+
+    // Mission 24A §16: config controls persist through the shared preference
+    // contract (bridge camera.set-preferences), never a private inventory.
+    var profSel = $('profile-select');
+    if (profSel) profSel.addEventListener('change', function () {
+      savePrefPatch({ profile: profSel.value });
+    });
+    [['preview-mode', 'preview_mode'], ['photo-mode', 'photo_mode'],
+     ['video-mode', 'video_mode']].forEach(function (pair) {
+      var sel = $(pair[0]);
+      if (sel) sel.addEventListener('change', function () {
+        var patch = {}; patch[pair[1]] = sel.value || null;
+        savePrefPatch(patch);
+      });
+    });
+    [['mirror-preview', 'mirror_preview'], ['mirror-photo', 'mirror_photo'],
+     ['mirror-video', 'mirror_video']].forEach(function (pair) {
+      var cb = $(pair[0]);
+      if (cb) cb.addEventListener('change', function () {
+        var patch = {}; patch[pair[1]] = Boolean(cb.checked);
+        savePrefPatch(patch);
+      });
+    });
+    var resetBtn = $('reset-defaults');
+    if (resetBtn) resetBtn.addEventListener('click', function () {
+      if (!state.role || !state.model) return;
+      var d;
+      try { d = state.model.mirrorDefaults(state.role); }
+      catch (e) { d = { preview: false, photo: false, video: false }; }
+      savePrefPatch({ profile: 'balanced', preview_mode: null, photo_mode: null,
+                      video_mode: null, mirror_preview: !!d.preview,
+                      mirror_photo: !!d.photo, mirror_video: !!d.video });
+    });
 
     var sm = $('switch-mode');
     if (sm) sm.addEventListener('click', function () {
@@ -892,6 +1096,7 @@
     } else if (hw && hw.privacy_blocked !== false) {
       setStatus('Camera privacy is blocking access.', 'error');
     }
+    await loadConfig(); // Mission 24A §16: shared model + per-camera prefs
     updateModeUI();
     refreshThumbnail();
     // Attempt a real preview; an honest error replaces the placeholder on failure.

@@ -43,8 +43,30 @@
             </details>
         </div>
 
+        <details id="camera-config" class="camera-config">
+            <summary>Camera configuration</summary>
+            <div class="config-grid">
+                <label>Profile
+                    <select id="profile-select" aria-label="Camera profile"></select>
+                </label>
+                <label>Preview resolution
+                    <select id="preview-mode" aria-label="Preview mode"></select>
+                </label>
+                <label>Photo resolution
+                    <select id="photo-mode" aria-label="Photo mode"></select>
+                </label>
+                <label>Video resolution
+                    <select id="video-mode" aria-label="Video mode"></select>
+                </label>
+                <label class="mirror-check"><input type="checkbox" id="mirror-preview"> Mirror preview</label>
+                <label class="mirror-check"><input type="checkbox" id="mirror-photo"> Mirror saved photos</label>
+                <label class="mirror-check"><input type="checkbox" id="mirror-video"> Mirror recorded videos</label>
+            </div>
+            <button id="reset-defaults" class="cam-btn" type="button">Reset to defaults</button>
+        </details>
+
         <div class="camera-bottom-bar">
-            <button id="gallery-btn" class="cam-btn" aria-label="Open Photos">&#128444;&#65039;</button>
+            <button id="gallery-btn" class="cam-btn" aria-label="Open Gallery">&#128444;&#65039;</button>
             <button id="capture-btn" class="capture-btn" aria-label="Capture"></button>
             <button id="switch-mode" class="cam-btn" aria-label="Switch photo/video">&#127909;</button>
         </div>
@@ -54,6 +76,7 @@
 
     <script src="../../nuxel-home/js/host-bridge.js?v=mission15-1"></script>
     <script type="module" src="../../nuxel-common/bridge.js"></script>
-    <script src="js/camera.js?v=mission21-r9-1"></script>
+    <script src="js/capability-model.js?v=mission24a-1"></script>
+    <script src="js/camera.js?v=mission24a-1"></script>
 </body>
 </html>

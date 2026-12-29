@@ -240,6 +240,42 @@ def main() -> int:
         check(svc.CameraDelete._dbus_in_signature == "ss", "CameraDelete in_signature ss")
         check(svc.CameraStatus._dbus_in_signature == "s", "CameraStatus in_signature s")
 
+        # 6. Mission 24A §14: shared preference contract through the bridge
+        os.environ["NUXEL_CAMERA_REPO"] = os.path.abspath(os.path.join(HERE, "..", ".."))
+        os.environ["NUXEL_CAMERA_PREFERENCES"] = os.path.join(root, "camera-preferences.json")
+        # The camera app ids are the canonical PWA/GTK identities (CAMERA_APP_IDS).
+        svc.capability_grants["nuxel-camera"] = {
+            bridge.resolve_capability("camera:capture"): "always"}
+        got = bridge.json.loads(svc.CameraGetPreferences("nuxel-camera"))
+        check(got.get("success") is True and got.get("schema") == 1
+              and len(got.get("cameras", {})) == 5,
+              "CameraGetPreferences serves schema v1 with all five cameras")
+        front = got["cameras"].get("front_main", {})
+        check(front.get("mirror_preview") is True,
+              "model-derived front preview mirror default is ON")
+        rear = got["cameras"].get("rear_main", {})
+        check((rear.get("mirror_preview"), rear.get("mirror_photo"),
+               rear.get("mirror_video")) == (False, False, False),
+              "rear mirror defaults are OFF/OFF/OFF")
+        setres = bridge.json.loads(svc.CameraSetPreferences(
+            "nuxel-camera", "rear_wide",
+            bridge.json.dumps({"preview_mode": "3P9-A10", "mirror_photo": True})))
+        check(setres.get("success") is True and setres["entry"]["preview_mode"] == "3P9-A10"
+              and setres["entry"]["mirror_photo"] is True,
+              "CameraSetPreferences merges explicit per-camera patch")
+        got2 = bridge.json.loads(svc.CameraGetPreferences("nuxel-camera"))
+        check(got2["cameras"]["rear_wide"]["preview_mode"] == "3P9-A10",
+              "preferences persist across calls (atomic store)")
+        bad = bridge.json.loads(svc.CameraSetPreferences(
+            "nuxel-camera", "rear_wide", bridge.json.dumps({"telepathy": True})))
+        check(bad.get("success") is False and bad.get("error_code") == "PREFERENCE_REJECTED",
+              "unknown preference key fails closed")
+        denied = bridge.json.loads(svc.CameraGetPreferences("org.nuxel.Dialer"))
+        check(denied.get("error_code") == "PERMISSION_DENIED",
+              "non-camera app is denied the preference contract")
+        check(svc.CameraGetPreferences._dbus_in_signature == "s", "CameraGetPreferences in_signature s")
+        check(svc.CameraSetPreferences._dbus_in_signature == "sss", "CameraSetPreferences in_signature sss")
+
         print("\nbridge-camera: %d failure(s)" % len(FAILURES))
         return 1 if FAILURES else 0
     finally:

@@ -3530,6 +3530,54 @@ class NuxelBridgeService(dbus.service.Object):
                            'source_authorization': model.get('source_authorization'),
                            'model': model})
 
+    # Mission 24A §14: one shared versioned preference contract serves GTK,
+    # the PWA and the provider. The bridge persists through the same
+    # PreferenceStore; defaults derive from the shared capability model (front
+    # preview mirror ON), so no surface can drift into a private inventory.
+    def _camera_prefs_store(self):
+        repo = os.environ.get('NUXEL_CAMERA_REPO') or os.path.abspath(
+            os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+        for sub in ('shell/nuxel-camera-portal', 'shell/nuxel-camera-native'):
+            cand = os.path.join(repo, sub)
+            if os.path.isdir(cand) and cand not in sys.path:
+                sys.path.insert(0, cand)
+        from nuxel_camera_prefs import PreferenceStore
+        model = None
+        try:
+            from nuxel_camera_caps import load_model
+            model = load_model(os.environ.get('NUXEL_CAMERA_CAPABILITY_MODEL') or None)
+        except Exception:
+            model = None  # defaults degrade to all-OFF mirrors; never fabricated
+        return PreferenceStore(model=model)
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CameraGetPreferences(self, app_id):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        try:
+            store = self._camera_prefs_store()
+            data = store.load()
+        except Exception as exc:
+            return json.dumps({'success': False, 'error_code': 'PREFERENCES_UNAVAILABLE',
+                               'error': str(exc)[:200]})
+        return json.dumps({'success': True, 'schema': data['schema'],
+                           'cameras': data['cameras']})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='sss', out_signature='s')
+    def CameraSetPreferences(self, app_id, role, patch_json):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        try:
+            patch = json.loads(patch_json) if patch_json else {}
+            if not isinstance(patch, dict):
+                raise ValueError('patch must be an object')
+            store = self._camera_prefs_store()
+            entry = store.set_role(role, patch)
+        except Exception as exc:
+            return json.dumps({'success': False, 'error_code': 'PREFERENCE_REJECTED',
+                               'error': str(exc)[:200]})
+        return json.dumps({'success': True, 'role': role, 'entry': entry})
+
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CameraSelectRole(self, app_id, role):
         if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):

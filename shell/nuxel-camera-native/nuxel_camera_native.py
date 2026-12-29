@@ -573,7 +573,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         expander.set_child(detail)
         content.append(expander)
 
-        # Actions: bounded Retry, Photos, and an explicit Close escape.
+        # Actions: bounded Retry, Open Gallery, and an explicit Close escape.
         btn_row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
         btn_row.set_halign(Gtk.Align.CENTER)
         retry = Gtk.Button(label="Retry camera")

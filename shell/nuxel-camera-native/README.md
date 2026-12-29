@@ -7,7 +7,7 @@ GTK4/libadwaita), independent of the Camera Gallery PWA and of GNOME Snapshot.
 - Opens the qualified PipeWire source and displays real JPEG frames in GTK.
 - Saves captured frames through the Nuxel bridge media store; there are no
   root calls from the app.
-- Opens the standalone Photos PWA for gallery integration.
+- Opens Nuxel Gallery (the org.nuxel.Photos package identity is preserved) for trusted gallery navigation.
 
 The provider releases the sensor after five idle seconds. The app can open
 an idle source, then waits for a new frame and bridge verification before
