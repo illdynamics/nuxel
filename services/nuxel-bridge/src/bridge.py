@@ -3509,6 +3509,27 @@ class NuxelBridgeService(dbus.service.Object):
             for key, (label, sensor) in CAMERA_ROLES.items()],
             'role': status['role'], 'runtime_generation': status['runtime_generation']})
 
+    # Mission 24A: the shared capability model is one authoritative document;
+    # the bridge serves it verbatim (no separate JS/hardware inventory). The
+    # PWA bundle copy and the GTK loader resolve against the same schema v2.
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CameraCapabilities(self, app_id):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        path = os.environ.get('NUXEL_CAMERA_CAPABILITY_MODEL',
+                              '/usr/share/nuxel/camera/capability-model.json')
+        try:
+            with open(path) as fh:
+                model = json.load(fh)
+        except (OSError, ValueError) as exc:
+            return json.dumps({'success': False, 'error_code': 'CAPABILITY_MODEL_UNAVAILABLE',
+                               'error': str(exc)[:200]})
+        if model.get('schema') != 2 or not isinstance(model.get('modes'), list):
+            return json.dumps({'success': False, 'error_code': 'CAPABILITY_MODEL_INVALID'})
+        return json.dumps({'success': True, 'schema': model['schema'],
+                           'source_authorization': model.get('source_authorization'),
+                           'model': model})
+
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CameraSelectRole(self, app_id, role):
         if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):

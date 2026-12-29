@@ -1,0 +1,4225 @@
+{
+ "schema": 2,
+ "target": "SM-G975F beyond2lte rev26",
+ "generated_from": [
+  "docs/camera/mission22-capability-matrix.json (61 M22A modes)",
+  "docs/camera/mission22-ordered-register-audit.json (71 slots incl. M24A)",
+  "camageddon-modes.md \u00a739 controlling PRE24C matrix",
+  "drivers/s10-camera-v4l2/s5k-cis.c mode arrays + crop windows",
+  "pwn/s5k-firmware-out/*.s5k container identities"
+ ],
+ "source_authorization": {
+  "document": "camageddon-modes.md",
+  "sha256": "a32f85753c9d8824e8121071ba6ecb16e162f3e977c8fe0b0b7a13765018087c",
+  "controlling_section": "\u00a739 PRE24C matrix (123 rows)",
+  "note": "Source authorization is not physical qualification; every row is physically UNQUALIFIED until M24B/M23 qualify it."
+ },
+ "sensors": {
+  "s5k2l4": {
+   "role": "rear_main",
+   "label": "Rear main (S5K2L4)",
+   "container": {
+    "file": "s5k2l4.s5k",
+    "sha256": "bfbbda039cf7b7ec9123d9b6535ebb939e84691888d5f1eec65d3e2fcc6fb8f6",
+    "size": 31309,
+    "version": 1,
+    "model_id": "0x20c4",
+    "revision": "0xa102",
+    "tables": 19,
+    "bursts": 2
+   },
+   "native_resolution": "4032x3024",
+   "native_sensor_fps": 30.01,
+   "mode_count": 18
+  },
+  "s5k3p9": {
+   "role": "rear_wide",
+   "label": "Rear ultrawide (S5K3P9)",
+   "container": {
+    "file": "s5k3p9.s5k",
+    "sha256": "496c10f6e4c6b6e85c8b9f3a68212a3244a57d3aca3a8e4019c83b0a29fd9ec7",
+    "size": 4796,
+    "version": 1,
+    "model_id": "0x3109",
+    "revision": "0xa101",
+    "tables": 16,
+    "bursts": 1
+   },
+   "native_resolution": "4608x3456",
+   "native_sensor_fps": 30.0,
+   "mode_count": 14
+  },
+  "s5k3m3": {
+   "role": "rear_tele",
+   "label": "Rear telephoto (S5K3M3)",
+   "container": {
+    "file": "s5k3m3.s5k",
+    "sha256": "c8fd5aed0c74fbff7f45a75c733e9157f567f4f037cfecf1f1eee3df7d6975c5",
+    "size": 3954,
+    "version": 1,
+    "model_id": "0x30d3",
+    "revision": "0xa301",
+    "tables": 11,
+    "bursts": 1
+   },
+   "native_resolution": "4032x3024",
+   "native_sensor_fps": 30.02,
+   "mode_count": 10
+  },
+  "s5k3j1": {
+   "role": "front_main",
+   "label": "Front main (S5K3J1)",
+   "container": {
+    "file": "s5k3j1.s5k",
+    "sha256": "966691a30fce737be79028b49ad0a5c876fcbdda1ef2e24ba888b57c4daa0ddb",
+    "size": 38282,
+    "version": 1,
+    "model_id": "0x30a1",
+    "revision": "0xa101",
+    "tables": 24,
+    "bursts": 1
+   },
+   "native_resolution": "3648x2736",
+   "native_sensor_fps": 30.05,
+   "mode_count": 22
+  },
+  "s5k4ha": {
+   "role": "front_aux",
+   "label": "Nuxel Bonus Cam (S5K4HA)",
+   "container": {
+    "file": "s5k4ha.s5k",
+    "sha256": "07cb8b887dd8bef20594874d7e37b2ffd07869d5911694978b839536720ac48d",
+    "size": 2097,
+    "version": 1,
+    "model_id": "0x48ab",
+    "revision": "0x0004",
+    "tables": 9,
+    "bursts": 0
+   },
+   "native_resolution": "3104x2326",
+   "native_sensor_fps": 24.0,
+   "mode_count": 7
+  }
+ },
+ "modes": [
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A00",
+   "alias": "A00",
+   "slot": 0,
+   "table_id": "0x100",
+   "width": 4032,
+   "height": 3024,
+   "resolution": "4032x3024",
+   "native_sensor_fps": 30.01,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 11392,
+   "frame_length": 12640,
+   "pd_tail": "4032x756",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 4032
+   },
+   "stream_state": "ENUM_ONLY",
+   "gated_by": null,
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "enumerable default geometry selector (MODE_SELECT target), not directly streamable Preserved stock 298-op table conflicts with the pinned source expansion (294 ops); enumeration-only, streaming qualification deferred to M22B.",
+   "production_exposed": false,
+   "byte_exact_source": false,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A05",
+   "alias": "A05",
+   "slot": 1,
+   "table_id": "0x101",
+   "width": 2016,
+   "height": 1512,
+   "resolution": "2016x1512",
+   "native_sensor_fps": 30.01,
+   "pixel_rate": 4321776000,
+   "link_freq": 676000000,
+   "line_length": 5696,
+   "frame_length": 25280,
+   "pd_tail": "2016x378",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 2016
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_QUALIFIED",
+   "classification": "PHYSICALLY_VERIFIED_HISTORICAL",
+   "qualification_status": "prior-mission evidence",
+   "detail": "operating baseline; preserved additively (new modes never replace it)",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A01",
+   "alias": "A01",
+   "slot": 2,
+   "table_id": "0x102",
+   "width": 4032,
+   "height": 2268,
+   "resolution": "4032x2268",
+   "native_sensor_fps": 60.06,
+   "pixel_rate": 4321776000,
+   "link_freq": 1088750000,
+   "line_length": 14880,
+   "frame_length": 4836,
+   "pd_tail": "4032x566",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 2268,
+    "crop_h": 4032
+   },
+   "stream_state": "STREAM_GATED(rear_main_60)",
+   "gated_by": "rear_main_60",
+   "enumeration_only": false,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "gated behind rear_main_60 module parameter; armed at runtime, hidden from ordinary selection",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A02",
+   "alias": "A02",
+   "slot": 3,
+   "table_id": "0x103",
+   "width": 4032,
+   "height": 2268,
+   "resolution": "4032x2268",
+   "native_sensor_fps": 30.05,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 14880,
+   "frame_length": 9664,
+   "pd_tail": "4032x566",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 4032
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A08",
+   "alias": "A08",
+   "slot": 4,
+   "table_id": "0x104",
+   "width": 4032,
+   "height": 3024,
+   "resolution": "4032x3024",
+   "native_sensor_fps": 24.01,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 11392,
+   "frame_length": 15800,
+   "pd_tail": "4032x756",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 4032
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A04",
+   "alias": "A04",
+   "slot": 5,
+   "table_id": "0x105",
+   "width": 3024,
+   "height": 3024,
+   "resolution": "3024x3024",
+   "native_sensor_fps": 30.01,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 11392,
+   "frame_length": 12640,
+   "pd_tail": "3024x756",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 3024
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A11",
+   "alias": "A11",
+   "slot": 6,
+   "table_id": "0x106",
+   "width": 3024,
+   "height": 3024,
+   "resolution": "3024x3024",
+   "native_sensor_fps": 24.01,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 11392,
+   "frame_length": 15800,
+   "pd_tail": "3024x756",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 3024
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A03",
+   "alias": "A03",
+   "slot": 7,
+   "table_id": "0x107",
+   "width": 4032,
+   "height": 1908,
+   "resolution": "4032x1908",
+   "native_sensor_fps": 30.05,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 14880,
+   "frame_length": 9664,
+   "pd_tail": "4032x476",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 4032
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A10",
+   "alias": "A10",
+   "slot": 8,
+   "table_id": "0x108",
+   "width": 4032,
+   "height": 1908,
+   "resolution": "4032x1908",
+   "native_sensor_fps": 24.01,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 14880,
+   "frame_length": 12096,
+   "pd_tail": "4032x476",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 4032
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A09",
+   "alias": "A09",
+   "slot": 9,
+   "table_id": "0x109",
+   "width": 4032,
+   "height": 2268,
+   "resolution": "4032x2268",
+   "native_sensor_fps": 24.01,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 14880,
+   "frame_length": 12096,
+   "pd_tail": "4032x566",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 4032
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A06",
+   "alias": "A06",
+   "slot": 10,
+   "table_id": "0x10a",
+   "width": 2016,
+   "height": 1134,
+   "resolution": "2016x1134",
+   "native_sensor_fps": 30.01,
+   "pixel_rate": 4321776000,
+   "link_freq": 676000000,
+   "line_length": 5696,
+   "frame_length": 25280,
+   "pd_tail": "2016x282",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 2016
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A07",
+   "alias": "A07",
+   "slot": 11,
+   "table_id": "0x10b",
+   "width": 1504,
+   "height": 1504,
+   "resolution": "1504x1504",
+   "native_sensor_fps": 30.01,
+   "pixel_rate": 4321776000,
+   "link_freq": 676000000,
+   "line_length": 5696,
+   "frame_length": 25280,
+   "pd_tail": "1504x376",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 1504
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A12",
+   "alias": "A12",
+   "slot": 12,
+   "table_id": "0x10c",
+   "width": 2016,
+   "height": 1134,
+   "resolution": "2016x1134",
+   "native_sensor_fps": 240.18,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 3520,
+   "frame_length": 5112,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "M22A_GATED",
+   "qualification_status": "pending M24B physical qualification",
+   "detail": "Gated row armed by module parameter; source-backed.",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A13",
+   "alias": "A13",
+   "slot": 13,
+   "table_id": "0x10d",
+   "width": 1008,
+   "height": 756,
+   "resolution": "1008x756",
+   "native_sensor_fps": 120.2,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 4928,
+   "frame_length": 7296,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "M22A_GATED",
+   "qualification_status": "pending M24B physical qualification",
+   "detail": "Gated row armed by module parameter; source-backed.",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A14",
+   "alias": "A14",
+   "slot": 14,
+   "table_id": "0x10e",
+   "width": 2016,
+   "height": 1134,
+   "resolution": "2016x1134",
+   "native_sensor_fps": 60.14,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 3520,
+   "frame_length": 20416,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "M22A_GATED",
+   "qualification_status": "pending M24B physical qualification",
+   "detail": "Gated row armed by module parameter; source-backed.",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A15",
+   "alias": "A15",
+   "slot": 15,
+   "table_id": "0x10f",
+   "width": 2016,
+   "height": 1134,
+   "resolution": "2016x1134",
+   "native_sensor_fps": 60.14,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 3520,
+   "frame_length": 20416,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "M22A_GATED",
+   "qualification_status": "pending M24B physical qualification",
+   "detail": "Gated row armed by module parameter; source-backed.",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A16",
+   "alias": "A16",
+   "slot": 16,
+   "table_id": "0x110",
+   "width": 1280,
+   "height": 720,
+   "resolution": "1280x720",
+   "native_sensor_fps": 60.1,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 4928,
+   "frame_length": 14592,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "M22A_GATED",
+   "qualification_status": "pending M24B physical qualification",
+   "detail": "Gated row armed by module parameter; source-backed.",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "id": "2L4-A17",
+   "alias": "A17",
+   "slot": 17,
+   "table_id": "0x111",
+   "width": 1280,
+   "height": 720,
+   "resolution": "1280x720",
+   "native_sensor_fps": 60.1,
+   "pixel_rate": 4321776000,
+   "link_freq": 1027000000,
+   "line_length": 4928,
+   "frame_length": 14592,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "M22A_GATED",
+   "qualification_status": "pending M24B physical qualification",
+   "detail": "Gated row armed by module parameter; source-backed.",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A12",
+   "alias": "A12",
+   "slot": 0,
+   "table_id": "0x100",
+   "width": 3648,
+   "height": 2736,
+   "resolution": "3648x2736",
+   "native_sensor_fps": 30.05,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 9384,
+   "frame_length": 2864,
+   "pd_tail": "3648x684",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 3648,
+    "crop_w": 2736,
+    "crop_h": 3648
+   },
+   "stream_state": "STREAM_GATED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": false,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A14",
+   "alias": "A14",
+   "slot": 1,
+   "table_id": "0x101",
+   "width": 1824,
+   "height": 1368,
+   "resolution": "1824x1368",
+   "native_sensor_fps": 30.04,
+   "pixel_rate": 806000000,
+   "link_freq": 903500000,
+   "line_length": 18752,
+   "frame_length": 1431,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 3648,
+    "crop_w": 2736,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_QUALIFIED",
+   "classification": "PHYSICALLY_VERIFIED_HISTORICAL",
+   "qualification_status": "prior-mission evidence",
+   "detail": "operating baseline; preserved additively (new modes never replace it)",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A00",
+   "alias": "A00",
+   "slot": 2,
+   "table_id": "0x102",
+   "width": 3648,
+   "height": 2736,
+   "resolution": "3648x2736",
+   "native_sensor_fps": 30.05,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 9384,
+   "frame_length": 2864,
+   "pd_tail": "3648x684",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 3648,
+    "crop_w": 2736,
+    "crop_h": 3648
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A01",
+   "alias": "A01",
+   "slot": 3,
+   "table_id": "0x103",
+   "width": 2736,
+   "height": 2736,
+   "resolution": "2736x2736",
+   "native_sensor_fps": 30.05,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 9384,
+   "frame_length": 2864,
+   "pd_tail": "2736x684",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 2736,
+    "crop_w": 2736,
+    "crop_h": 2736
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A02",
+   "alias": "A02",
+   "slot": 4,
+   "table_id": "0x104",
+   "width": 3968,
+   "height": 2232,
+   "resolution": "3968x2232",
+   "native_sensor_fps": 30.06,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 11328,
+   "frame_length": 2372,
+   "pd_tail": "3968x558",
+   "readout": {
+    "crop_x": 120,
+    "crop_y": 3968,
+    "crop_w": 2232,
+    "crop_h": 3968
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A03",
+   "alias": "A03",
+   "slot": 5,
+   "table_id": "0x105",
+   "width": 3968,
+   "height": 1880,
+   "resolution": "3968x1880",
+   "native_sensor_fps": 30.06,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 13032,
+   "frame_length": 2062,
+   "pd_tail": "3968x470",
+   "readout": {
+    "crop_x": 200,
+    "crop_y": 3968,
+    "crop_w": 1880,
+    "crop_h": 3968
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A04",
+   "alias": "A04",
+   "slot": 6,
+   "table_id": "0x106",
+   "width": 2944,
+   "height": 2208,
+   "resolution": "2944x2208",
+   "native_sensor_fps": 30.05,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 9384,
+   "frame_length": 2864,
+   "pd_tail": "2944x552",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 2944,
+    "crop_w": 2208,
+    "crop_h": 2944
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A05",
+   "alias": "A05",
+   "slot": 7,
+   "table_id": "0x107",
+   "width": 3216,
+   "height": 1808,
+   "resolution": "3216x1808",
+   "native_sensor_fps": 30.06,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 11328,
+   "frame_length": 2372,
+   "pd_tail": "3216x452",
+   "readout": {
+    "crop_x": 120,
+    "crop_y": 3216,
+    "crop_w": 1808,
+    "crop_h": 3216
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A06",
+   "alias": "A06",
+   "slot": 8,
+   "table_id": "0x108",
+   "width": 3216,
+   "height": 1528,
+   "resolution": "3216x1528",
+   "native_sensor_fps": 30.06,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 13032,
+   "frame_length": 2062,
+   "pd_tail": "3216x382",
+   "readout": {
+    "crop_x": 200,
+    "crop_y": 3216,
+    "crop_w": 1528,
+    "crop_h": 3216
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A07",
+   "alias": "A07",
+   "slot": 9,
+   "table_id": "0x109",
+   "width": 2208,
+   "height": 2208,
+   "resolution": "2208x2208",
+   "native_sensor_fps": 30.05,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 9384,
+   "frame_length": 2864,
+   "pd_tail": "2208x552",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 2208,
+    "crop_w": 2208,
+    "crop_h": 2208
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A08",
+   "alias": "A08",
+   "slot": 10,
+   "table_id": "0x10a",
+   "width": 1824,
+   "height": 1368,
+   "resolution": "1824x1368",
+   "native_sensor_fps": 30.04,
+   "pixel_rate": 806000000,
+   "link_freq": 903500000,
+   "line_length": 18752,
+   "frame_length": 1431,
+   "pd_tail": "1824x342",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 1824,
+    "crop_w": 1368,
+    "crop_h": 1824
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A13",
+   "alias": "A13",
+   "slot": 11,
+   "table_id": "0x10b",
+   "width": 3968,
+   "height": 2232,
+   "resolution": "3968x2232",
+   "native_sensor_fps": 30.06,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 11328,
+   "frame_length": 2372,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 120,
+    "crop_y": 3968,
+    "crop_w": 2232,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A15",
+   "alias": "A15",
+   "slot": 12,
+   "table_id": "0x10c",
+   "width": 1472,
+   "height": 1104,
+   "resolution": "1472x1104",
+   "native_sensor_fps": 30.04,
+   "pixel_rate": 806000000,
+   "link_freq": 903500000,
+   "line_length": 18752,
+   "frame_length": 1431,
+   "pd_tail": "1472x276",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 1472,
+    "crop_w": 1104,
+    "crop_h": 1472
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A16",
+   "alias": "A16",
+   "slot": 13,
+   "table_id": "0x10d",
+   "width": 1616,
+   "height": 904,
+   "resolution": "1616x904",
+   "native_sensor_fps": 30.04,
+   "pixel_rate": 806000000,
+   "link_freq": 903500000,
+   "line_length": 18752,
+   "frame_length": 1431,
+   "pd_tail": "1616x226",
+   "readout": {
+    "crop_x": 120,
+    "crop_y": 1616,
+    "crop_w": 904,
+    "crop_h": 1616
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A17",
+   "alias": "A17",
+   "slot": 14,
+   "table_id": "0x10e",
+   "width": 1616,
+   "height": 768,
+   "resolution": "1616x768",
+   "native_sensor_fps": 30.04,
+   "pixel_rate": 806000000,
+   "link_freq": 903500000,
+   "line_length": 18752,
+   "frame_length": 1431,
+   "pd_tail": "1616x192",
+   "readout": {
+    "crop_x": 200,
+    "crop_y": 1616,
+    "crop_w": 768,
+    "crop_h": 1616
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A18",
+   "alias": "A18",
+   "slot": 15,
+   "table_id": "0x10f",
+   "width": 1104,
+   "height": 1104,
+   "resolution": "1104x1104",
+   "native_sensor_fps": 30.04,
+   "pixel_rate": 806000000,
+   "link_freq": 903500000,
+   "line_length": 18752,
+   "frame_length": 1431,
+   "pd_tail": "1104x276",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 1104,
+    "crop_w": 1104,
+    "crop_h": 1104
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A19",
+   "alias": "A19",
+   "slot": 16,
+   "table_id": "0x110",
+   "width": 3648,
+   "height": 2736,
+   "resolution": "3648x2736",
+   "native_sensor_fps": 60.03,
+   "pixel_rate": 812000000,
+   "link_freq": 936000000,
+   "line_length": 4736,
+   "frame_length": 2856,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 3648,
+    "crop_w": 2736,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A20",
+   "alias": "A20",
+   "slot": 17,
+   "table_id": "0x111",
+   "width": 3968,
+   "height": 2232,
+   "resolution": "3968x2232",
+   "native_sensor_fps": 60.03,
+   "pixel_rate": 812000000,
+   "link_freq": 936000000,
+   "line_length": 4736,
+   "frame_length": 2856,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 120,
+    "crop_y": 3968,
+    "crop_w": 2232,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A21",
+   "alias": "A21",
+   "slot": 18,
+   "table_id": "0x112",
+   "width": 3216,
+   "height": 2208,
+   "resolution": "3216x2208",
+   "native_sensor_fps": 30.05,
+   "pixel_rate": 807720000,
+   "link_freq": 903500000,
+   "line_length": 9384,
+   "frame_length": 2864,
+   "pd_tail": "3216x552",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 3216,
+    "crop_w": 2208,
+    "crop_h": 3216
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A09",
+   "alias": "A09",
+   "slot": 19,
+   "table_id": "0x113",
+   "width": 1988,
+   "height": 1120,
+   "resolution": "1988x1120",
+   "native_sensor_fps": 120.36,
+   "pixel_rate": 806000000,
+   "link_freq": 903500000,
+   "line_length": 5480,
+   "frame_length": 1222,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 124,
+    "crop_y": 1988,
+    "crop_w": 1120,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "M22A_GATED",
+   "qualification_status": "pending M24B physical qualification",
+   "detail": "Gated row armed by module parameter; source-backed.",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A10",
+   "alias": "A10",
+   "slot": 20,
+   "table_id": "0x114",
+   "width": 1988,
+   "height": 1120,
+   "resolution": "1988x1120",
+   "native_sensor_fps": 240.1,
+   "pixel_rate": 812200000,
+   "link_freq": 903500000,
+   "line_length": 2704,
+   "frame_length": 1251,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 124,
+    "crop_y": 1988,
+    "crop_w": 1120,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "M22A_GATED",
+   "qualification_status": "pending M24B physical qualification",
+   "detail": "Gated row armed by module parameter; source-backed.",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "id": "3J1-A11",
+   "alias": "A11",
+   "slot": 21,
+   "table_id": "0x115",
+   "width": 912,
+   "height": 684,
+   "resolution": "912x684",
+   "native_sensor_fps": 120.45,
+   "pixel_rate": 807240000,
+   "link_freq": 903500000,
+   "line_length": 8984,
+   "frame_length": 746,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 2,
+    "crop_y": 912,
+    "crop_w": 684,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "M22A_GATED",
+   "qualification_status": "pending M24B physical qualification",
+   "detail": "Gated row armed by module parameter; source-backed.",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "id": "3M3-A00",
+   "alias": "A00",
+   "slot": 0,
+   "table_id": "0x100",
+   "width": 4032,
+   "height": 3024,
+   "resolution": "4032x3024",
+   "native_sensor_fps": 30.02,
+   "pixel_rate": 481000000,
+   "link_freq": 598000000,
+   "line_length": 4712,
+   "frame_length": 3400,
+   "pd_tail": "128x736",
+   "readout": {
+    "crop_x": 56,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 128
+   },
+   "stream_state": "STREAM_GATED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": false,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "id": "3M3-A05",
+   "alias": "A05",
+   "slot": 1,
+   "table_id": "0x101",
+   "width": 2016,
+   "height": 1512,
+   "resolution": "2016x1512",
+   "native_sensor_fps": 30.04,
+   "pixel_rate": 481000000,
+   "link_freq": 598000000,
+   "line_length": 9768,
+   "frame_length": 1639,
+   "pd_tail": "128x736",
+   "readout": {
+    "crop_x": 56,
+    "crop_y": 4032,
+    "crop_w": 3024,
+    "crop_h": 128
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_QUALIFIED",
+   "classification": "PHYSICALLY_VERIFIED_HISTORICAL",
+   "qualification_status": "prior-mission evidence",
+   "detail": "operating baseline; preserved additively (new modes never replace it)",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "id": "3M3-A01",
+   "alias": "A01",
+   "slot": 2,
+   "table_id": "0x102",
+   "width": 4032,
+   "height": 2268,
+   "resolution": "4032x2268",
+   "native_sensor_fps": 30.02,
+   "pixel_rate": 481000000,
+   "link_freq": 598000000,
+   "line_length": 4712,
+   "frame_length": 3400,
+   "pd_tail": "128x544",
+   "readout": {
+    "crop_x": 432,
+    "crop_y": 4032,
+    "crop_w": 2268,
+    "crop_h": 128
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "id": "3M3-A02",
+   "alias": "A02",
+   "slot": 3,
+   "table_id": "0x103",
+   "width": 4032,
+   "height": 1960,
+   "resolution": "4032x1960",
+   "native_sensor_fps": 30.02,
+   "pixel_rate": 481000000,
+   "link_freq": 598000000,
+   "line_length": 4712,
+   "frame_length": 3400,
+   "pd_tail": "128x480",
+   "readout": {
+    "crop_x": 592,
+    "crop_y": 4032,
+    "crop_w": 1960,
+    "crop_h": 128
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "id": "3M3-A03",
+   "alias": "A03",
+   "slot": 4,
+   "table_id": "0x104",
+   "width": 4032,
+   "height": 1908,
+   "resolution": "4032x1908",
+   "native_sensor_fps": 30.02,
+   "pixel_rate": 481000000,
+   "link_freq": 598000000,
+   "line_length": 4712,
+   "frame_length": 3400,
+   "pd_tail": "128x448",
+   "readout": {
+    "crop_x": 616,
+    "crop_y": 4032,
+    "crop_w": 1908,
+    "crop_h": 128
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "id": "3M3-A04",
+   "alias": "A04",
+   "slot": 5,
+   "table_id": "0x105",
+   "width": 3024,
+   "height": 3024,
+   "resolution": "3024x3024",
+   "native_sensor_fps": 30.02,
+   "pixel_rate": 481000000,
+   "link_freq": 598000000,
+   "line_length": 4712,
+   "frame_length": 3400,
+   "pd_tail": "96x736",
+   "readout": {
+    "crop_x": 56,
+    "crop_y": 3024,
+    "crop_w": 3024,
+    "crop_h": 96
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "id": "3M3-A06",
+   "alias": "A06",
+   "slot": 6,
+   "table_id": "0x106",
+   "width": 1504,
+   "height": 1504,
+   "resolution": "1504x1504",
+   "native_sensor_fps": 30.03,
+   "pixel_rate": 481000000,
+   "link_freq": 598000000,
+   "line_length": 9822,
+   "frame_length": 1631,
+   "pd_tail": "96x704",
+   "readout": {
+    "crop_x": 64,
+    "crop_y": 1504,
+    "crop_w": 1504,
+    "crop_h": 96
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "id": "3M3-A07",
+   "alias": "A07",
+   "slot": 7,
+   "table_id": "0x107",
+   "width": 1920,
+   "height": 1080,
+   "resolution": "1920x1080",
+   "native_sensor_fps": 60.26,
+   "pixel_rate": 481000000,
+   "link_freq": 598000000,
+   "line_length": 4712,
+   "frame_length": 1694,
+   "pd_tail": "60x256",
+   "readout": {
+    "crop_x": 1024,
+    "crop_y": 1920,
+    "crop_w": 1080,
+    "crop_h": 60
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "id": "3M3-A09",
+   "alias": "A09",
+   "slot": 8,
+   "table_id": "0x108",
+   "width": 2016,
+   "height": 1134,
+   "resolution": "2016x1134",
+   "native_sensor_fps": 30.03,
+   "pixel_rate": 481000000,
+   "link_freq": 598000000,
+   "line_length": 13002,
+   "frame_length": 1232,
+   "pd_tail": "128x544",
+   "readout": {
+    "crop_x": 432,
+    "crop_y": 2016,
+    "crop_w": 1134,
+    "crop_h": 128
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "id": "3M3-A08",
+   "alias": "A08",
+   "slot": 9,
+   "table_id": "0x109",
+   "width": 1344,
+   "height": 756,
+   "resolution": "1344x756",
+   "native_sensor_fps": 120.21,
+   "pixel_rate": 481000000,
+   "link_freq": 598000000,
+   "line_length": 4456,
+   "frame_length": 898,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 432,
+    "crop_y": 1344,
+    "crop_w": 756,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "M22A_GATED",
+   "qualification_status": "pending M24B physical qualification",
+   "detail": "Gated row armed by module parameter; source-backed.",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A10",
+   "alias": "A10",
+   "slot": 0,
+   "table_id": "0x100",
+   "width": 2304,
+   "height": 1728,
+   "resolution": "2304x1728",
+   "native_sensor_fps": 60.04,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 1832,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_QUALIFIED",
+   "classification": "PHYSICALLY_VERIFIED_HISTORICAL",
+   "qualification_status": "prior-mission evidence",
+   "detail": "operating baseline; preserved additively (new modes never replace it)",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A00",
+   "alias": "A00",
+   "slot": 1,
+   "table_id": "0x101",
+   "width": 4608,
+   "height": 3456,
+   "resolution": "4608x3456",
+   "native_sensor_fps": 30.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 3666,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_GATED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": false,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A01",
+   "alias": "A01",
+   "slot": 2,
+   "table_id": "0x102",
+   "width": 4608,
+   "height": 2592,
+   "resolution": "4608x2592",
+   "native_sensor_fps": 30.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 3666,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A02",
+   "alias": "A02",
+   "slot": 3,
+   "table_id": "0x103",
+   "width": 4608,
+   "height": 2240,
+   "resolution": "4608x2240",
+   "native_sensor_fps": 30.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 3666,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A03",
+   "alias": "A03",
+   "slot": 4,
+   "table_id": "0x104",
+   "width": 4608,
+   "height": 2184,
+   "resolution": "4608x2184",
+   "native_sensor_fps": 30.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 3666,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A04",
+   "alias": "A04",
+   "slot": 5,
+   "table_id": "0x105",
+   "width": 3456,
+   "height": 3456,
+   "resolution": "3456x3456",
+   "native_sensor_fps": 30.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 3666,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A05",
+   "alias": "A05",
+   "slot": 6,
+   "table_id": "0x106",
+   "width": 4608,
+   "height": 3456,
+   "resolution": "4608x3456",
+   "native_sensor_fps": 24.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 4582,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A06",
+   "alias": "A06",
+   "slot": 7,
+   "table_id": "0x107",
+   "width": 4608,
+   "height": 2592,
+   "resolution": "4608x2592",
+   "native_sensor_fps": 24.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 4582,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A07",
+   "alias": "A07",
+   "slot": 8,
+   "table_id": "0x108",
+   "width": 4608,
+   "height": 2240,
+   "resolution": "4608x2240",
+   "native_sensor_fps": 24.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 4582,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A08",
+   "alias": "A08",
+   "slot": 9,
+   "table_id": "0x109",
+   "width": 4608,
+   "height": 2184,
+   "resolution": "4608x2184",
+   "native_sensor_fps": 24.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 4582,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A09",
+   "alias": "A09",
+   "slot": 10,
+   "table_id": "0x10a",
+   "width": 3456,
+   "height": 3456,
+   "resolution": "3456x3456",
+   "native_sensor_fps": 24.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 4582,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A11",
+   "alias": "A11",
+   "slot": 11,
+   "table_id": "0x10b",
+   "width": 2304,
+   "height": 1296,
+   "resolution": "2304x1296",
+   "native_sensor_fps": 60.04,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 1832,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A12",
+   "alias": "A12",
+   "slot": 12,
+   "table_id": "0x10c",
+   "width": 1728,
+   "height": 1728,
+   "resolution": "1728x1728",
+   "native_sensor_fps": 60.04,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 1832,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "id": "3P9-A13",
+   "alias": "A13",
+   "slot": 13,
+   "table_id": "0x10d",
+   "width": 1152,
+   "height": 864,
+   "resolution": "1152x864",
+   "native_sensor_fps": 112.0,
+   "pixel_rate": 559619048,
+   "link_freq": 1027000000,
+   "line_length": 5088,
+   "frame_length": 982,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 0,
+    "crop_y": 4608,
+    "crop_w": 3456,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_PENDING_REQUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "ordinary streaming mode, additive to baseline selection",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "id": "4HA-A00",
+   "alias": "A00",
+   "slot": 0,
+   "table_id": "0x100",
+   "width": 3104,
+   "height": 2326,
+   "resolution": "3104x2326",
+   "native_sensor_fps": 24.0,
+   "pixel_rate": 278200000,
+   "link_freq": 488500000,
+   "line_length": 4880,
+   "frame_length": 2375,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 68,
+    "crop_y": 3104,
+    "crop_w": 2326,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_ORDINARY",
+   "gated_by": null,
+   "enumeration_only": false,
+   "disposition": "EXISTING_QUALIFIED",
+   "classification": "PHYSICALLY_VERIFIED_HISTORICAL",
+   "qualification_status": "prior-mission evidence",
+   "detail": "operating baseline; preserved additively (new modes never replace it)",
+   "production_exposed": true,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": true
+   }
+  },
+  {
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "id": "4HA-A01",
+   "alias": "A01",
+   "slot": 1,
+   "table_id": "0x101",
+   "width": 2744,
+   "height": 2056,
+   "resolution": "2744x2056",
+   "native_sensor_fps": 30.01,
+   "pixel_rate": 278200000,
+   "link_freq": 488500000,
+   "line_length": 4336,
+   "frame_length": 2138,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 204,
+    "crop_y": 2744,
+    "crop_w": 2056,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "id": "4HA-A02",
+   "alias": "A02",
+   "slot": 2,
+   "table_id": "0x102",
+   "width": 3104,
+   "height": 1746,
+   "resolution": "3104x1746",
+   "native_sensor_fps": 24.07,
+   "pixel_rate": 278200000,
+   "link_freq": 488500000,
+   "line_length": 4880,
+   "frame_length": 2368,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 358,
+    "crop_y": 3104,
+    "crop_w": 1746,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "id": "4HA-A03",
+   "alias": "A03",
+   "slot": 3,
+   "table_id": "0x103",
+   "width": 3104,
+   "height": 1746,
+   "resolution": "3104x1746",
+   "native_sensor_fps": 30.04,
+   "pixel_rate": 278200000,
+   "link_freq": 488500000,
+   "line_length": 4880,
+   "frame_length": 1898,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 358,
+    "crop_y": 3104,
+    "crop_w": 1746,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "id": "4HA-A04",
+   "alias": "A04",
+   "slot": 4,
+   "table_id": "0x104",
+   "width": 3104,
+   "height": 1472,
+   "resolution": "3104x1472",
+   "native_sensor_fps": 24.07,
+   "pixel_rate": 278200000,
+   "link_freq": 488500000,
+   "line_length": 4880,
+   "frame_length": 2368,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 496,
+    "crop_y": 3104,
+    "crop_w": 1472,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "id": "4HA-A05",
+   "alias": "A05",
+   "slot": 5,
+   "table_id": "0x105",
+   "width": 2328,
+   "height": 2328,
+   "resolution": "2328x2328",
+   "native_sensor_fps": 24.07,
+   "pixel_rate": 278200000,
+   "link_freq": 488500000,
+   "line_length": 4880,
+   "frame_length": 2368,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 68,
+    "crop_y": 2328,
+    "crop_w": 2328,
+    "crop_h": 0
+   },
+   "stream_state": "ENUM_ARMED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": true,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  },
+  {
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "id": "4HA-A06",
+   "alias": "A06",
+   "slot": 6,
+   "table_id": "0x106",
+   "width": 768,
+   "height": 576,
+   "resolution": "768x576",
+   "native_sensor_fps": 120.12,
+   "pixel_rate": 278200000,
+   "link_freq": 488500000,
+   "line_length": 3688,
+   "frame_length": 628,
+   "pd_tail": "identity",
+   "readout": {
+    "crop_x": 80,
+    "crop_y": 3104,
+    "crop_w": 2328,
+    "crop_h": 0
+   },
+   "stream_state": "STREAM_GATED(maximum_modes)",
+   "gated_by": "maximum_modes",
+   "enumeration_only": false,
+   "disposition": "IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION",
+   "classification": "IMPLEMENTED_OFFLINE",
+   "qualification_status": "pending",
+   "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
+   "production_exposed": false,
+   "byte_exact_source": true,
+   "capabilities": {
+    "preview": true,
+    "photo": true,
+    "video": false
+   }
+  }
+ ],
+ "blocked_rows": [
+  {
+   "id": "2L4-A18",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d73024",
+   "fps": "30 / 30.55",
+   "disposition": "BLOCKED_INSUFFICIENT_EVIDENCE_DRAM_SECTION",
+   "authorization": "SPECIAL_PURPOSE_MODE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-A19",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d73024",
+   "fps": "30 / 30.55",
+   "disposition": "BLOCKED_INSUFFICIENT_EVIDENCE_DRAM_SECTION",
+   "authorization": "SPECIAL_PURPOSE_MODE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B00",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d73024",
+   "fps": "30 / 30.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B01",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d72268",
+   "fps": "60 / 60.06",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B02",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d72268",
+   "fps": "30 / 30.05",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B03",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d71908",
+   "fps": "30 / 30.05",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B04",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "3024\u00d73024",
+   "fps": "30 / 30.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B05",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "2016\u00d71512",
+   "fps": "30 / 30.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B06",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "2016\u00d71134",
+   "fps": "30 / 30.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B07",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "1504\u00d71504",
+   "fps": "30 / 30.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B08",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d73024",
+   "fps": "24 / 24.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B09",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d72268",
+   "fps": "24 / 24.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B10",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d71908",
+   "fps": "24 / 24.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B11",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "3024\u00d73024",
+   "fps": "24 / 24.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B12",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "2016\u00d71134",
+   "fps": "240 / 240.18",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B13",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "1008\u00d7756",
+   "fps": "120 / 120.20",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B14",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "2016\u00d71134",
+   "fps": "60 / 60.14",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B15",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "2016\u00d71134",
+   "fps": "60 / 60.14",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B16",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "1280\u00d7720",
+   "fps": "60 / 60.10",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B17",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "1280\u00d7720",
+   "fps": "60 / 60.10",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B18",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d73024",
+   "fps": "30 / 30.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "2L4-B19",
+   "sensor": "s5k2l4",
+   "role": "rear_main",
+   "geometry": "4032\u00d73024",
+   "fps": "30 / 30.01",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3J1-B00",
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "geometry": "2608\u00d71960",
+   "fps": "30 / UNKNOWN",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3J1-B01",
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "geometry": "652\u00d7488",
+   "fps": "112 / UNKNOWN",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3J1-B02",
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "geometry": "1304\u00d7980",
+   "fps": "30 / UNKNOWN",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3J1-B03",
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "geometry": "1304\u00d7980",
+   "fps": "15 / UNKNOWN",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3J1-B04",
+   "sensor": "s5k3j1",
+   "role": "front_main",
+   "geometry": "1304\u00d7980",
+   "fps": "7 / UNKNOWN",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3M3-B00",
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "geometry": "4032\u00d73024",
+   "fps": "30 / 30.02",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3M3-B01",
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "geometry": "4032\u00d72268",
+   "fps": "30 / 30.02",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3M3-B02",
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "geometry": "4032\u00d71960",
+   "fps": "30 / 30.02",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3M3-B03",
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "geometry": "3024\u00d73024",
+   "fps": "30 / 30.02",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3M3-B04",
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "geometry": "2016\u00d71512",
+   "fps": "30 / 30.04",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3M3-B05",
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "geometry": "1504\u00d71504",
+   "fps": "30 / 30.03",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3M3-B06",
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "geometry": "1920\u00d71080",
+   "fps": "60 / 60.26",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3M3-B07",
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "geometry": "1344\u00d7756",
+   "fps": "120 / 120.21",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3M3-B08",
+   "sensor": "s5k3m3",
+   "role": "rear_tele",
+   "geometry": "2016\u00d71134",
+   "fps": "30 / 30.03",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3P9-B00",
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "geometry": "4608\u00d73456",
+   "fps": "30 / 30.00",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3P9-B01",
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "geometry": "4608\u00d72592",
+   "fps": "30 / 30.00",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3P9-B02",
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "geometry": "4608\u00d72240",
+   "fps": "30 / 30.00",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3P9-B03",
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "geometry": "4608\u00d72184",
+   "fps": "30 / 30.00",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3P9-B04",
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "geometry": "3456\u00d73456",
+   "fps": "30 / 30.00",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3P9-B05",
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "geometry": "2304\u00d71728",
+   "fps": "60 / 60.04",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3P9-B06",
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "geometry": "2304\u00d71296",
+   "fps": "60 / 60.04",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3P9-B07",
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "geometry": "1728\u00d71728",
+   "fps": "60 / 60.04",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "3P9-B08",
+   "sensor": "s5k3p9",
+   "role": "rear_wide",
+   "geometry": "1152\u00d7864",
+   "fps": "112 / 112.00",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "4HA-B00",
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "geometry": "3264\u00d72448",
+   "fps": "30 / 30.09",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "4HA-B01",
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "geometry": "3264\u00d71836",
+   "fps": "30 / 30.09",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "4HA-B02",
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "geometry": "3264\u00d71588",
+   "fps": "30 / 30.09",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "4HA-B03",
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "geometry": "2448\u00d72448",
+   "fps": "30 / 30.09",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "4HA-B04",
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "geometry": "1632\u00d71224",
+   "fps": "30 / 30.09",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "4HA-B05",
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "geometry": "1632\u00d71224",
+   "fps": "60 / 60.24",
+   "disposition": "BLOCKED_CONDITIONAL_MODULE_COMPATIBILITY_INVESTIGATION",
+   "authorization": "INVESTIGATION_REQUIRED",
+   "physical": "UNQUALIFIED"
+  },
+  {
+   "id": "4HA-B06",
+   "sensor": "s5k4ha",
+   "role": "front_aux",
+   "geometry": "800\u00d7600",
+   "fps": "120 / 120.47",
+   "disposition": "NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB",
+   "authorization": "NOT_APPLICABLE",
+   "physical": "UNQUALIFIED"
+  }
+ ],
+ "profiles": {
+  "balanced": {
+   "label": "Balanced",
+   "description": "Everyday default: responsive preview, full-resolution stills, 1080p-class software recording.",
+   "roles": {
+    "rear_main": {
+     "preview": "2L4-A06",
+     "photo": "2L4-A08",
+     "video": "2L4-A02",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_wide": {
+     "preview": "3P9-A10",
+     "photo": "3P9-A05",
+     "video": "3P9-A11",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_tele": {
+     "preview": "3M3-A07",
+     "photo": "3M3-A01",
+     "video": "3M3-A07",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "front_main": {
+     "preview": "3J1-A14",
+     "photo": "3J1-A00",
+     "video": "3J1-A19",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "front_aux": {
+     "preview": "4HA-A00",
+     "photo": "4HA-A00",
+     "video": "4HA-A00",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    }
+   }
+  },
+  "performance": {
+   "label": "Performance",
+   "description": "Highest-FPS ordinary streaming per sensor; rear-main 60 fps requires the rear_main_60 module gate.",
+   "roles": {
+    "rear_main": {
+     "preview": "2L4-A01",
+     "photo": "2L4-A08",
+     "video": "2L4-A01",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_wide": {
+     "preview": "3P9-A10",
+     "photo": "3P9-A05",
+     "video": "3P9-A11",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_tele": {
+     "preview": "3M3-A07",
+     "photo": "3M3-A01",
+     "video": "3M3-A07",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "front_main": {
+     "preview": "3J1-A19",
+     "photo": "3J1-A00",
+     "video": "3J1-A19",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "front_aux": {
+     "preview": "4HA-A00",
+     "photo": "4HA-A00",
+     "video": "4HA-A00",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    }
+   }
+  },
+  "maximum_quality": {
+   "label": "Maximum Quality",
+   "description": "Largest source-backed stills; high-resolution preview. Gated full-readout rows join when maximum_modes is armed.",
+   "roles": {
+    "rear_main": {
+     "preview": "2L4-A02",
+     "photo": "2L4-A08",
+     "video": "2L4-A02",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_wide": {
+     "preview": "3P9-A01",
+     "photo": "3P9-A05",
+     "video": "3P9-A01",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_tele": {
+     "preview": "3M3-A01",
+     "photo": "3M3-A01",
+     "video": "3M3-A01",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "front_main": {
+     "preview": "3J1-A02",
+     "photo": "3J1-A00",
+     "video": "3J1-A02",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "front_aux": {
+     "preview": "4HA-A00",
+     "photo": "4HA-A00",
+     "video": "4HA-A00",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    }
+   }
+  },
+  "high_resolution_video": {
+   "label": "High-resolution Video",
+   "description": "Largest-geometry recording modes. Software encoding only; MFC hardware codec deferred outside Camageddon.",
+   "roles": {
+    "rear_main": {
+     "preview": "2L4-A01",
+     "photo": "2L4-A08",
+     "video": "2L4-A01",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_wide": {
+     "preview": "3P9-A01",
+     "photo": "3P9-A05",
+     "video": "3P9-A01",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_tele": {
+     "preview": "3M3-A01",
+     "photo": "3M3-A02",
+     "video": "3M3-A01",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "front_main": {
+     "preview": "3J1-A20",
+     "photo": "3J1-A00",
+     "video": "3J1-A20",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "front_aux": {
+     "preview": "4HA-A00",
+     "photo": "4HA-A00",
+     "video": "4HA-A00",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    }
+   }
+  },
+  "slow_motion": {
+   "label": "Slow Motion",
+   "description": "Native readout >= 120 fps. Most rows are gated behind maximum_modes pending M24B physical qualification.",
+   "roles": {
+    "rear_main": {
+     "preview": "2L4-A12",
+     "photo": "2L4-A13",
+     "video": "2L4-A12",
+     "fallback_preview": "2L4-A06",
+     "fallback_photo": "2L4-A08",
+     "fallback_video": "2L4-A02"
+    },
+    "rear_wide": {
+     "preview": "3P9-A13",
+     "photo": "3P9-A12",
+     "video": "3P9-A13",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_tele": {
+     "preview": "3M3-A08",
+     "photo": "3M3-A05",
+     "video": "3M3-A08",
+     "fallback_preview": "3M3-A07",
+     "fallback_photo": "3M3-A01",
+     "fallback_video": "3M3-A07"
+    },
+    "front_main": {
+     "preview": "3J1-A09",
+     "photo": "3J1-A00",
+     "video": "3J1-A10",
+     "fallback_preview": "3J1-A14",
+     "fallback_photo": "3J1-A00",
+     "fallback_video": "3J1-A19"
+    },
+    "front_aux": {
+     "preview": "4HA-A06",
+     "photo": "4HA-A00",
+     "video": "4HA-A06",
+     "fallback_preview": "4HA-A00",
+     "fallback_photo": "4HA-A00",
+     "fallback_video": "4HA-A00"
+    }
+   }
+  },
+  "low_power": {
+   "label": "Low Power",
+   "description": "Smallest-area ordinary streaming to cut sensor/MIPI load.",
+   "roles": {
+    "rear_main": {
+     "preview": "2L4-A07",
+     "photo": "2L4-A06",
+     "video": "2L4-A06",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_wide": {
+     "preview": "3P9-A13",
+     "photo": "3P9-A12",
+     "video": "3P9-A13",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "rear_tele": {
+     "preview": "3M3-A06",
+     "photo": "3M3-A09",
+     "video": "3M3-A09",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "front_main": {
+     "preview": "3J1-A18",
+     "photo": "3J1-A17",
+     "video": "3J1-A17",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    },
+    "front_aux": {
+     "preview": "4HA-A00",
+     "photo": "4HA-A00",
+     "video": "4HA-A00",
+     "fallback_preview": null,
+     "fallback_photo": null,
+     "fallback_video": null
+    }
+   }
+  },
+  "pro_custom": {
+   "label": "Pro / Custom",
+   "description": "Direct native mode selection including gated rows when armed; manual exposure/gain/focus controls exposed.",
+   "roles": {}
+  }
+ },
+ "mirroring": {
+  "supported": {
+   "preview": true,
+   "photo": true,
+   "video": true
+  },
+  "gpu_path": "nuxel-isp (--mirror) DMA-BUF -> GPU with CPU fallback",
+  "cpu_fallback": true,
+  "defaults": {
+   "rear_main": {
+    "preview": false,
+    "photo": false,
+    "video": false
+   },
+   "rear_wide": {
+    "preview": false,
+    "photo": false,
+    "video": false
+   },
+   "rear_tele": {
+    "preview": false,
+    "photo": false,
+    "video": false
+   },
+   "front_main": {
+    "preview": true,
+    "photo": false,
+    "video": false
+   },
+   "front_aux": {
+    "preview": true,
+    "photo": false,
+    "video": false
+   }
+  },
+  "note": "Mounting correction is canonical and separate from user mirroring; user mirroring applies in final upright image coordinates. Personal Nuxel Camera preferences never alter third-party camera output."
+ },
+ "pipeline": {
+  "dma_buf": {
+   "supported": true,
+   "contract": "DMA-BUF -> GPU -> CPU fallback",
+   "note": "Not universal zero-copy; software codecs and unsupported application interfaces copy. Physical throughput pending M24B."
+  },
+  "software_encoder": {
+   "formats": [
+    "webm/vp8",
+    "webm/h264"
+   ],
+   "mfc_hardware_codec": "DEFERRED_OUTSIDE_CAMAGEDDON"
+  },
+  "thermal": {
+   "safeguards_active": true,
+   "note": "MemFd guard caps 60fps->30fps per M22B; thermal endurance measurements pending M24B."
+  },
+  "raw": {
+   "bayer_capture": true,
+   "dng_writer": "strip-only, no EXIF orientation tag"
+  }
+ },
+ "features": {
+  "s5k2l4": [
+   {
+    "feature": "autofocus",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "ak7374 FOCUS_ABSOLUTE 0..511 default 120, manual-only writes; physical stroke qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_focus",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "ak7374 FOCUS_ABSOLUTE 0..511 default 120, manual-only writes; physical stroke qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "continuous_autofocus",
+    "status": "BLOCKED",
+    "detail": "no native AF algorithm/loop; manual focus only",
+    "physical_qualification": null
+   },
+   {
+    "feature": "pdaf",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "PD tail configured per mode (QUAD/DUAL CSIS channels); manual consumption via USER_BASE+16/17; no AF loop",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "ois",
+    "status": "BLOCKED",
+    "detail": "no OIS actuator route in stock setA for this sensor",
+    "physical_qualification": null
+   },
+   {
+    "feature": "eis",
+    "status": "PROVEN_UNSUPPORTED",
+    "detail": "not a sensor control; computational software feature lives in the GPU ISP path",
+    "physical_qualification": null
+   },
+   {
+    "feature": "auto_exposure",
+    "status": "BLOCKED",
+    "detail": "table-default exposure/gain only; no AE/AWB engine",
+    "physical_qualification": null
+   },
+   {
+    "feature": "auto_white_balance",
+    "status": "BLOCKED",
+    "detail": "table-default exposure/gain only; no AE/AWB engine",
+    "physical_qualification": null
+   },
+   {
+    "feature": "manual_exposure",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "s5k_set_ctrl writes 0x0202/0x0204; range/readback qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_gain",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "s5k_set_ctrl writes 0x0202/0x0204; range/readback qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_white_balance",
+    "status": "BLOCKED",
+    "detail": "no native AWB/gain-coefficient control path in s5k-cis",
+    "physical_qualification": null
+   },
+   {
+    "feature": "flash",
+    "status": "BLOCKED",
+    "detail": "S2MPB02 route declared (0x0b rear); native torch control not implemented",
+    "physical_qualification": null
+   },
+   {
+    "feature": "torch",
+    "status": "BLOCKED",
+    "detail": "S2MPB02 route declared (0x0b rear); native torch control not implemented",
+    "physical_qualification": null
+   },
+   {
+    "feature": "hdr",
+    "status": "BLOCKED",
+    "detail": "capture implementation incomplete",
+    "physical_qualification": null
+   },
+   {
+    "feature": "burst",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "2 burst table(s) in container, loaded and consumed by driver at probe",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "optical_zoom",
+    "status": "BLOCKED",
+    "detail": "no native optical-zoom control; multi-sensor lens arbitration is application-level",
+    "physical_qualification": null
+   },
+   {
+    "feature": "digital_zoom",
+    "status": "BLOCKED",
+    "detail": "no native control; pipeline scaling is application-level (M21 GPU ISP)",
+    "physical_qualification": null
+   },
+   {
+    "feature": "lens_distortion",
+    "status": "SOURCE_SUPPORTED",
+    "detail": "Mission 12 calibration infrastructure preserved read-only; M22 adds no new consumption path",
+    "physical_qualification": null
+   },
+   {
+    "feature": "orientation",
+    "status": "BLOCKED",
+    "detail": "recording muxer preserves orientation metadata (M15); native still DNG writer emits strip only, no EXIF orientation tag yet",
+    "physical_qualification": null
+   },
+   {
+    "feature": "factory_calibration",
+    "status": "SOURCE_SUPPORTED",
+    "detail": "Mission 12 calibration preserved; EEPROM/secure storage untouched by M22",
+    "physical_qualification": null
+   }
+  ],
+  "s5k3p9": [
+   {
+    "feature": "autofocus",
+    "status": "BLOCKED",
+    "detail": "VCM actuator absent on this sensor channel (NOTHING 0x64 readback)",
+    "physical_qualification": null
+   },
+   {
+    "feature": "manual_focus",
+    "status": "BLOCKED",
+    "detail": "VCM actuator absent on this sensor channel (NOTHING 0x64 readback)",
+    "physical_qualification": null
+   },
+   {
+    "feature": "continuous_autofocus",
+    "status": "BLOCKED",
+    "detail": "no native AF algorithm/loop; manual focus only",
+    "physical_qualification": null
+   },
+   {
+    "feature": "pdaf",
+    "status": "BLOCKED",
+    "detail": "stock setA runs identity \u2014 no PD tail in this sensor's mode tables",
+    "physical_qualification": null
+   },
+   {
+    "feature": "ois",
+    "status": "BLOCKED",
+    "detail": "no OIS actuator route in stock setA for this sensor",
+    "physical_qualification": null
+   },
+   {
+    "feature": "eis",
+    "status": "PROVEN_UNSUPPORTED",
+    "detail": "not a sensor control; computational software feature lives in the GPU ISP path",
+    "physical_qualification": null
+   },
+   {
+    "feature": "auto_exposure",
+    "status": "BLOCKED",
+    "detail": "table-default exposure/gain only; no AE/AWB engine",
+    "physical_qualification": null
+   },
+   {
+    "feature": "auto_white_balance",
+    "status": "BLOCKED",
+    "detail": "table-default exposure/gain only; no AE/AWB engine",
+    "physical_qualification": null
+   },
+   {
+    "feature": "manual_exposure",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "s5k_set_ctrl writes 0x0202/0x0204; range/readback qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_gain",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "s5k_set_ctrl writes 0x0202/0x0204; range/readback qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_white_balance",
+    "status": "BLOCKED",
+    "detail": "no native AWB/gain-coefficient control path in s5k-cis",
+    "physical_qualification": null
+   },
+   {
+    "feature": "flash",
+    "status": "BLOCKED",
+    "detail": "S2MPB02 route declared (0x0b rear); native torch control not implemented",
+    "physical_qualification": null
+   },
+   {
+    "feature": "torch",
+    "status": "BLOCKED",
+    "detail": "S2MPB02 route declared (0x0b rear); native torch control not implemented",
+    "physical_qualification": null
+   },
+   {
+    "feature": "hdr",
+    "status": "BLOCKED",
+    "detail": "capture implementation incomplete",
+    "physical_qualification": null
+   },
+   {
+    "feature": "burst",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "1 burst table(s) in container, loaded and consumed by driver at probe",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "optical_zoom",
+    "status": "BLOCKED",
+    "detail": "no native optical-zoom control; multi-sensor lens arbitration is application-level",
+    "physical_qualification": null
+   },
+   {
+    "feature": "digital_zoom",
+    "status": "BLOCKED",
+    "detail": "no native control; pipeline scaling is application-level (M21 GPU ISP)",
+    "physical_qualification": null
+   },
+   {
+    "feature": "lens_distortion",
+    "status": "SOURCE_SUPPORTED",
+    "detail": "Mission 12 calibration infrastructure preserved read-only; M22 adds no new consumption path",
+    "physical_qualification": null
+   },
+   {
+    "feature": "orientation",
+    "status": "BLOCKED",
+    "detail": "recording muxer preserves orientation metadata (M15); native still DNG writer emits strip only, no EXIF orientation tag yet",
+    "physical_qualification": null
+   },
+   {
+    "feature": "factory_calibration",
+    "status": "SOURCE_SUPPORTED",
+    "detail": "Mission 12 calibration preserved; EEPROM/secure storage untouched by M22",
+    "physical_qualification": null
+   }
+  ],
+  "s5k3m3": [
+   {
+    "feature": "autofocus",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "ak7374 FOCUS_ABSOLUTE 0..511 default 120, manual-only writes; physical stroke qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_focus",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "ak7374 FOCUS_ABSOLUTE 0..511 default 120, manual-only writes; physical stroke qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "continuous_autofocus",
+    "status": "BLOCKED",
+    "detail": "no native AF algorithm/loop; manual focus only",
+    "physical_qualification": null
+   },
+   {
+    "feature": "pdaf",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "PD tail configured per mode (QUAD/DUAL CSIS channels); manual consumption via USER_BASE+16/17; no AF loop",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "ois",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "release-only MCU route (0x01@0x51) + gpio reset; physically unproven",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "eis",
+    "status": "PROVEN_UNSUPPORTED",
+    "detail": "not a sensor control; computational software feature lives in the GPU ISP path",
+    "physical_qualification": null
+   },
+   {
+    "feature": "auto_exposure",
+    "status": "BLOCKED",
+    "detail": "table-default exposure/gain only; no AE/AWB engine",
+    "physical_qualification": null
+   },
+   {
+    "feature": "auto_white_balance",
+    "status": "BLOCKED",
+    "detail": "table-default exposure/gain only; no AE/AWB engine",
+    "physical_qualification": null
+   },
+   {
+    "feature": "manual_exposure",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "s5k_set_ctrl writes 0x0202/0x0204; range/readback qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_gain",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "s5k_set_ctrl writes 0x0202/0x0204; range/readback qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_white_balance",
+    "status": "BLOCKED",
+    "detail": "no native AWB/gain-coefficient control path in s5k-cis",
+    "physical_qualification": null
+   },
+   {
+    "feature": "flash",
+    "status": "BLOCKED",
+    "detail": "S2MPB02 route declared (0x0b rear); native torch control not implemented",
+    "physical_qualification": null
+   },
+   {
+    "feature": "torch",
+    "status": "BLOCKED",
+    "detail": "S2MPB02 route declared (0x0b rear); native torch control not implemented",
+    "physical_qualification": null
+   },
+   {
+    "feature": "hdr",
+    "status": "BLOCKED",
+    "detail": "capture implementation incomplete",
+    "physical_qualification": null
+   },
+   {
+    "feature": "burst",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "1 burst table(s) in container, loaded and consumed by driver at probe",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "optical_zoom",
+    "status": "BLOCKED",
+    "detail": "no native optical-zoom control; multi-sensor lens arbitration is application-level",
+    "physical_qualification": null
+   },
+   {
+    "feature": "digital_zoom",
+    "status": "BLOCKED",
+    "detail": "no native control; pipeline scaling is application-level (M21 GPU ISP)",
+    "physical_qualification": null
+   },
+   {
+    "feature": "lens_distortion",
+    "status": "SOURCE_SUPPORTED",
+    "detail": "Mission 12 calibration infrastructure preserved read-only; M22 adds no new consumption path",
+    "physical_qualification": null
+   },
+   {
+    "feature": "orientation",
+    "status": "BLOCKED",
+    "detail": "recording muxer preserves orientation metadata (M15); native still DNG writer emits strip only, no EXIF orientation tag yet",
+    "physical_qualification": null
+   },
+   {
+    "feature": "factory_calibration",
+    "status": "SOURCE_SUPPORTED",
+    "detail": "Mission 12 calibration preserved; EEPROM/secure storage untouched by M22",
+    "physical_qualification": null
+   }
+  ],
+  "s5k3j1": [
+   {
+    "feature": "autofocus",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "ak7374 FOCUS_ABSOLUTE 0..511 default 120, manual-only writes; physical stroke qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_focus",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "ak7374 FOCUS_ABSOLUTE 0..511 default 120, manual-only writes; physical stroke qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "continuous_autofocus",
+    "status": "BLOCKED",
+    "detail": "no native AF algorithm/loop; manual focus only",
+    "physical_qualification": null
+   },
+   {
+    "feature": "pdaf",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "PD tail configured per mode (QUAD/DUAL CSIS channels); manual consumption via USER_BASE+16/17; no AF loop",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "ois",
+    "status": "BLOCKED",
+    "detail": "no OIS actuator route in stock setA for this sensor",
+    "physical_qualification": null
+   },
+   {
+    "feature": "eis",
+    "status": "PROVEN_UNSUPPORTED",
+    "detail": "not a sensor control; computational software feature lives in the GPU ISP path",
+    "physical_qualification": null
+   },
+   {
+    "feature": "auto_exposure",
+    "status": "BLOCKED",
+    "detail": "table-default exposure/gain only; no AE/AWB engine",
+    "physical_qualification": null
+   },
+   {
+    "feature": "auto_white_balance",
+    "status": "BLOCKED",
+    "detail": "table-default exposure/gain only; no AE/AWB engine",
+    "physical_qualification": null
+   },
+   {
+    "feature": "manual_exposure",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "s5k_set_ctrl writes 0x0202/0x0204; range/readback qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_gain",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "s5k_set_ctrl writes 0x0202/0x0204; range/readback qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_white_balance",
+    "status": "BLOCKED",
+    "detail": "no native AWB/gain-coefficient control path in s5k-cis",
+    "physical_qualification": null
+   },
+   {
+    "feature": "flash",
+    "status": "BLOCKED",
+    "detail": "S2MPB02 route declared (0x0b rear); native torch control not implemented",
+    "physical_qualification": null
+   },
+   {
+    "feature": "torch",
+    "status": "BLOCKED",
+    "detail": "S2MPB02 route declared (0x0b rear); native torch control not implemented",
+    "physical_qualification": null
+   },
+   {
+    "feature": "hdr",
+    "status": "BLOCKED",
+    "detail": "capture implementation incomplete",
+    "physical_qualification": null
+   },
+   {
+    "feature": "burst",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "1 burst table(s) in container, loaded and consumed by driver at probe",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "optical_zoom",
+    "status": "BLOCKED",
+    "detail": "no native optical-zoom control; multi-sensor lens arbitration is application-level",
+    "physical_qualification": null
+   },
+   {
+    "feature": "digital_zoom",
+    "status": "BLOCKED",
+    "detail": "no native control; pipeline scaling is application-level (M21 GPU ISP)",
+    "physical_qualification": null
+   },
+   {
+    "feature": "lens_distortion",
+    "status": "SOURCE_SUPPORTED",
+    "detail": "Mission 12 calibration infrastructure preserved read-only; M22 adds no new consumption path",
+    "physical_qualification": null
+   },
+   {
+    "feature": "orientation",
+    "status": "BLOCKED",
+    "detail": "recording muxer preserves orientation metadata (M15); native still DNG writer emits strip only, no EXIF orientation tag yet",
+    "physical_qualification": null
+   },
+   {
+    "feature": "factory_calibration",
+    "status": "SOURCE_SUPPORTED",
+    "detail": "Mission 12 calibration preserved; EEPROM/secure storage untouched by M22",
+    "physical_qualification": null
+   }
+  ],
+  "s5k4ha": [
+   {
+    "feature": "autofocus",
+    "status": "BLOCKED",
+    "detail": "VCM actuator absent on this sensor channel (NOTHING 0x64 readback)",
+    "physical_qualification": null
+   },
+   {
+    "feature": "manual_focus",
+    "status": "BLOCKED",
+    "detail": "VCM actuator absent on this sensor channel (NOTHING 0x64 readback)",
+    "physical_qualification": null
+   },
+   {
+    "feature": "continuous_autofocus",
+    "status": "BLOCKED",
+    "detail": "no native AF algorithm/loop; manual focus only",
+    "physical_qualification": null
+   },
+   {
+    "feature": "pdaf",
+    "status": "BLOCKED",
+    "detail": "stock setA runs identity \u2014 no PD tail in this sensor's mode tables",
+    "physical_qualification": null
+   },
+   {
+    "feature": "ois",
+    "status": "BLOCKED",
+    "detail": "no OIS actuator route in stock setA for this sensor",
+    "physical_qualification": null
+   },
+   {
+    "feature": "eis",
+    "status": "PROVEN_UNSUPPORTED",
+    "detail": "not a sensor control; computational software feature lives in the GPU ISP path",
+    "physical_qualification": null
+   },
+   {
+    "feature": "auto_exposure",
+    "status": "BLOCKED",
+    "detail": "table-default exposure/gain only; no AE/AWB engine",
+    "physical_qualification": null
+   },
+   {
+    "feature": "auto_white_balance",
+    "status": "BLOCKED",
+    "detail": "table-default exposure/gain only; no AE/AWB engine",
+    "physical_qualification": null
+   },
+   {
+    "feature": "manual_exposure",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "s5k_set_ctrl writes 0x0202/0x0204; range/readback qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_gain",
+    "status": "IMPLEMENTED_OFFLINE",
+    "detail": "s5k_set_ctrl writes 0x0202/0x0204; range/readback qualification pending",
+    "physical_qualification": "pending"
+   },
+   {
+    "feature": "manual_white_balance",
+    "status": "BLOCKED",
+    "detail": "no native AWB/gain-coefficient control path in s5k-cis",
+    "physical_qualification": null
+   },
+   {
+    "feature": "flash",
+    "status": "BLOCKED",
+    "detail": "S2MPB02 route declared (0x0b rear); native torch control not implemented",
+    "physical_qualification": null
+   },
+   {
+    "feature": "torch",
+    "status": "BLOCKED",
+    "detail": "S2MPB02 route declared (0x0b rear); native torch control not implemented",
+    "physical_qualification": null
+   },
+   {
+    "feature": "hdr",
+    "status": "BLOCKED",
+    "detail": "capture implementation incomplete",
+    "physical_qualification": null
+   },
+   {
+    "feature": "burst",
+    "status": "BLOCKED",
+    "detail": "no burst tables for this sensor (4HA container has 0 bursts)",
+    "physical_qualification": null
+   },
+   {
+    "feature": "optical_zoom",
+    "status": "BLOCKED",
+    "detail": "no native optical-zoom control; multi-sensor lens arbitration is application-level",
+    "physical_qualification": null
+   },
+   {
+    "feature": "digital_zoom",
+    "status": "BLOCKED",
+    "detail": "no native control; pipeline scaling is application-level (M21 GPU ISP)",
+    "physical_qualification": null
+   },
+   {
+    "feature": "lens_distortion",
+    "status": "SOURCE_SUPPORTED",
+    "detail": "Mission 12 calibration infrastructure preserved read-only; M22 adds no new consumption path",
+    "physical_qualification": null
+   },
+   {
+    "feature": "orientation",
+    "status": "BLOCKED",
+    "detail": "recording muxer preserves orientation metadata (M15); native still DNG writer emits strip only, no EXIF orientation tag yet",
+    "physical_qualification": null
+   },
+   {
+    "feature": "factory_calibration",
+    "status": "SOURCE_SUPPORTED",
+    "detail": "Mission 12 calibration preserved; EEPROM/secure storage untouched by M22",
+    "physical_qualification": null
+   }
+  ]
+ },
+ "hardware_controls": {
+  "link_freq": "READ_ONLY_EXPORT (menu, mode-derived)",
+  "pixel_rate": "READ_ONLY_EXPORT",
+  "hblank_vblank": "IMPLEMENTED_OFFLINE (VBLANK writes 0x0340=height+vblank, re-derives exposure max)",
+  "exposure": "IMPLEMENTED_OFFLINE (reg 0x0202; per-model min/margin: 3P9 7/8, 3M3 7/28, 3J1 2/4, 4HA 4/6, 2L4 16/48)",
+  "gain": "IMPLEMENTED_OFFLINE (reg 0x0204; 0x20..0x200 step 1 default 0x80)",
+  "pd_tail_w_h": "READ_ONLY_EXPORT (USER_BASE+16/+17; CSIS QUAD/DUAL tail channels configured per mode)",
+  "mode_select": "IMPLEMENTED_OFFLINE (USER_BASE+18 RW; transactional switch with geometry validation, -EINVAL/-EOPNOTSUPP contracts tested)",
+  "autofocus": "IMPLEMENTED_OFFLINE manual-only (ak7374 FOCUS_ABSOLUTE 0..511 default 120 on ch1/ch3/ch5; actuator absent NOTHING 0x64 on 3P9/4HA)",
+  "pdaf_data": "IMPLEMENTED_OFFLINE manual-only (PD tail consumption via CSIS channels; no AF algorithm loop)",
+  "ois": "IMPLEMENTED_OFFLINE release-only route on 3M3 (MCU 0x01@0x51, gpio_ois_reset gpg0 6 1), physically unproven",
+  "eis": "PROVEN_UNSUPPORTED as sensor control (computational software feature instead)",
+  "auto_exposure_auto_white_balance": "BLOCKED (no native AE/AWB control path; sensor runs table-default exposure/gain)",
+  "flash_torch": "BLOCKED (route declared 0x0b/S2MPB02 rear; no native torch control implemented)",
+  "hdr": "BLOCKED (capture implementation incomplete)"
+ }
+}
