@@ -2261,3 +2261,21 @@ pixels unresponsive (dim scene, parked); optical relative coverage INCONCLUSIVE
 matrix and suspend/reboot persistence NOT RUN. Formal status
 **MISSION_23_BLOCKED**; **MISSION_24_READY=NO**; **MISSION_24B_READY=NO**.
 Full detail: `docs/camera/mission23-front-wide-acceptance.md` (M23B section).
+
+## M23B R2 state (2026-12-29)
+
+Preserved R1 physical victories (50+50 switches, 20 preview cycles, 20 unique
+4HA photos, 619.68 s VP8/Opus recording, five-camera regression, 24.2 FPS,
+Panfrost DMABUF). R2 fixes and physically rechecked: production GTK preview
+(`r2-gtk-control.log`, live marker seq 0→96, UI OCR Live preview/Camera
+active), Gallery production JPEG publication (2326×3104, SHA `5b4330d4…`),
+lifecycle 7/7 (`r2-lifecycle.log`: permission denial/restore, identity,
+concurrent ownership, crashed client, provider kill recovery, idle STREAMOFF
+and resource release), and global camera disable/re-enable. R2 kernel load
+count 0, reboot/flash/TWRP 0.
+
+Open blockers: S5K4HA exposure/gain RAW sweep remains flat (median 64–65/1023,
+0 saturation at exp 4–2369/gain 32–512), optical coverage/FOV remains unknown
+and production label remains **Front auxiliary**; standard portal/Snapshot/
+independent-app/browser/WebRTC physical matrix is not run; M18B power/cold
+boot is pending. Verdict: **MISSION_23_BLOCKED**; `MISSION_24B_READY=NO`.

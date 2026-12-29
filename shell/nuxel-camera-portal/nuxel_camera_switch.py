@@ -457,7 +457,7 @@ class V4L2Adapter:
         pass
 
     def drain_buffers(self):
-        import fcntl
+        import fcntl, os
         n = 0
         try:
             vfd = os.open(self.video_dev, os.O_RDWR | os.O_NONBLOCK)

@@ -115,3 +115,16 @@ revocation/global-disable/crash-recovery, suspend/resume + reboot persistence
 (no power window authorized — pending M18). `MISSION_23_BLOCKED`,
 `MISSION_24_READY=NO`, `MISSION_24B_READY=NO`. Healthy idle state restored:
 provider inactive, runtime active, role `rear_main`, boot_id unchanged.
+
+---
+
+## M24B R2 append (2026-12-29) — remaining qualification boundary
+
+R2 did not change kernel/firmware or app selection semantics. The following
+remain explicit blockers for M24B: S5K4HA exposure/gain physical response
+(controlled RAW sweep still ~64–65 median, zero 1023 saturation), optical
+relative coverage/FOV and Wide label (UNKNOWN; keep **Front auxiliary**),
+physical portal/Snapshot/independent-app/WebRTC matrix, and all suspend/
+resume/reboot/cold-boot persistence (reserved for M18B). GTK live preview and
+production Gallery JPEG publication are now physically evidenced in this
+worktree; no M24B advanced-mode qualification was performed.

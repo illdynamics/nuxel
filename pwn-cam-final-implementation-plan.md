@@ -1355,3 +1355,13 @@ pixels unresponsive (dim scene, parked); optical relative coverage INCONCLUSIVE
 matrix and suspend/reboot persistence NOT RUN. Formal status
 **MISSION_23_BLOCKED**; **MISSION_24_READY=NO**; **MISSION_24B_READY=NO**.
 Full detail: `docs/camera/mission23-front-wide-acceptance.md` (M23B section).
+
+## M23B R2 implementation checkpoint (2026-12-29)
+
+Implemented and deployed R2 userspace fixes in GTK (`nuxel_camera_native.py`):
+provider-owned PipeWire node wait, explicit GStreamer error propagation, and
+no in-process duplicate V4L2 transactional stream while the service owns the
+capture node. Fixed missing `os` import in switch adapter. Offline mission23/
+24 suites pass. Unchanged: kernel `s5k-cis.ko`, firmware containers, provider
+manifest and shared schema-v2 model. Remaining implementation decision is
+exposure register-path evidence for 4HA only; no further speculative writes.

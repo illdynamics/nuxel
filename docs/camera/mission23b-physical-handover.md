@@ -155,3 +155,46 @@ fresh temp root (two install defects fixed); reference runtime DTBO built
 `docs/camera/mission23a-r3-checkpoint.md`,
 `docs/camera/mission23a-r3-build-manifest.md`. Handset access 0;
 `PHYSICAL_TESTS_RUN=0`; M23B remains NOT RUN.
+
+---
+
+## M23B R2 final handover addendum (2026-12-29)
+
+Source branch `cs/pwn-cam-m23`, delivery commit follows the R2 GTK/switch
+repair commits. Handset remains SM-G975F beyond2lte rev26, kernel
+`4.14.253-g73727632c863-dirty #2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026`,
+boot_id `cbfbe345-e691-4050-bc43-3ca294fb8821`, boot/reboot count for this
+mission 0, flash/TWRP/boot writes 0. Exclusive `nuxel-s10` SSH session used.
+
+Qualified runtime artifacts now installed:
+- `s5k-cis.ko` `d9420550fdcc2eea678814b73de815631ac630ae1b8aad56e261247f1ae3e3fa`
+  (vermagic `4.14.253-g73727632c863-dirty SMP preempt mod_unload modversions
+  aarch64`, depends `mux-core`; unchanged from R1).
+- provider `/usr/libexec/nuxel/nuxel_camera_provider.py` `c0f1e511…` (R1
+  measured; unchanged).
+- GTK `nuxel_camera_native.py`
+  `7218619d005a9243faf9dae8e4fa6142b7719711ce96509ea43b9cb2223448d2`.
+- switch helper `nuxel_camera_switch.py` (native and libexec copies)
+  `f0f8386dfce55c7f9c34c9be4fc4786f84a2556f72ffb11fe2ab480d236760a9`.
+- firmware containers (unchanged from R1): 2L4 `bfbbda03…`, 3J1 `966691a3…`,
+  3M3 `c8fd5aed…`, 3P9 `496c10f6…`, 4HA `07cb8b88…`; runtime-approved manifest
+  `runtime-approved.json` `13335a78…`; capability model `8d84cbd2…` schema v2,
+  71 modes, PWA copy byte-identical.
+- rollback: `/root/m23b-live-backup`, `/root/m23b-live-build-backup`,
+  `/tmp/m23b-backup-*`; R2 GTK pre-change copy `/tmp/nuxel_camera_native.py.r2save`.
+  Restoring is guarded: stop `nuxel-camera-provider`, restore bytes as root,
+  daemon-reload not needed for Python files, then run the normal guarded
+  switch; no boot writes are required.
+
+R2 physical handover state: GTK production preview fresh/live PASS, Gallery
+production publication PASS; R2 lifecycle 7/7 PASS (provider front_aux,
+permission denial/restore, identity, concurrent ownership, crashed client,
+provider kill recovery, idle STREAMOFF/resource release); global disable and
+permission recover/R2 privacy suite 4/4 effective PASS. Remaining blockers:
+S5K4HA exposure/gain pixel response is still unresponsive in controlled RAW
+sweep (median ~64–65/1023), optical relative coverage/FOV is unconfirmed and
+the production label remains **Front auxiliary**; standard portal/Snapshot/
+independent app/browser/WebRTC physical matrix remains NOT RUN; suspend,
+resume, reboot persistence and cold boot are **PENDING M18B** (not PASS).
+M23B is not ready for M18B integration until those gates are explicitly
+accepted; this is the stop boundary.

@@ -3865,3 +3865,16 @@ pixels unresponsive (dim scene, parked); optical relative coverage INCONCLUSIVE
 matrix and suspend/reboot persistence NOT RUN. Formal status
 **MISSION_23_BLOCKED**; **MISSION_24_READY=NO**; **MISSION_24B_READY=NO**.
 Full detail: `docs/camera/mission23-front-wide-acceptance.md` (M23B section).
+
+## M23B R2 run ledger (2026-12-29)
+
+- Device: `nuxel-s10`, SM-G975F rev26, kernel `4.14.253-g73727632c863-dirty #2`,
+  boot_id `cbfbe345-e691-4050-bc43-3ca294fb8821`; reboot 0 / flash 0 / TWRP 0.
+- R1 evidence preserved under device `/tmp/m23b-ev/`.
+- R2 device evidence: `/tmp/m23b-ev/r2-gtk-control.log`,
+  `r2-lifecycle.log` (7/7), `r2-privacy.log` (4/4 effective),
+  `r2-provider-recovery.log`, `r2-gallery-verify.log`, and controlled exposure
+  probe `/tmp/sweep2.py` output (flat 4HA response).
+- R2 offline: mission23 provider 7/7, capture 1/1, wiring 6/6, optical 6/6,
+  harness 2/2; mission24 GTK/PWA/capability/switching OK.
+- Pending M18B: suspend/resume, reboot persistence, cold boot. Not PASS.

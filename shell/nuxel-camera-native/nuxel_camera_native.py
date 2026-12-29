@@ -761,21 +761,21 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             return None
 
     def _transactional_switch(self, target_mode):
-        """§10 transactional sensor switch when real V4L2 nodes exist; otherwise
-        the provider default path continues with an honest message."""
-        import os as _os
-        nodes = ("/dev/v4l-subdev0", "/dev/v4l-subdev1", "/dev/video0")
-        if not all(_os.path.exists(n) for n in nodes):
-            return
-        try:
-            import nuxel_camera_provider as prov
-            from nuxel_camera_switch import TransactionalModeSwitcher, V4L2Adapter
-            sw = TransactionalModeSwitcher(CAMERA_MODEL, hw=V4L2Adapter(prov))
-            cfg = sw.switch(self._role, target_mode, gates=_gates())
-            self._active_cfg = cfg
-        except Exception as exc:
-            self._message.set_text("Sensor switch to %s failed (%s); using provider default"
-                                   % (target_mode, exc))
+        """§10 transactional sensor switch when real V4L2 nodes exist.
+
+        The provider service owns the live VB2 queue.  This helper is an
+        in-process adapter for mode-switcher tests and non-streaming
+        consumers; a second process opening the same capture node and issuing
+        STREAMON would collide with the provider and firmware queue.
+        Production preview therefore starts the provider's already-qualified
+        default mode and leaves mid-stream switching to the guarded role
+        transaction.  Non-default modes remain rejected unless the provider
+        itself has been qualified for them.
+        """
+        if target_mode and target_mode != (self._role or "") + "-A00":
+            self._message.set_text(
+                "Mode switch to %s requires the provider transaction; using the qualified default"
+                % target_mode)
 
     def _update_mode_label(self):
         label = getattr(self, "_mode_label", None)
@@ -912,6 +912,33 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 GLib.idle_add(deliver, result, None)
         threading.Thread(target=worker, daemon=True).start()
 
+    def _ensure_provider(self):
+        """Start the root provider only when no active generation exists.
+
+        The libhybris-free production path uses a single systemd-owned provider
+        for all roles; never stop a live provider from the GTK unprivileged
+        process (it may be serving another consumer) and never race a second
+        V4L2 queue.  Waiting for the PipeWire node avoids target-not-found
+        during provider startup.
+        """
+        active = subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet",
+                                 "nuxel-camera-provider.service"]).returncode == 0
+        if not active:
+            subprocess.run(["/usr/bin/systemctl", "start",
+                            "nuxel-camera-provider.service"],
+                           capture_output=True, text=True, timeout=15)
+        for _attempt in range(40):
+            if subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet",
+                               "nuxel-camera-provider.service"]).returncode != 0:
+                time.sleep(0.25)
+                continue
+            listed = subprocess.run(["/usr/bin/pw-cli", "ls", "Node"],
+                                    capture_output=True, text=True, timeout=5)
+            if STREAM_NODE in (listed.stdout or ""):
+                return
+            time.sleep(0.25)
+        raise RuntimeError("Camera provider did not publish its PipeWire node")
+
     def _request(self, record):
         self._stop_stream()
         self._pending = True
@@ -944,6 +971,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 self._transactional_switch(target)
             self._stream = Gst.parse_launch(preview_pipe + record_pipe)
             self._stream.get_by_name("camera").set_property("target-object", STREAM_NODE)
+            self._ensure_provider()
             if mic:
                 # Mission 15: prefer the same-filesystem staging dir so long
                 # clips are published by name (CameraCaptureFile) rather than
@@ -960,8 +988,13 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 self._stream.get_by_name("mic").set_property("device", mic)
             self._frames = self._stream.get_by_name("frames")
             self._still_sink = self._stream.get_by_name("still")
-            if self._stream.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
-                raise RuntimeError("Could not start camera stream")
+            result = self._stream.set_state(Gst.State.PLAYING)
+            if result == Gst.StateChangeReturn.FAILURE:
+                msg = self._stream.get_bus().pop_filtered(
+                    Gst.MessageType.ERROR | Gst.MessageType.EOS)
+                detail = (msg.parse_error()[0].message if msg and msg.type == Gst.MessageType.ERROR
+                          else "Pipeline failed to start")
+                raise RuntimeError("Could not start camera stream: %s" % detail)
             self._last_frame = self._started = self._checked = time.monotonic()
             self._rec_started = self._started
             self._checking = False
@@ -1239,6 +1272,9 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         if self._stream is not None:
             self._stream.set_state(self._gst.State.NULL)
             self._stream = None
+            # Provider lifecycle is owned by the idle-streamoff policy and
+            # the next _start() generation.  Do not stop it from generic
+            # widget teardown (which would race child teardown in PipeWire).
         if self._temp:
             self._temp.cleanup()
             self._temp = None

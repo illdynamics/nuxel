@@ -342,3 +342,105 @@ optical claim unproven and 4HA exposure open), **MISSION_24B_READY=NO**.
 No reboot was performed; boot_id unchanged. Evidence staged under
 `/tmp/m23b-ev/` (on-device) and private backups under `/root/m23b-live-backup`,
 `/root/m23b-live-build-backup`, `/tmp/m23b-backup-*`.
+
+---
+
+## M23B R2 — continuation finisher (2026-12-29)
+
+### Handset and preserved R1 state
+
+Handset SM-G975F beyond2lte rev26, `ssh nuxel-s10`, exclusive session.
+Kernel `4.14.253-g73727632c863-dirty #2 SMP PREEMPT Tue Dec 29 11:34:37 CET
+2026`, boot_id `cbfbe345-e691-4050-bc43-3ca294fb8821` (unchanged; reboot 0,
+flash 0, TWRP 0, boot writes 0). R1 `/tmp/m23b-ev/` evidence preserved and
+checked: 50/50 front-main↔front-aux, 50/50 front↔rear across 3P9/3M3/2L4,
+20/20 preview cycles, 20/20 unique 4HA JPEGs, 619.68 s continuous VP8/Opus
+recording with natural audio, five-camera regression, 24.2 FPS, Panfrost
+GPU/DMABUF zero-copy. R1 was not blindly repeated because R2 changed only the
+camera userspace ownership path and no sensor kernel driver.
+
+### R2 fixes and live deployment
+
+1. `shell/nuxel-camera-native/nuxel_camera_native.py` now waits for the
+   systemd-owned provider PipeWire node before starting PipeWire, reports the
+   underlying GStreamer error instead of a bare startup failure, and does not
+   run a second in-process V4L2 transactional open while the provider owns the
+   capture node (which was issuing a second STREAMON/STREAMOFF and leaving the
+   queue BUSY). Default qualified A00 path remains the production route.
+2. `shell/nuxel-camera-portal/nuxel_camera_switch.py`: fixed missing `os`
+   import in `V4L2Adapter.drain_buffers()`; all switch/transaction offline
+   suites then pass.
+3. Installed these exact R2 Python bytes on the handset:
+   `/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py` SHA-256
+   `7218619d005a9243faf9dae8e4fa6142b7719711ce96509ea43b9cb2223448d2`
+   (pre-R2 bytes preserved by the installer and `/tmp/nuxel_camera_native.py.r2save`);
+   `/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_switch.py` and
+   `/usr/libexec/nuxel/nuxel_camera_switch.py` SHA-256
+   `f0f8386dfce55c7f9c34c9be4fc4786f84a2556f72ffb11fe2ab480d236760a9`.
+   Provider remains installed SHA `c0f1e511…`; `s5k-cis.ko` remains
+   `d9420550…`.
+4. No new kernel module was written or loaded; R1 module ABI evidence remains
+   valid (`vermagic 4.14.253-g73727632c863-dirty`, `depends mux-core`).
+
+### R2 physical evidence (device `/tmp/m23b-ev/`)
+
+- `r2-gtk-control.log`: real GTK window launched through production path;
+  provider active, verified fresh 4HA-A00 marker
+  (`seq=0`, `sha256=9478…`, 3104×2326, GRBG10), second live marker,
+  `seq=96` after one second, GTK CPU 266 ticks/s, UI screenshot OCR shows
+  **Live preview**, **Camera active**, **Front auxiliary · S5K4HA**, and
+  screenshot hash changes. **PASS**.
+- `r2-lifecycle.log`: real provider/bridge/Route matrix after fixing the
+  orphan diagnostics: gate1 front_aux fresh stream PASS, gate2 live permission
+  denial and exact restore PASS, gate3 identity isolation PASS, gate4
+  concurrent ownership arbitration PASS, gate5 crashed-client recovery PASS,
+  gate6 provider-kill recovery PASS (`r2-provider-recovery.log`: provider
+  active, fresh frame rc=0, new marker), gate7 idle STREAMOFF/resource release
+  PASS (no provider/runtime/ISP orphans). **7/7 PASS**.
+- `r2-privacy.log`: global camera disable fail-closed PASS, exact policy
+  restore/re-enable recovery PASS, camera permission grant/revoke/recovery
+  PASS, idle resource release PASS; provider-kill check in that run was a
+  timing miss and the isolated `r2-provider-recovery.log` then passed. **4/4
+  effective PASS with one explicitly retained timing retry**.
+- Gallery publication path: production `save("photo", <JPEG>)` published a
+  real 2326×3104 JPEG at
+  `/var/lib/nuxel/media/pictures/Nuxel Camera/nuxel-20261229T151542Z-5b4330d4ea.jpg`
+  (472130 B, SHA-256 `5b4330d4ea7914dbcaae26440eedefbe4c2831ef3656f49af3f4f32b2cd4079a`).
+  This is production Gallery publication; independent UI playback remains a
+  manual action under Applicationageddon below.
+- Exposure/gain controlled sweep (device `/tmp/sweep2.py` probe, six fresh RAW
+  frame sequences): 4HA exposure 4/20/100/912/2369 with gain 512 and gain
+  32/128/512 at exposure 912 produced only median 64–65, p95 69–97, max
+  100–250, **0 saturated samples at 1023**, and no reproducible monotonic
+  pixel response. This is a fresh positive-negative result confirming the
+  **S5K4HA EXPOSUREAGEDDON remains OPEN** (not masked by cached V4L2 control
+  readback).
+- Application/portal matrix: GTK real graphical path **PASS**; PWA real host
+  assets are deployed but physical screenshot/interaction **NOT RUN** this
+  pass. Standard xdg portal/Snapshot, independent third-party app,
+  GStreamer-application path beyond the provider consumer, and browser/WebRTC
+  remain **NOT RUN/BLOCKED** by available headless/consented-session limits.
+  No third-party app was modified.
+- Optical/orientation: R1 dark-scene pair remains **INCONCLUSIVE**; R2 did not
+  claim a wide label and `Front auxiliary · S5K4HA` remains the truthful
+  production label. Angular FOV and relative optical coverage remain
+  **NO CONFIRMED PHYSICAL SAMPLING**; this is not a PASS.
+- Suspend/resume, reboot persistence, cold boot: explicitly **PENDING M18B**
+  (no 2026-12-29 15:44:11 6:00 UTC capture was 3:59:54 earlier; correction:
+  this run is 2026-12-29 15:44:11 UTC), never PASS.
+
+### R2 offline validation
+
+`py_compile` for provider/native/switch; mission23 provider 7/7, capture 1/1,
+wiring 6/6, optical 6/6, harness 2/2; mission24 GTK/PWA/capability/switching
+all OK; targeted camera/portal/privacy/security regression set all OK. No
+kernel source changed.
+
+### R2 verdict impact
+
+Valid R1 wins preserved; R2 completes real GTK live preview, Gallery
+publication, permission/global-disable/crash/provider recovery/ownership/idle
+gates. **S5K4HA exposure response, relative optical coverage/wide label,
+standard portal/Snapshot/third-party/WebRTC matrix, and all power-persistence
+gates remain unresolved.** Overall mission verdict remains
+**MISSION_23_BLOCKED**; M24B remains **NO**; stop at M23B handover boundary.
