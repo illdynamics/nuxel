@@ -238,3 +238,23 @@ remaining app matrix (WebRTC; PWA UI), and all suspend/resume/reboot/cold-boot
 persistence (reserved for M18B). Status: `MISSION_23B_NON_POWER_GATES_COMPLETE=NO`;
 `M23B_READY_FOR_M18B_INTEGRATION=NO`; `MISSION_24B_READY=NO`;
 `MISSION_23_BLOCKED`.
+
+---
+
+## M23B R6 append (2026-12-29) — artifact provenance reconciliation + restart fix
+
+Approved CIS module for the #2 baseline is `s5k-cis.ko`
+`c329e07d496e9d6dbdd51973d975b5be59cb33464ecdfa3756368b250d06c623`
+(provenance: `/root/m23b-live-backup/mod/s5k-cis.ko`, identical to
+`/root/m22b-r7-private-evidence/s5k-cis-before-736.ko`; M22B-R7 pre-736 build,
+released #2 Dec-29 R4 baseline). Earlier handover references to "approved
+`d9420550…`" describe the superseded R1–R3-era module (preserved at
+`/root/r3-s5k-cis-prev.ko`, firmware lineage bfbbda03/966691a3/c8fd5aed).
+
+Drift corrections this round: stale in-tree `s5k-cis.ko` (`f2f38824…`) and
+`exynos9820-csis.ko` (`3ccfe0e8…`) under the kernel module tree replaced with
+the approved bytes; repo `services/nuxel-s10/bin/nuxel-camera-runtime` restored
+from the stale #18 build to the approved #2 source plus an idempotent live
+re-apply patch (sha256 `cfb1e3f1…`) so ordinary service restart succeeds on a
+live system. Verified: runtime active after restart, all five sensors bound,
+Panfrost shader-ISP active, clean idle STREAMOFF. No reboot performed.
