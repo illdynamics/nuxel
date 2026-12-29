@@ -167,3 +167,29 @@ fresh temp root (two install defects fixed); reference runtime DTBO built
 `docs/camera/mission23a-r3-checkpoint.md`,
 `docs/camera/mission23a-r3-build-manifest.md`. Handset access 0;
 `PHYSICAL_TESTS_RUN=0`; M23B remains NOT RUN.
+
+---
+
+## M23B — online integration start (2026-12-29, pre-deploy checkpoint)
+
+Handover accepted: `camageddon-modes.md` SHA-256 before/after reading
+`a32f85753c9d8824e8121071ba6ecb16e162f3e977c8fe0b0b7a13765018087c`
+(unchanged; §39 PRE24C overriding; B05 still module-compatibility gated; A00
+~24 fps preserved; A06 special). `ssh nuxel-s10` reachable: SM-G975F
+`4.14.253-g73727632c863-dirty #2`, boot_id
+`cbfbe345-e691-4050-bc43-3ca294fb8821`, uptime ~1.7h, 8 cores, 7.6 GiB RAM,
+root 97% used (3.3G free — evidence staged under /tmp with cleanup). Loaded
+`s5k_cis` + `exynos9820_csis`; `nuxel-camera-provider` active idle after
+STREAMOFF; `nuxel-bridge` active. Installed provider
+`3ab106cb…` / 54214 B differs from M23A provider `c0f1e511…` and lacks the
+5th-role helpers (`/usr/libexec/nuxel/nuxel_camera_{caps,prefs,switch}.py`
+absent); installed `nuxel-isp` `8e3626b4…` differs from M23A R3 linked
+`36614ec7…`; installed GTK native `806cb51d…` differs from M23A `de3f27eb…`.
+Actual kernel is `g73727632c863-dirty`, not the pinned M23A
+`f7194c1d15ed-dirty` — the M23A host-built `.ko` vermagic does not match the
+handset; **do not load M23A modules without a matched rebuild**; the previous
+M22B kernel modules are the ones currently loaded.
+
+Next: guarded userspace deploy of M23A provider/GTK/model/switch helpers
+(backups + rollback verified), physical 4HA mode qualification, then the
+M23B gates B03–B07.
