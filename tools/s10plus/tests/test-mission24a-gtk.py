@@ -136,10 +136,24 @@ class TestWindowPreferenceWiring(unittest.TestCase):
         s = self._stub('front_main')
         target = self.mod.CameraNativeWindow._target_preview_mode(s)
         self.assertEqual(target, '3J1-A14')  # balanced front pin (verified historical)
-        # Explicit preference overrides the profile pin.
-        self.mod.CAMERA_PREFS.set_role('front_main', {'preview_mode': '3J1-A09'})
+        # Explicit selectable preference overrides the profile pin.
+        self.mod.CAMERA_PREFS.set_role('front_main', {'preview_mode': '3J1-A00'})
         s2 = self._stub('front_main')
-        self.assertEqual(self.mod.CameraNativeWindow._target_preview_mode(s2), '3J1-A09')
+        self.assertEqual(self.mod.CameraNativeWindow._target_preview_mode(s2), '3J1-A00')
+        # R3 §06: a gated (maximum_modes) explicit preference is NOT persisted
+        # as selectable and the profile pin wins instead.
+        self.mod.CAMERA_PREFS.set_role('front_main', {'preview_mode': '3J1-A09'})
+        s3 = self._stub('front_main')
+        self.assertEqual(self.mod.CameraNativeWindow._target_preview_mode(s3), '3J1-A14')
+
+    def test_gated_mode_override_dropped_from_restored_prefs(self):
+        W = self.mod.CameraNativeWindow
+        s = self._stub('rear_main')
+        s._prefs_for_role = lambda: W._prefs_for_role(s)
+        self.mod.CAMERA_PREFS.set_role('rear_main', {'preview_mode': '2L4-A12'})
+        res = self.mod.CAMERA_MODEL.resolve_profile('rear_main', 'balanced',
+                                                    self.mod._gates())
+        self.assertEqual(W._target_preview_mode(s), res['preview']['id'])
 
     def test_unavailable_profile_message_path(self):
         s = self._stub('front_aux')
@@ -231,11 +245,10 @@ class TestPolicyBackedSwitcher(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = pathlib.Path(self.tmp.name)
         self.mod = load_native(self.dir / 'prefs.json')
-        sys.path.insert(0, str(ROOT / 'shell/nuxel-camera-portal'))
+        portal = str(ROOT / 'shell/nuxel-camera-portal')
+        if portal not in sys.path:
+            sys.path.insert(0, portal)
         import nuxel_camera_switch as sw
-        self.sw = sw
-        import importlib
-        importlib.reload(sw)
         self.sw = sw
 
     def tearDown(self):
