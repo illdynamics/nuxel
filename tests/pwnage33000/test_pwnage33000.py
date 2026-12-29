@@ -93,6 +93,12 @@ def test_recorder_loads_wav_encoder_and_uses_voice_recordings():
     assert 'def capture_route' in hw and 'wpctl' in hw
 
 
+def test_http_bridge_creates_runtime_paths_before_namespacing():
+    unit = (ROOT / "services/nuxel-bridge/systemd/nuxel-http-bridge.service").read_text()
+    assert "RuntimeDirectory=nuxel-orientation" in unit
+    assert "ExecStartPre=+/bin/sh -c 'mkdir -p /home/nuxel/VoiceRecordings" in unit
+
+
 def test_banner_source_and_installer_are_exact():
     src = (ROOT / 'banner').read_text()
     assert 'N U X E L' in src or '███╗' in src
