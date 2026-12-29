@@ -149,16 +149,39 @@ class TransactionalModeSwitcher:
         else:
             self._preserved = None
 
+        # Ordered hardware boundaries with the boundary name they correspond
+        # to, so a raw hardware exception (OSError/ioctl failure) is wrapped as
+        # a HardwareFault and still triggers deterministic rollback (R3 §07).
+        hw_steps = (
+            ('quiesce_capture', lambda: self._b_quiesce(fault_at)),
+            ('drain_buffers', lambda: self._b_drain(fault_at)),
+            ('resolve_fences_dma_buf', lambda: self._b_fences(fault_at)),
+            ('stop_streaming', lambda: self._b_stop_streaming(fault_at)),
+            ('apply_sensor_config', lambda: self._b_apply_sensor(cfg, fault_at)),
+            ('apply_receiver_config', lambda: self._b_apply_receiver(cfg, fault_at)),
+            ('renegotiate_buffers', lambda: self._b_renegotiate(cfg, fault_at)),
+            ('restart_streaming', lambda: self._b_restart(cfg, fault_at)),
+            ('verify_runtime_output', lambda: self._b_verify(cfg, fault_at)),
+        )
+        drained = fences = buffers = frame = None
         try:
-            self._b_quiesce(fault_at)
-            drained = self._b_drain(fault_at)
-            fences = self._b_fences(fault_at)
-            self._b_stop_streaming(fault_at)
-            self._b_apply_sensor(cfg, fault_at)
-            self._b_apply_receiver(cfg, fault_at)
-            buffers = self._b_renegotiate(cfg, fault_at)
-            self._b_restart(cfg, fault_at)
-            frame = self._b_verify(cfg, fault_at)
+            for name, fn in hw_steps:
+                try:
+                    value = fn()
+                except SwitchError:
+                    raise
+                except Exception as exc:
+                    # A raw hardware/ioctl exception is a fault at this
+                    # boundary: wrap it and roll back like a HardwareFault.
+                    raise HardwareFault(name, exc)
+                if name == 'drain_buffers':
+                    drained = value
+                elif name == 'resolve_fences_dma_buf':
+                    fences = value
+                elif name == 'renegotiate_buffers':
+                    buffers = value
+                elif name == 'verify_runtime_output':
+                    frame = value
             self._maybe_fault('publish_active_config', fault_at)
         except SwitchError as exc:
             if prev is None:

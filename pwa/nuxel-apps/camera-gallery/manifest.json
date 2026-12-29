@@ -43,7 +43,10 @@
       "camera.delete",
       "camera.status",
       "camera.roles",
-      "camera.select-role"
+      "camera.select-role",
+      "camera.capabilities",
+      "camera.get-preferences",
+      "camera.set-preferences"
     ],
     "hardware_dependency": "Verified native camera stream, camera portal and microphone access"
   }

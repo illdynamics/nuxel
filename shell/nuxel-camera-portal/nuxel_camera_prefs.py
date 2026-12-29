@@ -13,6 +13,7 @@ persistence remains pending M24B/M18.
 """
 import json
 import os
+import threading
 import pathlib
 import time
 
@@ -137,6 +138,9 @@ def migrate(data, model=None):
     return {'schema': SCHEMA_VERSION, 'cameras': out_cameras}
 
 
+_STORE_LOCK = threading.RLock()
+
+
 class PreferenceStore:
     def __init__(self, path=None, model=None):
         self.path = pathlib.Path(path or default_path())
@@ -181,7 +185,11 @@ class PreferenceStore:
     def _write(self, data):
         validate(data)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix('.tmp-%d' % os.getpid())
+        # R3 (§08): a unique temp name per write (pid + thread + monotonic
+        # ns) so concurrent writers never clobber each other's temp file and
+        # the atomic os.replace never raises FileNotFoundError.
+        tmp = self.path.with_suffix(
+            '.tmp-%d-%d-%d' % (os.getpid(), threading.get_ident(), time.monotonic_ns()))
         with open(tmp, 'w') as fh:
             json.dump(data, fh, indent=1)
             fh.write('\n')
@@ -221,22 +229,25 @@ class PreferenceStore:
         """Merge an explicit patch; unknown keys and invalid values fail closed."""
         if role not in ROLES:
             raise PreferenceError('unknown camera role %r' % role)
-        data = self.load()
-        entry = dict(data['cameras'][role])
-        allowed = set(role_defaults(role).keys())
-        for key, val in patch.items():
-            if key not in allowed:
-                raise PreferenceError('%s: unknown preference key %r' % (role, key))
-            if key in ('preview_mode', 'photo_mode', 'video_mode') \
-                    and val is not None and not self._mode_selectable(role, val, gates):
-                # Fail safe: drop an unauthorized mode id instead of persisting
-                # an unselectable mode that a later load would try to apply.
-                val = None
-            entry[key] = val
-        _validate_role_entry(role, entry)
-        data['cameras'][role] = entry
-        self._write(data)
-        return dict(entry)
+        # R3 (§08): serialize the read-modify-write so concurrent writers do
+        # not lose each other's updates.
+        with _STORE_LOCK:
+            data = self.load()
+            entry = dict(data['cameras'][role])
+            allowed = set(role_defaults(role).keys())
+            for key, val in patch.items():
+                if key not in allowed:
+                    raise PreferenceError('%s: unknown preference key %r' % (role, key))
+                if key in ('preview_mode', 'photo_mode', 'video_mode') \
+                        and val is not None and not self._mode_selectable(role, val, gates):
+                    # Fail safe: drop an unauthorized mode id instead of persisting
+                    # an unselectable mode that a later load would try to apply.
+                    val = None
+                entry[key] = val
+            _validate_role_entry(role, entry)
+            data['cameras'][role] = entry
+            self._write(data)
+            return dict(entry)
 
     def reset(self, role=None):
         """Reset one role or everything to model-derived defaults."""
