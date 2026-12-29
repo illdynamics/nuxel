@@ -1,0 +1,328 @@
+{
+  "total_case_slots": 40,
+  "passed": 40,
+  "still_mirror_cases_pass": 40,
+  "video_mirror_cases_pass": 40,
+  "cases": [
+    {
+      "role": "rear_main",
+      "preview": false,
+      "photo": false,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_main",
+      "preview": false,
+      "photo": false,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_main",
+      "preview": false,
+      "photo": true,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_main",
+      "preview": false,
+      "photo": true,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_main",
+      "preview": true,
+      "photo": false,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_main",
+      "preview": true,
+      "photo": false,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_main",
+      "preview": true,
+      "photo": true,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_main",
+      "preview": true,
+      "photo": true,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_wide",
+      "preview": false,
+      "photo": false,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_wide",
+      "preview": false,
+      "photo": false,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_wide",
+      "preview": false,
+      "photo": true,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_wide",
+      "preview": false,
+      "photo": true,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_wide",
+      "preview": true,
+      "photo": false,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_wide",
+      "preview": true,
+      "photo": false,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_wide",
+      "preview": true,
+      "photo": true,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_wide",
+      "preview": true,
+      "photo": true,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_tele",
+      "preview": false,
+      "photo": false,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_tele",
+      "preview": false,
+      "photo": false,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_tele",
+      "preview": false,
+      "photo": true,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_tele",
+      "preview": false,
+      "photo": true,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_tele",
+      "preview": true,
+      "photo": false,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_tele",
+      "preview": true,
+      "photo": false,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_tele",
+      "preview": true,
+      "photo": true,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "rear_tele",
+      "preview": true,
+      "photo": true,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_main",
+      "preview": false,
+      "photo": false,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_main",
+      "preview": false,
+      "photo": false,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_main",
+      "preview": false,
+      "photo": true,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_main",
+      "preview": false,
+      "photo": true,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_main",
+      "preview": true,
+      "photo": false,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_main",
+      "preview": true,
+      "photo": false,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_main",
+      "preview": true,
+      "photo": true,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_main",
+      "preview": true,
+      "photo": true,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_aux",
+      "preview": false,
+      "photo": false,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_aux",
+      "preview": false,
+      "photo": false,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_aux",
+      "preview": false,
+      "photo": true,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_aux",
+      "preview": false,
+      "photo": true,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_aux",
+      "preview": true,
+      "photo": false,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_aux",
+      "preview": true,
+      "photo": false,
+      "video": true,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_aux",
+      "preview": true,
+      "photo": true,
+      "video": false,
+      "pass": true,
+      "problems": []
+    },
+    {
+      "role": "front_aux",
+      "preview": true,
+      "photo": true,
+      "video": true,
+      "pass": true,
+      "problems": []
+    }
+  ]
+}
