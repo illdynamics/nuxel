@@ -12,6 +12,11 @@ Type=simple
 # (0700 root) before the bridge starts.
 RuntimeDirectory=nuxel/security
 RuntimeDirectoryMode=0700
+# The HTTP bridge is the sole root-level owner that may repair Recorder
+# VoiceRecordings storage after a deploy/reboot (e.g. the historical writable
+# /home/nuxel tree).  The unit already mounts /home/nuxel read-write; keep the
+# directory explicit so a fresh image cannot regress to 0755/non-writable.
+ExecStartPre=+/bin/sh -c 'mkdir -p /home/nuxel/VoiceRecordings && chown nuxel:nuxel /home/nuxel/VoiceRecordings && chmod 0755 /home/nuxel/VoiceRecordings'
 ExecStart=/usr/bin/nuxel-http-bridge
 Restart=on-failure
 RestartSec=3
