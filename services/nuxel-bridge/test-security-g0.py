@@ -524,6 +524,111 @@ def test_live_http_identity():
         os.unlink(secret_file.name)
 
 
+def test_recorder_media_route_serves_only_bound_voice_wav():
+    """Recorder playback fetches /api/v1/recorder/file via bridgeFetch(), which
+    prepends /api/v1.  The route must serve the bound app's own WAV, and must
+    refuse other apps, other folders, non-WAV files and path traversal."""
+    print("[P1] Recorder media route serves only the bound app WAV")
+    import threading
+    from http.server import HTTPServer
+    import urllib.request
+    import urllib.error
+    import urllib.parse
+    import importlib
+
+    # api.py imports dbus at module scope; stub a minimal module so this
+    # offline regression imports the real handler on hosts without dbus-python.
+    _dbus_stub = types.ModuleType('dbus')
+    _dbus_stub.SystemBus = lambda *a, **k: None
+    _dbus_stub.SessionBus = lambda *a, **k: None
+    _dbus_stub.Interface = lambda *a, **k: None
+    _dbus_stub.exceptions = types.SimpleNamespace(DBusException=Exception)
+    _dbus_mainloop = types.ModuleType('dbus.mainloop')
+    _dbus_glib = types.ModuleType('dbus.mainloop.glib')
+    _dbus_glib.DBusGMainLoop = lambda *a, **k: None
+    sys.modules.setdefault('dbus', _dbus_stub)
+    sys.modules.setdefault('dbus.mainloop', _dbus_mainloop)
+    sys.modules.setdefault('dbus.mainloop.glib', _dbus_glib)
+    sys.modules['gi'] = types.ModuleType('gi')
+    sys.modules['gi.repository'] = types.ModuleType('gi.repository')
+    sys.modules['gi.repository'].GLib = types.SimpleNamespace(
+        MainLoop=lambda *a, **k: None, timeout_add=lambda *a, **k: 1)
+
+    with tempfile.TemporaryDirectory() as home:
+        # PwaStore keeps an explicit NUXEL_APP_DATA_DIR isolated under
+        # <root>/files (tests never touch the real user's $HOME).  Mirror the
+        # handset layout inside that isolated root: /files/VoiceRecordings.
+        files_root = os.path.join(home, 'appdata', 'files')
+        os.environ['NUXEL_APP_DATA_DIR'] = os.path.join(home, 'appdata')
+        os.environ['NUXEL_FILES_ROOT'] = files_root
+        voice = os.path.join(files_root, 'VoiceRecordings')
+        os.makedirs(voice)
+        other = os.path.join(files_root, 'Gallery')
+        os.makedirs(other)
+        wav = os.path.join(voice, 'rec.wav')
+        with open(wav, 'wb') as fh:
+            fh.write(b'RIFF' + b'\x00' * 40 + b'WAVEdata' + b'\x00' * 64)
+        txt = os.path.join(voice, 'notes.txt')
+        open(txt, 'w').write('not audio')
+        outside = os.path.join(home, 'secret.wav')
+        open(outside, 'wb').write(b'RIFF' + b'\x00' * 32)
+        gallery_wav = os.path.join(other, 'g.wav')
+        with open(gallery_wav, 'wb') as fh:
+            fh.write(b'RIFF' + b'\x00' * 40)
+
+        os.environ['NUXEL_HTTP_MODE'] = 'production'
+        os.environ.pop('NUXEL_HTTP_DEV_LOOPBACK_BYPASS', None)
+        if SRC not in sys.path:
+            sys.path.insert(0, SRC)
+        spec = importlib.util.spec_from_file_location('g0_api_rec', os.path.join(SRC, 'api.py'))
+        api = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(api)
+        api.APP_REGISTRY_PATH = os.path.join(REPO, 'pwa', 'nuxel-common', 'app-registry.json')
+        api._REGISTRY_APP_ID_CACHE = {'path': None, 'ids': set()}
+        api.BridgeAPIHandler.server_token = None
+        api.SESSION_TOKENS.clear()
+        api.SESSION_TOKENS['tok-rec'] = {'app_id': 'org.nuxel.Recorder', 'issuer': 'self-bootstrap',
+                                         'created': time.time(), 'expires': time.time() + 3600}
+        api.SESSION_TOKENS['tok-gal'] = {'app_id': 'org.nuxel.GalleryPhotos', 'issuer': 'self-bootstrap',
+                                         'created': time.time(), 'expires': time.time() + 3600}
+
+        class Handler(api.BridgeAPIHandler):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                self._pwa_store = None
+
+        server = HTTPServer(('127.0.0.1', 0), Handler)
+        port = server.server_address[1]
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        base = 'http://127.0.0.1:%d' % port
+        try:
+            def fetch(path, token):
+                req = urllib.request.Request(base + '/api/v1/recorder/file?path=' +
+                                             urllib.parse.quote(path, safe=''),
+                                             headers={'Authorization': 'Bearer ' + token})
+                try:
+                    with urllib.request.urlopen(req, timeout=10) as res:
+                        return res.status, res.read()
+                except urllib.error.HTTPError as exc:
+                    return exc.code, exc.read()
+
+            status, body = fetch('/VoiceRecordings/rec.wav', 'tok-rec')
+            check(status == 200 and body.startswith(b'RIFF'),
+                  'Recorder token reads its own VoiceRecordings WAV (%s %r)' % (status, body[:80]))
+            status, _ = fetch('/VoiceRecordings/rec.wav', 'tok-gal')
+            check(status == 403, 'another app cannot read Recorder media (%s)' % status)
+            status, _ = fetch('/VoiceRecordings/notes.txt', 'tok-rec')
+            check(status == 403, 'non-WAV file refused (%s)' % status)
+            status, _ = fetch('/Gallery/g.wav', 'tok-rec')
+            check(status == 403, 'WAV outside VoiceRecordings refused (%s)' % status)
+            status, _ = fetch('/VoiceRecordings/../secret.wav', 'tok-rec')
+            check(status == 400, 'traversal path refused before file read (%s)' % status)
+        finally:
+            server.shutdown()
+            os.environ.pop('NUXEL_FILES_ROOT', None)
+            os.environ.pop('NUXEL_APP_DATA_DIR', None)
+
+
 def test_fingerprint_enroll_grant_gate_is_settings_only():
     print('[P1] fingerprint enrollment uses the persisted permission grant')
     api = load_module('g0_api_fp', 'api.py')
@@ -562,5 +667,6 @@ if __name__ == '__main__':
     test_capability_registry()
     test_fingerprint_enroll_grant_gate_is_settings_only()
     test_live_http_identity()
+    test_recorder_media_route_serves_only_bound_voice_wav()
     print('\nALL PASS' if not FAILURES else '\n%d FAILURES' % len(FAILURES))
     raise SystemExit(1 if FAILURES else 0)
