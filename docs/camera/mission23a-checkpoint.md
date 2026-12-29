@@ -57,3 +57,16 @@ python3 kernel/s10plus/dts/merged/mk_runtime_overlay.py --live-tree <live.dts> \
 Then M23B checks module vermagic against the handset (the host build disabled
 only `BCM4375`/`BCMDHD_PCIE` to link `vmlinux`), rebuilds if needed, stages,
 and runs `PHYSICAL_TESTS_RUN=0 -> M23B` checklist unchanged.
+
+---
+
+## M23A R3 append (offline finisher, 2026-12-29)
+
+M23A R3 certified all 8 offline gates: `nuxel-isp` linked as genuine
+AArch64 ELF (`36614ec7…`, 68832 B); orientation test rewritten without
+vacuous assertions and mutation-verified; install certification done in a
+fresh temp root (two install defects fixed); reference runtime DTBO built
+(S-Boot still requires live-tree M23B). Details:
+`docs/camera/mission23a-r3-checkpoint.md`,
+`docs/camera/mission23a-r3-build-manifest.md`. Handset access 0;
+`PHYSICAL_TESTS_RUN=0`; M23B remains NOT RUN.

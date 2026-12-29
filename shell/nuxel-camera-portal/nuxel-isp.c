@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -230,8 +231,6 @@ static void demosaic_nv12(const uint8_t *s, int stride, uint8_t *d, int W, int H
  * (e.g. portrait), the crop is applied on width.
  * Returns (crop_x, crop_y, crop_w, crop_h) within the source bounds.  The
  * geometry is a pure function so it can be tested without capture hardware. */
-static inline uint8_t c8i(int v) { return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v)); }
-static inline uint16_t R16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
 
 static void aspect_crop(int W, int H, int OW, int OH,
                         int *crop_x, int *crop_y, int *crop_w, int *crop_h) {

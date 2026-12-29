@@ -154,3 +154,16 @@ Wide only after optical proof. All 4HA rows stay UNQUALIFIED until then.
 - Handset access 0, `PHYSICAL_TESTS_RUN=0`. M23B_READY: YES conditional on
   M23B verifying module vermagic/config against the actual handset, rebuilding
   `nuxel-isp` ARM64 on a Linux sysroot, and the live DTBO overlay decision.
+
+---
+
+## M23A R3 append (offline finisher, 2026-12-29)
+
+M23A R3 certified all 8 offline gates: `nuxel-isp` linked as genuine
+AArch64 ELF (`36614ec7…`, 68832 B); orientation test rewritten without
+vacuous assertions and mutation-verified; install certification done in a
+fresh temp root (two install defects fixed); reference runtime DTBO built
+(S-Boot still requires live-tree M23B). Details:
+`docs/camera/mission23a-r3-checkpoint.md`,
+`docs/camera/mission23a-r3-build-manifest.md`. Handset access 0;
+`PHYSICAL_TESTS_RUN=0`; M23B remains NOT RUN.
