@@ -470,7 +470,9 @@
    * explicitly.  (Owner: recordings "unable to play that format".) */
   function mediaUrl(rec) {
     var logical = rec.logicalPath || logicalLocation(rec.path || '');
-    return '/api/v1/recorder/file?path=' + encodeURIComponent(logical) + '&mime=audio%2Fwav';
+    // bridgeFetch() prefixes the API base (/api/v1); a leading /api/v1 here
+    // would double the version segment and 404 on the live bridge.
+    return '/recorder/file?path=' + encodeURIComponent(logical) + '&mime=audio%2Fwav';
   }
 
   function resolveMediaUrl(rec, options) {

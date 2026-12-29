@@ -88,7 +88,7 @@ def test_recorder_loads_wav_encoder_and_uses_voice_recordings():
     assert "/VoiceRecordings" not in js.split("saveLocation:", 1)[0]
     assert 'absoluteLocation' in js and 'storage' in js
     assert "bridgeCall('audio', 'capture-route'" in js
-    assert "/api/v1/recorder/file?path=" in js
+    assert "/recorder/file?path=" in js and "/api/v1/api/v1/" not in js
     hw = (ROOT / 'services/nuxel-bridge/src/hw_providers.py').read_text()
     assert 'def capture_route' in hw and 'wpctl' in hw
 
