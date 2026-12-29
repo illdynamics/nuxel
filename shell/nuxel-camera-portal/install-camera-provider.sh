@@ -28,6 +28,22 @@ backup() {
 backup "$DEST_BIN"
 install -Dm0755 "$SRC_DIR/nuxel_camera_provider.py" "$DEST_BIN"
 
+# Mission 24A shared capability model + preference/switch contract modules.
+# The provider, the GTK camera app and the bridge all import these; deploying
+# them with the provider keeps one installed copy that is byte-identical to the
+# checkout and reachable at the device-layout paths the loaders search.
+for mod in nuxel_camera_prefs.py nuxel_camera_switch.py; do
+    if [ -f "$SRC_DIR/$mod" ]; then
+        backup "/usr/lib/nuxel/nuxel-camera-portal/$mod"
+        install -Dm0644 "$SRC_DIR/$mod" "/usr/lib/nuxel/nuxel-camera-portal/$mod"
+    fi
+done
+CAPS_SRC="$SRC_DIR/../nuxel-camera-native/nuxel_camera_caps.py"
+if [ -f "$CAPS_SRC" ]; then
+    backup /usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py
+    install -Dm0644 "$CAPS_SRC" /usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py
+fi
+
 # Native calibrated GStreamer ISP plugins (built against the target's
 # GStreamer headers; skipped with a clear message if gcc/pkg-config absent).
 GST_DIR="/usr/lib64/gstreamer-1.0"

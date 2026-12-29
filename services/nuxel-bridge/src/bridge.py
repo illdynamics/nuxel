@@ -3545,8 +3545,12 @@ class NuxelBridgeService(dbus.service.Object):
     def _camera_prefs_store(self):
         repo = os.environ.get('NUXEL_CAMERA_REPO') or os.path.abspath(
             os.path.join(os.path.dirname(__file__), '..', '..', '..'))
-        for sub in ('shell/nuxel-camera-portal', 'shell/nuxel-camera-native'):
-            cand = os.path.join(repo, sub)
+        candidates = [os.path.join(repo, 'shell/nuxel-camera-portal'),
+                      os.path.join(repo, 'shell/nuxel-camera-native'),
+                      # device layout (package-live payload landing)
+                      '/usr/lib/nuxel/nuxel-camera-portal',
+                      '/usr/lib/nuxel/nuxel-camera-native']
+        for cand in candidates:
             if os.path.isdir(cand) and cand not in sys.path:
                 sys.path.insert(0, cand)
         from nuxel_camera_prefs import PreferenceStore

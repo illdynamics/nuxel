@@ -962,6 +962,17 @@ install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-mtp-server "$STAGE/usr/lib/n
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-vlc-fallback "$STAGE/usr/lib/nuxel/nuxel-vlc-fallback"
 install -Dm0755 /nuxel/shell/nuxel-camera-native/nuxel_camera_native.py \
     "$STAGE/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py"
+# Mission 24A: shared capability model + preference/switch contract modules.
+install -Dm0644 /nuxel/shell/nuxel-camera-native/nuxel_camera_caps.py \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/nuxel_camera_prefs.py \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-portal/nuxel_camera_prefs.py"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/nuxel_camera_switch.py \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-portal/nuxel_camera_switch.py"
+install -Dm0644 /nuxel/configs/nuxel/camera/capability-model.json \
+    "$STAGE/usr/share/nuxel/camera/capability-model.json"
+install -Dm0644 /nuxel/configs/nuxel/camera/capability-model.json \
+    "$STAGE/etc/nuxel/camera/capability-model.json"
 install -Dm0644 /nuxel/shell/nuxel-camera-native/org.nuxel.CameraNative.desktop \
     "$STAGE/usr/share/applications/org.nuxel.CameraNative.desktop"
 install -Dm0644 /nuxel/assets/app-icons/128/nuxel-camera-appicon.png \
