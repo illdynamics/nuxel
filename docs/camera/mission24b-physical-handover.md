@@ -35,8 +35,12 @@ this hash in `source_authorization`.
 - Capability model: SHA-256 `b7c3218ffb76af53dd30b692db7e3fb2990360a966bb2e433c69010fb1b7e908`
   (schema v2, 71 modes); PWA bundle copy byte-identical.
 - Kernel: four camera driver objects compile cleanly (aarch64-linux-gnu-gcc 15.2.0);
-  genksyms/modpost host toolgen absent on macOS → .ko packaging completes on Linux CI.
-  Evidence: `docs/camera/mission24a-kernel-compile.log`, `mission24a-module-packaging.log`.
+  R2 left .ko packaging open; R3 completed it offline (genksyms + modpost host
+  tools, full vmlinux link + 9983-symbol Module.symvers, mux-core exports, 4
+  camera .ko with real MODVERSIONS CRCs/vermagic). Evidence:
+  `docs/camera/mission24a-r3-kernel-packaging.log`, `mission24a-r3-kernel-build.sh`,
+  `tools/s10plus/verify-kernel-modules.py`. M24B still owns physical load/insmod,
+  CMA/DMA-BUF and sensor cadence.
 
 ## Required deployment actions (M24B)
 
@@ -83,3 +87,20 @@ shared model, switching/rollback, profiles, independent config, mirrors, prefs,
 GTK/PWA logic + parity wiring, branding, contracts, permissions, packaging.
 Pending physical: everything above marked PENDING_PHYSICAL_QUALIFICATION in the
 gates JSON and handover lists here.
+
+
+## M24A R3 additions carried into M24B
+
+- Kernel modules are now genuinely packaged (4 camera .ko, AArch64 ELF64 REL,
+  vermagic `4.14.253-gf7194c1d15ed-dirty ... modversions`, s5k-cis depends=mux-core,
+  159 CRC imports matching authoritative symvers). M24B must deploy the matching
+  vmlinux + mux-core.ko + 4 camera .ko and verify load.
+- Production switch now enforces permission-grant files, the fail-closed privacy
+  document and recording state; verify on device that grants/privacy state map to
+  the device paths used by ProductionPolicy.
+- M24A modules + capability model are now packaged (package-live, deploy-live,
+  rootfs, install-camera-provider); M24B should confirm the device files land at
+  /usr/lib/nuxel/nuxel-camera-{portal,native}/ and /usr/share/nuxel/camera/.
+- Actual mirror media evidence is offline-decoded only (synthetic source at the
+  hardware boundary); real sensor->GStreamer->encode/decode -> saved file remains
+  physical.
