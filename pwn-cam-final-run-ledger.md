@@ -3895,3 +3895,64 @@ Full detail: `docs/camera/mission23-front-wide-acceptance.md` (M23B section).
   `d9420550…` restored; healthy idle restored (no orphan workers).
 - Offline: no source change; R1/R2 offline evidence still valid.
 - Pending M18B: suspend/resume, reboot persistence, cold boot. Not PASS.
+
+## M23B R5 — DARKNESSAGEDDON (2026-12-29, evening)
+
+Entry HEAD `fa15bcd9b9698e44b0e4825cf150f0f53c4f92af` (clean except owner prompt
+files). Kernel `4.14.253-g73727632c863-dirty #2`. Boot IDs observed during R5:
+entry `cbfbe345-e691-4050-bc43-3ca294fb8821`; later `59639f72-d263-4b34-87e7-
+bd6f82599edb` (no reboot/flash/TWRP performed by this session; the device had
+already been booted fresh for this round). Reboot count this session: **0**;
+flash **0**; TWRP **0**; boot-partition writes **0**.
+
+### Corrections (implemented + verified)
+- **Camera runtime artifact drift fixed**: installed `nuxel-camera-runtime`
+  had been replaced by an old `#18`-kernel build; `runtime-approved.json`
+  carried stale firmware hashes for 2L4/3J1/3M3 and `s5k-cis` pointed at
+  `d9420550…`. Restored the approved R4 runtime (`verify_loaded_module_identity`,
+  `#2` release baseline), approved firmware blobs, and `s5k-cis c329e07d…`;
+  `nuxel-camera-runtime.service` now finishes `active (exited)` with all five
+  sensors bound (2L4, 3P9, 3M3, 3J1, 4HA).
+- Backups: `/usr/lib/nuxel/nuxel-camera-runtime.bak-r5-20261229T1925Z`,
+  `/etc/nuxel/camera/runtime-approved.json.bak-r5-*`,
+  `/lib/firmware/samsung/s10/*.bak-r5`.
+- Physical provider regression after fix: front_aux/s5k4ha 3104x2326 verified
+  frame sha `89deb30f…`; rear_main/s5k2l4 2016x1512 verified frames sha
+  `7097d0f2…`, `085676bd…`; Panfrost Mali-G76 shader-ISP + DMA-BUF active.
+
+### Browser / WebRTC (NOT PASSED)
+- **Chrome 157.0.8103.50** (user nuxel, Wayland): DevTools reachable, tab URL
+  reported but renderer never commits a document (about:blank) on local http
+  and https test pages; EGL/ANGLE init fails (`EGL_NOT_INITIALIZED` / no dri2
+  screen) and GPU process exits. Chrome-specific WebRTC gate stays **NOT
+  PASSED**; no fallback substitution counted for it.
+- **Firefox 157.0.1** (Fedora RPM via `nuxel-flatpak-firefox`, llvmpipe):
+  genuine `getUserMedia` reached PipeWire camera capture; process aborted in
+  `webrtc::videocapturemodule::VideoCaptureModulePipeWire::OnStreamProcess`
+  with fatal `video_capture_pipewire.cc:428 !race_checker428.RaceDetected()`,
+  SIGSEGV. Core retained at `/root/m23b-r5/ff-core.zst`
+  (sha256 `4b943cb5…`); backtrace on file. Firefox WebRTC **NOT PASSED**
+  (browser runtime libwebrtc/PipeWire defect, not a camera control defect).
+- Evidence committed: `docs/camera/evidence/m23b-r5/` and
+  `docs/camera/evidence/m23b-r5-session-20261229.md`.
+
+### PWA (partial)
+- Launched production `org.nuxel.CameraPWA` through the real launcher FIFO
+  `/run/nuxel-pwa-host.cmd` (`launch org.nuxel.CameraPWA`); `launcher-app.json`
+  ACTIVE; provider role switched to front_aux (s5k4ha mode 4HA-A00, verified
+  frames, then idle-streamoff). Full photo/video/gallery/permission matrix
+  not completed this round.
+
+### Outstanding gates (M23B not complete)
+- Low-light exposure/gain sweep + multi-frame statistics methodology — not run.
+- Front-main vs front-aux optical coverage — not run.
+- Firefox + Chrome real WebRTC — blocked as above.
+- Additional independent native application re-check — not run this round.
+- PWA capture/gallery/record/permission/lifecycle acceptance — partial.
+- Final regression, docs certification and final commit — pending.
+
+### Device state at session end
+- Role `rear_main` (`nuxel-camera-set-role rear_main`); provider inactive
+  (idle STOP); nuxel-wayland active; temp diagnostic servers/profiles killed.
+- During provider streaming with no consumer, `nuxel-isp` ran ~90-100 % CPU
+  and host load ~15; after idle stop load dropped; no reboot/thermal trip.
