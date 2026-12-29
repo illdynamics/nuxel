@@ -2198,3 +2198,30 @@ Handset connections 0, reboots 0, TWRP flashes 0. Overall Mission 22 estimate ~7
 ## M22B R5 continuation — 2026-12-28
 
 On the same #18 boot as R4, SOL deployed the byte-identical R4 candidate after fresh rollback, passed 30-frame regressions on all five sensors, and closed three 60 s RAW buffer-starvation rows with eight buffers. Corrected the physical BA10 still writer and captured native 3J1-A12 and 2L4-A08 RAW16/DNG privately. Rear-main A01 eight-buffer 600 s run is active at this checkpoint. The remaining M22 gates, especially telephoto A06, full stills, controls, GPU, recording and application integration, remain open. See `docs/camera/mission22b-physical-acceptance.md` §11. No reboot or flash; handset not released at this checkpoint.
+
+## M23A offline checkpoint — 2026-12-29
+
+M23A host-only work on `cs/pwn-cam-m23` from pinned `b37d6a01` integrated the
+fifth eye in the existing schema v2 capability model and provider. The
+frozen `camageddon-modes.md` SHA is `a32f8575…87c`; its seven setA 4HA rows
+remain the only implemented S5K4HA modes. A00 is ~24.00 fps, A01/A03 remain
+priority gated candidates, A06 is special high-speed, and B05 is
+`BLOCKED_MODULE_COMPATIBILITY`/absent. The generator fixes the 4HA register
+`x/y/width/height` readout metadata, unverified optics/all-unknown FOV, neutral
+Front auxiliary label, and unsupported AF/OIS/flash flags. Provider capture
+now resolves stable mode IDs, exact S_FMT and one-based MODE_SELECT, geometry
+sized frames/timestamps/markers, and failure cleanup; GTK/PWA/bridge use
+shared labels and block unsafe changes during recording. Details and test
+counts: `docs/camera/mission23-front-wide-acceptance.md`; physical steps:
+`docs/camera/mission23b-physical-handover.md`.
+
+Host tests exercised provider/capture/wiring/optical fixtures plus existing
+M24 capability/switching/GTK/PWA and bridge regression; two source-only M22
+checks are blocked by absent isolated kernel source headers/modules. The
+mandatory build gate is **FAIL/BLOCKED**; no ARM64 linked module or nuxel-isp
+artifact was built, no nuxel-camera hardware,
+microphone, SSH/ADB/Heimdall/TWRP/USB or QEMU/VM was touched. Overall M23
+offline status **MISSION_23A_OFFLINE_BLOCKED**, physical tests 0; M23B
+prepared but **NOT READY** until Linux/ARM64 linked artifacts and explicit
+handset prerequisites exist. Historical evidence is not promoted; no
+`MISSION_23_PASS`.

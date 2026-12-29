@@ -1560,6 +1560,44 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         root = os.environ.get("NUXEL_MEDIA_DIR", "/var/lib/nuxel/media")
         return os.path.join(root, "videos", "Nuxel Camera")
 
+    def _get_camera_rec_spec(self, role):
+        """Reuse preference store + shared allowlist to bind a recording."""
+        repo = os.environ.get("NUXEL_CAMERA_REPO") or os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+        for sub in ("shell/nuxel-camera-portal", "shell/nuxel-camera-native"):
+            cand = os.path.join(repo, sub)
+            if os.path.isdir(cand) and cand not in sys.path:
+                sys.path.insert(0, cand)
+        from nuxel_camera_caps import load_model
+        cap_row = None
+        for cap in ("/usr/share/nuxel/camera/capability-model.json",
+                    "/etc/nuxel/camera/capability-model.json"):
+            try:
+                with open(cap) as fh:
+                    cap_row = json.load(fh)
+                break
+            except (OSError, ValueError):
+                pass
+        model_path = os.environ.get("NUXEL_CAMERA_CAPABILITY_MODEL") or (
+            "/usr/share/nuxel/camera/capability-model.json" if cap_row else
+            "/etc/nuxel/camera/capability-model.json")
+        model = load_model(model_path)
+        # The HTTP recorder only has a live role/status proof, not the GTK
+        # option selector state.  The role's pinned production default is the
+        # only current M23-safe recording configuration; an explicitly qualified
+        # mode requires a future matching status.mode_id bridge contract.
+        defs = {
+            "rear_main": "2L4-A05", "rear_wide": "3P9-A10", "rear_tele": "3M3-A05",
+            "front_main": "3J1-A14", "front_aux": "4HA-A00",
+        }
+        mode_id = defs.get(role)
+        row = model.mode(mode_id)
+        if (row.get("role") != role or not row.get("production_exposed") or
+                (row.get("capabilities") or {}).get("video") is not True):
+            raise ValueError("recording mode is not production-selectable for %s" % role)
+        return {"role": role, "mode_id": mode_id, "native_fps": row.get("native_sensor_fps"),
+                "processed_fps": row.get("native_sensor_fps")}
+
     def _camera_rec_source(self, app_id):
         # Per-app camera consent: a revoked/denied camera grant must refuse a
         # new recording too, not just the global privacy switch.
@@ -1598,8 +1636,33 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                                  "CAMERA_PERMISSION_DENIED") else 503
             self._send_json({"success": False, "error": err}, code)
             return
-        # A Camera app may have one physical capture at a time.  Refuse a
-        # second concurrent record instead of silently multiplexing inputs.
+        # Recording owns the configured lens/config.  Refuse a stale start if
+        # the caller names a conflicting role or preview mode, and never let
+        # another consumer alter the mode while recording is active.
+        try:
+            spec = self._get_camera_rec_spec(status.get("role"))
+        except (OSError, ValueError, TypeError) as exc:
+            self._send_json({"success": False, "error": "camera_configuration_invalid",
+                             "detail": str(exc)[:160]}, 409)
+            return
+        if body.get("role") and body.get("role") != status.get("role"):
+            self._send_json({"success": False, "error": "camera_role_mismatch"}, 409)
+            return
+        if status.get("mode_id") and status.get("mode_id") != spec.get("mode_id"):
+            self._send_json({"success": False, "error": "camera_mode_mismatch"}, 409)
+            return
+        if body.get("mode_id") and body.get("mode_id") != spec.get("mode_id"):
+            self._send_json({"success": False, "error": "camera_mode_mismatch"}, 409)
+            return
+        with self._CAM_REC_LOCK:
+            if any(m.get("state") == "recording"
+                   for m in CAMERA_RECORDINGS.values()):
+                self._send_json({"success": False, "error": "camera_recording_busy"}, 409)
+                return
+        # A Camera app may have one physical capture at a time; the earlier
+        # global check also rejects a second app from recording into the
+        # shared PipeWire source while mode/role ownership is changing.
+        # Add this app to the active set while holding the same lock.
         with self._CAM_REC_LOCK:
             if app_id in self._CAM_REC_ACTIVE:
                 self._send_json({"success": False, "error": "recording_already_active"}, 409)
@@ -1645,9 +1708,13 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self._send_json({"success": False, "error": "recorder_spawn_failed", "detail": str(exc)[:200]}, 500)
             return
         meta = {"id": rec_id, "app_id": app_id, "part": part, "final": final_base,
-                "fifo": fifo, "stream": stream_path, "proc": proc, "device": device, "role": status.get("role"),
-                "width": 1080 if str(status.get("role", "")).startswith("front_") else 1920,
-                "height": 1920 if str(status.get("role", "")).startswith("front_") else 1080,
+                "fifo": fifo, "stream": stream_path, "proc": proc, "device": device,
+                "role": status.get("role"), "mode_id": spec.get("mode_id"),
+                "native_fps": spec.get("native_fps"), "processed_fps": spec.get("processed_fps"),
+                # This is the recorder's source-grid guess until ffprobe
+                # observes the delivered stream during finalization.
+                "width": 1920,
+                "height": 1080,
                 "started": time.monotonic(), "state": "recording", "error": None}
         with self._CAM_REC_LOCK:
             CAMERA_RECORDINGS[rec_id] = meta
@@ -1671,6 +1738,16 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         if not meta or meta.get("app_id") != app_id:
             self._send_json({"success": False, "error": "recording_not_found"}, 404)
             return None, None
+        if meta.get("state") == "recording":
+            try:
+                live = self._call_bridge("CameraStatus", app_id)
+                if (live.get("role") != meta.get("role") or
+                        live.get("privacy_blocked") is not False):
+                    raise RuntimeError("physical camera ownership or privacy changed")
+            except Exception as exc:
+                self._send_json({"success": False, "error": "camera_changed",
+                                 "detail": str(exc)[:120]}, 409)
+                return None, None
         return body, meta
 
     def _camera_record_stop(self):

@@ -1,5 +1,33 @@
 {
  "schema": 2,
+ "schema_revision": "m23a",
+ "interfaces": {
+  "front_main": {
+   "role": "front_main",
+   "label": "Front 1\u00d7",
+   "sensor": "s5k3j1",
+   "autofocus_ui": "supported",
+   "ois_ui": false,
+   "flash_ui": false
+  },
+  "front_aux": {
+   "role": "front_aux",
+   "label": "Front auxiliary",
+   "wide_label": "Front Wide",
+   "wide_label_enabled": false,
+   "auxiliary_label": "Front auxiliary",
+   "autofocus_ui": false,
+   "ois_ui": false,
+   "flash_ui": false
+  }
+ },
+ "optical_evidence": {
+  "front_main_fov": "UNKNOWN",
+  "front_aux_fov": "UNKNOWN",
+  "wider_than_front_main": "UNVERIFIED_NO_PAIRED_DEVICE_SAMPLE",
+  "wide_label_enabled": false,
+  "rule": "Front Wide label requires qualified paired S5K3J1/S5K4HA optical samples at identical handset position/aspect/uncropped coverage; resolution and synthetic data are insufficient."
+ },
  "target": "SM-G975F beyond2lte rev26",
  "generated_from": [
   "docs/camera/mission22-capability-matrix.json (61 M22A modes)",
@@ -120,9 +148,9 @@
    "pd_tail": "4032x756",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 4032
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "ENUM_ONLY",
    "gated_by": null,
@@ -132,6 +160,7 @@
    "qualification_status": "pending",
    "detail": "enumerable default geometry selector (MODE_SELECT target), not directly streamable Preserved stock 298-op table conflicts with the pinned source expansion (294 ops); enumeration-only, streaming qualification deferred to M22B.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": false,
    "capabilities": {
     "preview": true,
@@ -157,9 +186,9 @@
    "pd_tail": "2016x378",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 2016
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -169,6 +198,7 @@
    "qualification_status": "prior-mission evidence",
    "detail": "operating baseline; preserved additively (new modes never replace it)",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -194,9 +224,9 @@
    "pd_tail": "4032x566",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 2268,
-    "crop_h": 4032
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 2268
    },
    "stream_state": "STREAM_GATED(rear_main_60)",
    "gated_by": "rear_main_60",
@@ -206,6 +236,7 @@
    "qualification_status": "pending",
    "detail": "gated behind rear_main_60 module parameter; armed at runtime, hidden from ordinary selection",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -231,9 +262,9 @@
    "pd_tail": "4032x566",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 4032
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -243,6 +274,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -268,9 +300,9 @@
    "pd_tail": "4032x756",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 4032
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -280,6 +312,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -305,8 +338,8 @@
    "pd_tail": "3024x756",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
+    "crop_y": 0,
+    "crop_w": 4032,
     "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
@@ -317,6 +350,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -342,8 +376,8 @@
    "pd_tail": "3024x756",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
+    "crop_y": 0,
+    "crop_w": 4032,
     "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
@@ -354,6 +388,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -379,9 +414,9 @@
    "pd_tail": "4032x476",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 4032
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -391,6 +426,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -416,9 +452,9 @@
    "pd_tail": "4032x476",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 4032
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -428,6 +464,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -453,9 +490,9 @@
    "pd_tail": "4032x566",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 4032
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -465,6 +502,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -490,9 +528,9 @@
    "pd_tail": "2016x282",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 2016
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -502,6 +540,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -527,9 +566,9 @@
    "pd_tail": "1504x376",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 1504
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -539,6 +578,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -564,9 +604,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -576,6 +616,7 @@
    "qualification_status": "pending M24B physical qualification",
    "detail": "Gated row armed by module parameter; source-backed.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -601,9 +642,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -613,6 +654,7 @@
    "qualification_status": "pending M24B physical qualification",
    "detail": "Gated row armed by module parameter; source-backed.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -638,9 +680,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -650,6 +692,7 @@
    "qualification_status": "pending M24B physical qualification",
    "detail": "Gated row armed by module parameter; source-backed.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -675,9 +718,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -687,6 +730,7 @@
    "qualification_status": "pending M24B physical qualification",
    "detail": "Gated row armed by module parameter; source-backed.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -712,9 +756,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -724,6 +768,7 @@
    "qualification_status": "pending M24B physical qualification",
    "detail": "Gated row armed by module parameter; source-backed.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -749,9 +794,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -761,6 +806,7 @@
    "qualification_status": "pending M24B physical qualification",
    "detail": "Gated row armed by module parameter; source-backed.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -785,10 +831,10 @@
    "frame_length": 2864,
    "pd_tail": "3648x684",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 3648,
-    "crop_w": 2736,
-    "crop_h": 3648
+    "crop_x": 164,
+    "crop_y": 0,
+    "crop_w": 3648,
+    "crop_h": 2736
    },
    "stream_state": "STREAM_GATED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -798,6 +844,7 @@
    "qualification_status": "pending",
    "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -822,10 +869,10 @@
    "frame_length": 1431,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 3648,
-    "crop_w": 2736,
-    "crop_h": 0
+    "crop_x": 164,
+    "crop_y": 0,
+    "crop_w": 3648,
+    "crop_h": 2736
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -835,6 +882,7 @@
    "qualification_status": "prior-mission evidence",
    "detail": "operating baseline; preserved additively (new modes never replace it)",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -859,10 +907,10 @@
    "frame_length": 2864,
    "pd_tail": "3648x684",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 3648,
-    "crop_w": 2736,
-    "crop_h": 3648
+    "crop_x": 164,
+    "crop_y": 0,
+    "crop_w": 3648,
+    "crop_h": 2736
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -872,6 +920,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -896,8 +945,8 @@
    "frame_length": 2864,
    "pd_tail": "2736x684",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 2736,
+    "crop_x": 620,
+    "crop_y": 0,
     "crop_w": 2736,
     "crop_h": 2736
    },
@@ -909,6 +958,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -933,10 +983,10 @@
    "frame_length": 2372,
    "pd_tail": "3968x558",
    "readout": {
-    "crop_x": 120,
-    "crop_y": 3968,
-    "crop_w": 2232,
-    "crop_h": 3968
+    "crop_x": 4,
+    "crop_y": 120,
+    "crop_w": 3968,
+    "crop_h": 2232
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -946,6 +996,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -970,10 +1021,10 @@
    "frame_length": 2062,
    "pd_tail": "3968x470",
    "readout": {
-    "crop_x": 200,
-    "crop_y": 3968,
-    "crop_w": 1880,
-    "crop_h": 3968
+    "crop_x": 4,
+    "crop_y": 200,
+    "crop_w": 3968,
+    "crop_h": 1880
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -983,6 +1034,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1007,10 +1059,10 @@
    "frame_length": 2864,
    "pd_tail": "2944x552",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 2944,
-    "crop_w": 2208,
-    "crop_h": 2944
+    "crop_x": 164,
+    "crop_y": 0,
+    "crop_w": 2944,
+    "crop_h": 2208
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1020,6 +1072,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1044,10 +1097,10 @@
    "frame_length": 2372,
    "pd_tail": "3216x452",
    "readout": {
-    "crop_x": 120,
-    "crop_y": 3216,
-    "crop_w": 1808,
-    "crop_h": 3216
+    "crop_x": 4,
+    "crop_y": 120,
+    "crop_w": 3216,
+    "crop_h": 1808
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1057,6 +1110,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1081,10 +1135,10 @@
    "frame_length": 2062,
    "pd_tail": "3216x382",
    "readout": {
-    "crop_x": 200,
-    "crop_y": 3216,
-    "crop_w": 1528,
-    "crop_h": 3216
+    "crop_x": 4,
+    "crop_y": 200,
+    "crop_w": 3216,
+    "crop_h": 1528
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1094,6 +1148,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1118,8 +1173,8 @@
    "frame_length": 2864,
    "pd_tail": "2208x552",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 2208,
+    "crop_x": 620,
+    "crop_y": 0,
     "crop_w": 2208,
     "crop_h": 2208
    },
@@ -1131,6 +1186,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1155,10 +1211,10 @@
    "frame_length": 1431,
    "pd_tail": "1824x342",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 1824,
-    "crop_w": 1368,
-    "crop_h": 1824
+    "crop_x": 160,
+    "crop_y": 0,
+    "crop_w": 1824,
+    "crop_h": 1368
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1168,6 +1224,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1192,10 +1249,10 @@
    "frame_length": 2372,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 120,
-    "crop_y": 3968,
-    "crop_w": 2232,
-    "crop_h": 0
+    "crop_x": 4,
+    "crop_y": 120,
+    "crop_w": 3968,
+    "crop_h": 2232
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1205,6 +1262,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1229,10 +1287,10 @@
    "frame_length": 1431,
    "pd_tail": "1472x276",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 1472,
-    "crop_w": 1104,
-    "crop_h": 1472
+    "crop_x": 160,
+    "crop_y": 0,
+    "crop_w": 1472,
+    "crop_h": 1104
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1242,6 +1300,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1266,10 +1325,10 @@
    "frame_length": 1431,
    "pd_tail": "1616x226",
    "readout": {
-    "crop_x": 120,
-    "crop_y": 1616,
-    "crop_w": 904,
-    "crop_h": 1616
+    "crop_x": 0,
+    "crop_y": 120,
+    "crop_w": 1616,
+    "crop_h": 904
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1279,6 +1338,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1303,10 +1363,10 @@
    "frame_length": 1431,
    "pd_tail": "1616x192",
    "readout": {
-    "crop_x": 200,
-    "crop_y": 1616,
-    "crop_w": 768,
-    "crop_h": 1616
+    "crop_x": 0,
+    "crop_y": 200,
+    "crop_w": 1616,
+    "crop_h": 768
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1316,6 +1376,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1340,8 +1401,8 @@
    "frame_length": 1431,
    "pd_tail": "1104x276",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 1104,
+    "crop_x": 616,
+    "crop_y": 0,
     "crop_w": 1104,
     "crop_h": 1104
    },
@@ -1353,6 +1414,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1377,10 +1439,10 @@
    "frame_length": 2856,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 3648,
-    "crop_w": 2736,
-    "crop_h": 0
+    "crop_x": 164,
+    "crop_y": 0,
+    "crop_w": 3648,
+    "crop_h": 2736
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1390,6 +1452,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1414,10 +1477,10 @@
    "frame_length": 2856,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 120,
-    "crop_y": 3968,
-    "crop_w": 2232,
-    "crop_h": 0
+    "crop_x": 4,
+    "crop_y": 120,
+    "crop_w": 3968,
+    "crop_h": 2232
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1427,6 +1490,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1451,10 +1515,10 @@
    "frame_length": 2864,
    "pd_tail": "3216x552",
    "readout": {
-    "crop_x": 0,
-    "crop_y": 3216,
-    "crop_w": 2208,
-    "crop_h": 3216
+    "crop_x": 164,
+    "crop_y": 0,
+    "crop_w": 3216,
+    "crop_h": 2208
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1464,6 +1528,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1488,10 +1553,10 @@
    "frame_length": 1222,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 124,
-    "crop_y": 1988,
-    "crop_w": 1120,
-    "crop_h": 0
+    "crop_x": 0,
+    "crop_y": 124,
+    "crop_w": 1988,
+    "crop_h": 1120
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -1501,6 +1566,7 @@
    "qualification_status": "pending M24B physical qualification",
    "detail": "Gated row armed by module parameter; source-backed.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1525,10 +1591,10 @@
    "frame_length": 1251,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 124,
-    "crop_y": 1988,
-    "crop_w": 1120,
-    "crop_h": 0
+    "crop_x": 0,
+    "crop_y": 124,
+    "crop_w": 1988,
+    "crop_h": 1120
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -1538,6 +1604,7 @@
    "qualification_status": "pending M24B physical qualification",
    "detail": "Gated row armed by module parameter; source-backed.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1562,10 +1629,10 @@
    "frame_length": 746,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 2,
-    "crop_y": 912,
-    "crop_w": 684,
-    "crop_h": 0
+    "crop_x": 160,
+    "crop_y": 2,
+    "crop_w": 912,
+    "crop_h": 684
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -1575,6 +1642,7 @@
    "qualification_status": "pending M24B physical qualification",
    "detail": "Gated row armed by module parameter; source-backed.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1599,10 +1667,10 @@
    "frame_length": 3400,
    "pd_tail": "128x736",
    "readout": {
-    "crop_x": 56,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 128
+    "crop_x": 96,
+    "crop_y": 56,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "STREAM_GATED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -1612,6 +1680,7 @@
    "qualification_status": "pending",
    "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1636,10 +1705,10 @@
    "frame_length": 1639,
    "pd_tail": "128x736",
    "readout": {
-    "crop_x": 56,
-    "crop_y": 4032,
-    "crop_w": 3024,
-    "crop_h": 128
+    "crop_x": 96,
+    "crop_y": 56,
+    "crop_w": 4032,
+    "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1649,6 +1718,7 @@
    "qualification_status": "prior-mission evidence",
    "detail": "operating baseline; preserved additively (new modes never replace it)",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1673,10 +1743,10 @@
    "frame_length": 3400,
    "pd_tail": "128x544",
    "readout": {
-    "crop_x": 432,
-    "crop_y": 4032,
-    "crop_w": 2268,
-    "crop_h": 128
+    "crop_x": 96,
+    "crop_y": 432,
+    "crop_w": 4032,
+    "crop_h": 2268
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1686,6 +1756,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1710,10 +1781,10 @@
    "frame_length": 3400,
    "pd_tail": "128x480",
    "readout": {
-    "crop_x": 592,
-    "crop_y": 4032,
-    "crop_w": 1960,
-    "crop_h": 128
+    "crop_x": 96,
+    "crop_y": 592,
+    "crop_w": 4032,
+    "crop_h": 1960
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1723,6 +1794,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1747,10 +1819,10 @@
    "frame_length": 3400,
    "pd_tail": "128x448",
    "readout": {
-    "crop_x": 616,
-    "crop_y": 4032,
-    "crop_w": 1908,
-    "crop_h": 128
+    "crop_x": 96,
+    "crop_y": 616,
+    "crop_w": 4032,
+    "crop_h": 1908
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1760,6 +1832,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1784,10 +1857,10 @@
    "frame_length": 3400,
    "pd_tail": "96x736",
    "readout": {
-    "crop_x": 56,
-    "crop_y": 3024,
+    "crop_x": 600,
+    "crop_y": 56,
     "crop_w": 3024,
-    "crop_h": 96
+    "crop_h": 3024
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1797,6 +1870,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1821,10 +1895,10 @@
    "frame_length": 1631,
    "pd_tail": "96x704",
    "readout": {
-    "crop_x": 64,
-    "crop_y": 1504,
+    "crop_x": 608,
+    "crop_y": 64,
     "crop_w": 1504,
-    "crop_h": 96
+    "crop_h": 1504
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1834,6 +1908,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1858,10 +1933,10 @@
    "frame_length": 1694,
    "pd_tail": "60x256",
    "readout": {
-    "crop_x": 1024,
-    "crop_y": 1920,
-    "crop_w": 1080,
-    "crop_h": 60
+    "crop_x": 1152,
+    "crop_y": 1024,
+    "crop_w": 1920,
+    "crop_h": 1080
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1871,6 +1946,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1895,10 +1971,10 @@
    "frame_length": 1232,
    "pd_tail": "128x544",
    "readout": {
-    "crop_x": 432,
-    "crop_y": 2016,
-    "crop_w": 1134,
-    "crop_h": 128
+    "crop_x": 96,
+    "crop_y": 432,
+    "crop_w": 2016,
+    "crop_h": 1134
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1908,6 +1984,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1932,10 +2009,10 @@
    "frame_length": 898,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 432,
-    "crop_y": 1344,
-    "crop_w": 756,
-    "crop_h": 0
+    "crop_x": 96,
+    "crop_y": 432,
+    "crop_w": 1344,
+    "crop_h": 756
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -1945,6 +2022,7 @@
    "qualification_status": "pending M24B physical qualification",
    "detail": "Gated row armed by module parameter; source-backed.",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -1970,9 +2048,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -1982,6 +2060,7 @@
    "qualification_status": "prior-mission evidence",
    "detail": "operating baseline; preserved additively (new modes never replace it)",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2007,9 +2086,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_GATED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -2019,6 +2098,7 @@
    "qualification_status": "pending",
    "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
    "production_exposed": false,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2044,9 +2124,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2056,6 +2136,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2081,9 +2162,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2093,6 +2174,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2118,9 +2200,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2130,6 +2212,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2155,9 +2238,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2167,6 +2250,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2192,9 +2276,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2204,6 +2288,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2229,9 +2314,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2241,6 +2326,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2266,9 +2352,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2278,6 +2364,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2303,9 +2390,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2315,6 +2402,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2340,9 +2428,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2352,6 +2440,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2377,9 +2466,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2389,6 +2478,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2414,9 +2504,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2426,6 +2516,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2451,9 +2542,9 @@
    "pd_tail": "identity",
    "readout": {
     "crop_x": 0,
-    "crop_y": 4608,
-    "crop_w": 3456,
-    "crop_h": 0
+    "crop_y": 0,
+    "crop_w": 4608,
+    "crop_h": 3456
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2463,6 +2554,7 @@
    "qualification_status": "pending",
    "detail": "ordinary streaming mode, additive to baseline selection",
    "production_exposed": true,
+   "hardware_controls": null,
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2487,10 +2579,10 @@
    "frame_length": 2375,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 68,
-    "crop_y": 3104,
-    "crop_w": 2326,
-    "crop_h": 0
+    "x": 88,
+    "y": 68,
+    "width": 3104,
+    "height": 2326
    },
    "stream_state": "STREAM_ORDINARY",
    "gated_by": null,
@@ -2500,6 +2592,13 @@
    "qualification_status": "prior-mission evidence",
    "detail": "operating baseline; preserved additively (new modes never replace it)",
    "production_exposed": true,
+   "hardware_controls": {
+    "autofocus": false,
+    "ois": false,
+    "flash": false,
+    "exposure": true,
+    "gain": true
+   },
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2524,10 +2623,10 @@
    "frame_length": 2138,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 204,
-    "crop_y": 2744,
-    "crop_w": 2056,
-    "crop_h": 0
+    "x": 268,
+    "y": 204,
+    "width": 2744,
+    "height": 2056
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -2537,6 +2636,13 @@
    "qualification_status": "pending",
    "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
    "production_exposed": false,
+   "hardware_controls": {
+    "autofocus": false,
+    "ois": false,
+    "flash": false,
+    "exposure": true,
+    "gain": true
+   },
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2561,10 +2667,10 @@
    "frame_length": 2368,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 358,
-    "crop_y": 3104,
-    "crop_w": 1746,
-    "crop_h": 0
+    "x": 88,
+    "y": 358,
+    "width": 3104,
+    "height": 1746
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -2574,6 +2680,13 @@
    "qualification_status": "pending",
    "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
    "production_exposed": false,
+   "hardware_controls": {
+    "autofocus": false,
+    "ois": false,
+    "flash": false,
+    "exposure": true,
+    "gain": true
+   },
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2598,10 +2711,10 @@
    "frame_length": 1898,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 358,
-    "crop_y": 3104,
-    "crop_w": 1746,
-    "crop_h": 0
+    "x": 88,
+    "y": 358,
+    "width": 3104,
+    "height": 1746
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -2611,6 +2724,13 @@
    "qualification_status": "pending",
    "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
    "production_exposed": false,
+   "hardware_controls": {
+    "autofocus": false,
+    "ois": false,
+    "flash": false,
+    "exposure": true,
+    "gain": true
+   },
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2635,10 +2755,10 @@
    "frame_length": 2368,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 496,
-    "crop_y": 3104,
-    "crop_w": 1472,
-    "crop_h": 0
+    "x": 88,
+    "y": 496,
+    "width": 3104,
+    "height": 1472
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -2648,6 +2768,13 @@
    "qualification_status": "pending",
    "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
    "production_exposed": false,
+   "hardware_controls": {
+    "autofocus": false,
+    "ois": false,
+    "flash": false,
+    "exposure": true,
+    "gain": true
+   },
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2672,10 +2799,10 @@
    "frame_length": 2368,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 68,
-    "crop_y": 2328,
-    "crop_w": 2328,
-    "crop_h": 0
+    "x": 476,
+    "y": 68,
+    "width": 2328,
+    "height": 2328
    },
    "stream_state": "ENUM_ARMED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -2685,6 +2812,13 @@
    "qualification_status": "pending",
    "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
    "production_exposed": false,
+   "hardware_controls": {
+    "autofocus": false,
+    "ois": false,
+    "flash": false,
+    "exposure": true,
+    "gain": true
+   },
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -2709,10 +2843,10 @@
    "frame_length": 628,
    "pd_tail": "identity",
    "readout": {
-    "crop_x": 80,
-    "crop_y": 3104,
-    "crop_w": 2328,
-    "crop_h": 0
+    "x": 104,
+    "y": 80,
+    "width": 3104,
+    "height": 2328
    },
    "stream_state": "STREAM_GATED(maximum_modes)",
    "gated_by": "maximum_modes",
@@ -2722,6 +2856,13 @@
    "qualification_status": "pending",
    "detail": "armed behind maximum_modes module parameter; gated from normal production selection",
    "production_exposed": false,
+   "hardware_controls": {
+    "autofocus": false,
+    "ois": false,
+    "flash": false,
+    "exposure": true,
+    "gain": true
+   },
    "byte_exact_source": true,
    "capabilities": {
     "preview": true,
@@ -3238,7 +3379,7 @@
    "geometry": "1632\u00d71224",
    "fps": "60 / 60.24",
    "disposition": "BLOCKED_CONDITIONAL_MODULE_COMPATIBILITY_INVESTIGATION",
-   "authorization": "INVESTIGATION_REQUIRED",
+   "authorization": "MODULE_COMPATIBILITY_REQUIRED",
    "physical": "UNQUALIFIED"
   },
   {

@@ -3806,3 +3806,26 @@ BLOCKED by the per-mode and cross-layer gates in the R5 delta ledger.
 ## M22B R6 checkpoint — 2026-12-28
 
 See [R6 delta ledger](docs/camera/mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.
+
+## M23A offline run ledger — 2026-12-29
+
+- Start pin: worktree `/Users/wicked/x/nuxel-cam-m23`, branch
+  `cs/pwn-cam-m23`, HEAD `b37d6a01d0da4d3c19d6ed17bd89284b5789d619`; ancestry
+  includes M22B `0d54e03c` and M24A commits. `camageddon-modes.md` SHA before
+  and after read `a32f85753c9d8824e8121071ba6ecb16e162f3e977c8fe0b0b7a13765018087c`.
+- Owner untracked M23 prompts left untouched; no phone/SSH/ADB/Heimdall/
+  TWRP/USB/QEMU/VM/camera/microphone access, no services, no deploy.
+- Commands were native host-only: model generator → 71 modes/52 blocked rows;
+  model `8d84cbd28c76fe399d198477f55c12458503ff88618d223be3f07afc76615205`
+  (PWA copy byte-identical), firmware `07cb8b88…ac48d`; new provider 7/
+  capture 1/wiring 6/optical 5/harness 2 tests pass; orientation 1 ran but skipped
+  because host compiler cannot extract Linux source fixture; M24 capability
+  11/switching 32/GTK 9/PWA 14/legacy provider 14 (4 GI skips); bridge
+  camera suite 0 failures; `test-mission22-mode.py` 8 pass, 2 fail due to
+  absent isolated `kernel/s10plus/.build/src/.../modules` headers. JS/Python
+  syntax and shell syntax checks pass. No linked ARM64 artifact produced.
+- Dry run/mock physical records materialized separately under
+  `docs/camera/evidence/m23a/`; `PHYSICAL_TESTS_RUN=0`, handset access 0.
+  No remote phone or release integration; no PR merge/release. Gate summary
+  in `docs/camera/mission23-front-wide-acceptance.md`; next action in
+  `docs/camera/mission23b-physical-handover.md`.

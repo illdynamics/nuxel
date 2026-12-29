@@ -61,8 +61,15 @@ MEDIA_BUS_FMT_SGRBG10_1X10 = 0x300A
 # Video pixel format: SGRBG10 == 'BA10' (byte-swapped fourcc).
 V4L2_PIX_FMT_SGRBG10 = 0x30314142
 
-SENSOR_DEV = "/dev/v4l-subdev1"   # s5k2l4 0-0010
+SENSOR_DEV = "/dev/v4l-subdev1"   # s5k2l4 0-0010 (legacy rear-main default)
 CSIS_DEV = "/dev/v4l-subdev0"     # csis-17030000.camera-csis
+# M23: adapter-scoped subdevs are renumbered dynamically.  A profile-facing
+# name is safer than a shipped node number; fail closed when it is ambiguous.
+CAPABILITY_MODEL_PATH = os.environ.get("NUXEL_CAMERA_CAPABILITY_MODEL") or (
+    "/usr/share/nuxel/camera/capability-model.json"
+    if os.path.exists("/usr/share/nuxel/camera/capability-model.json")
+    else "/etc/nuxel/camera/capability-model.json"
+)
 WIDTH = 2016
 HEIGHT = 1512
 BUFFER_COUNT = 12
@@ -115,6 +122,11 @@ SENSOR_ROLES = {
     "front_main": ("s5k3j1-front-main.json",       "S5K3J1", 30),
     "front_aux":  ("s5k4ha-front-aux.json",        "S5K4HA", 24),
 }
+# Same schema v2 installed at /usr/share/nuxel/camera; no second model.
+CAPABILITY_DEFAULTS = {
+    "rear_main": "2L4-A05", "rear_wide": "3P9-A10", "rear_tele": "3M3-A05",
+    "front_main": "3J1-A14", "front_aux": "4HA-A00",
+}
 DEFAULT_ROLE = (os.environ.get("NUXEL_CAMERA_ROLE") or "rear_main").strip()
 # Consumer-aware hardware gating grace seconds.  0 keeps the qualified
 # Mission 21: power the physical sensor down after five seconds with no
@@ -126,6 +138,8 @@ IDLE_STREAMOFF_SECONDS = int(os.environ.get("NUXEL_CAMERA_IDLE_STREAMOFF") or 5)
 # V4L2 CID values (from linux/videodev2.h).
 V4L2_CID_EXPOSURE = 0x00980911
 V4L2_CID_ANALOGUE_GAIN = 0x009e0903
+# CONFIG.MD: stable driver-private controls in s5k-cis.c (32-bit ID).
+S10_CID_MODE_SELECT = 0x00a00001 + 0x1a82
 
 
 class ProviderError(Exception):
@@ -148,6 +162,76 @@ def privacy_blocked():
     """Fail closed unless the root-owned camera policy explicitly says open."""
     doc = _read_json(PRIVACY_POLICY, None)
     return not isinstance(doc, dict) or doc.get("blocked") is not False
+
+
+def _capability_model():
+    """Load the same schema v2 document as GTK/PWA on each invocation."""
+    try:
+        with open(CAPABILITY_MODEL_PATH, 'rb') as fh:
+            model = json.load(fh)
+        if not isinstance(model, dict) or model.get('schema') != 2:
+            raise ValueError('capability schema is not v2')
+        return model
+    except (OSError, ValueError, TypeError):
+        raise ProviderError('shared capability model unavailable or invalid: %s'
+                            % CAPABILITY_MODEL_PATH)
+
+
+def _modes(mid):
+    # Use the same public capability loader as GTK/bridge (not a second schema).
+    import nuxel_camera_caps
+    try:
+        return nuxel_camera_caps.load_model(CAPABILITY_MODEL_PATH).mode(mid)
+    except Exception as exc:
+        raise ProviderError('mode %r is absent from the shared allowlist: %s' % (mid, exc))
+
+
+def _gates(model):
+    return {'rear_main_60': os.environ.get('NUXEL_CAMERA_REAR_MAIN_60') == '1',
+            'maximum_modes': os.environ.get('NUXEL_CAMERA_MAXIMUM_MODES') == '1'}
+
+
+def _gated(model, row):
+    gate = row.get('gated_by')
+    return bool(gate and _gates(model).get(gate))
+
+
+def _front_aux_mode(mode_id, model=None):
+    """Resolve one exact 4HA row; never swap an unavailable/denied row."""
+    if model is None:
+        model = _capability_model()
+    row = _modes(mode_id)
+    if row.get('sensor') != 's5k4ha' or row.get('role') != 'front_aux':
+        raise ProviderError('mode %s does not belong to S5K4HA' % mode_id)
+    if not (row.get('production_exposed') or (row.get('stream_state', '').endswith('(maximum_modes)')
+                                                  and _gated(model, row))):
+        raise ProviderError('mode %s is not authorized for this provider/gate' % mode_id)
+    # A Front Wide application label is an optical claim, never a synthetic or
+    # resolution-derived one.  The interface advertises the neutral auxiliary
+    # label unless a separately produced qualified optical appraisal enables it.
+    return row
+
+
+def _role_formats(row):
+    """M23 runtime profiles are allowed only when explicitly qualified."""
+    try:
+        with open(os.environ.get('NUXEL_CAMERA_M23_QUALIFICATION')
+                  or '/etc/nuxel/camera/m23-front-wide-qualification.json', 'rb') as fh:
+            q = json.load(fh)
+        artifact = hashlib.sha256(open(CAPABILITY_MODEL_PATH, 'rb').read()).hexdigest()
+        if (q.get('measurement_scope') != 'physical_handset'
+                or q.get('artifact_sha256') != artifact
+                or q.get('mode_id') != row['id']
+                or q.get('physical_test_id') != os.environ.get('NUXEL_M23_PHYSICAL_TEST_ID')
+                or not isinstance(q.get('physical_test_id'), str)
+                or not q['physical_test_id'].strip()):
+            raise ValueError('qualification artifact mismatch or mock/physical scope absent')
+        formats = q.get('formats')
+        if not isinstance(formats, dict):
+            raise ValueError('formats missing')
+        return formats
+    except (OSError, ValueError, TypeError, AttributeError):
+        return {}
 
 
 def load_calibration(path=DEFAULT_CALIBRATION_PATH):
@@ -231,6 +315,23 @@ def load_role_calibration(role):
     return cal
 
 
+def _set_role_marker(role):
+    """Root-owned marker binds processed frames to the physically leased role."""
+    path = os.environ.get('NUXEL_CAMERA_ROLE_MARKER') or '/run/nuxel-camera/active-role.json'
+    try:
+        if role:
+            os.makedirs(os.path.dirname(path), mode=0o755, exist_ok=True)
+            tmp = path + '.tmp.%d' % os.getpid()
+            with open(tmp, 'w') as fh:
+                json.dump({'role': role}, fh)
+            os.chmod(tmp, 0o644)
+            os.replace(tmp, path)
+        else:
+            os.unlink(path)
+    except OSError:
+        pass
+
+
 def _ensure_capture_marker(active):
     """Mirror the root-owned privacy capture marker while hardware streams."""
     if active:
@@ -259,12 +360,30 @@ def _fresh_verified_payload(seq, ts_us, raw, calibration):
         "monotonic_ns": time.monotonic_ns(),
         "framesize": len(raw),
         "sha256": _sha256_raw(raw),
-        "width": WIDTH,
-        "height": HEIGHT,
+        "width": int((calibration or {}).get("scale_width",
+                                             (calibration or {}).get("width", WIDTH))),
+        "height": int((calibration or {}).get("scale_height",
+                                              (calibration or {}).get("height", HEIGHT))),
         "bayer": "grbg10le",
-        "calibration": calibration,
+        "calibration": ({k: v for k, v in (calibration or {}).items()
+                         if k not in ("_role", "dimensions")}),
         "node": "org.nuxel.Camera.main",
+        "role": (calibration or {}).get("_role"),
+        "mode_id": (calibration or {}).get("_mode_id"),
+        "sensor": (calibration or {}).get("sensor"),
+        "native_sensor_fps": (calibration or {}).get("sensor_fps"),
+        "mode_sha256": _mode_digest((calibration or {}).get("_mode_id")),
     }
+
+
+def _mode_digest(mode_id):
+    if not mode_id:
+        return None
+    try:
+        return hashlib.sha256(json.dumps(_modes(mode_id), sort_keys=True,
+                                         separators=(',', ':')).encode()).hexdigest()
+    except ProviderError:
+        return None
 
 
 def write_verified_marker(seq, ts_us, raw, calibration=None):
@@ -272,6 +391,10 @@ def write_verified_marker(seq, ts_us, raw, calibration=None):
     marker_dir = os.path.dirname(VERIFIED_MARKER)
     os.makedirs(marker_dir, mode=0o755, exist_ok=True)
     doc = _fresh_verified_payload(seq, ts_us, raw, calibration or DEFAULT_CALIBRATION)
+    if calibration:
+        doc["raw_width"] = int(calibration.get("width", WIDTH))
+        doc["raw_height"] = int(calibration.get("height", HEIGHT))
+        doc["raw_size"] = len(raw)
     tmp = VERIFIED_MARKER + ".tmp.%d" % os.getpid()
     with open(tmp, "w") as fh:
         json.dump(doc, fh, sort_keys=True)
@@ -290,6 +413,10 @@ def marker_is_fresh(now=None):
     doc = _read_json(VERIFIED_MARKER, None)
     if not isinstance(doc, dict) or doc.get("verified") is not True:
         return False
+    raw_size = int(doc.get("raw_size") or WIDTH * HEIGHT * 2)
+    if not (int(doc.get("raw_width") or WIDTH) * int(doc.get("raw_height") or HEIGHT) * 2
+            == raw_size == doc.get("framesize")):
+        return False
     now = time.monotonic_ns() if now is None else now
     stamp = doc.get("monotonic_ns")
     return isinstance(stamp, int) and 0 <= now - stamp <= VERIFIED_TTL_SECONDS * 1_000_000_000
@@ -299,7 +426,10 @@ def _subdev_set_fmt(fd, pad, width, height, code):
     fmt = bytearray(88)
     struct.pack_into("<II", fmt, 0, V4L2_SUBDEV_FORMAT_ACTIVE, pad)
     struct.pack_into("<IIII", fmt, 8, width, height, code, 1)
-    fcntl.ioctl(fd, VIDIOC_SUBDEV_S_FMT, fmt)
+    try:
+        fcntl.ioctl(fd, VIDIOC_SUBDEV_S_FMT, fmt)
+    except OSError as exc:
+        raise ProviderError('subdev S_FMT rejected %dx%d: %s' % (width, height, exc))
     w, h, c = struct.unpack_from("<III", fmt, 8)
     if w != width or h != height or c != code:
         raise ProviderError(
@@ -362,34 +492,102 @@ class Raw10Source:
         self._maps = []
         self._streaming = False
         self._count = 0
+        self.last_frame_sha256 = None
+        self._geometry = (WIDTH, HEIGHT)
+        self.mode_id = None
+        self.role = None
 
-    def open(self):
+    def _set_exact_mode(self, dev, mode):
+        """Set the shared 10-value S_FMT contract and pin its exact mode slot."""
+        live = self._mode_contract(mode)
+        f = bytearray(88)
+        struct.pack_into('<II', f, 0, V4L2_SUBDEV_FORMAT_ACTIVE, 0)
+        struct.pack_into('<IIII', f, 8, live['width'], live['height'],
+                         MEDIA_BUS_FMT_SGRBG10_1X10, 1)
+        fd = os.open(dev, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
+        try:
+            fcntl.ioctl(fd, VIDIOC_SUBDEV_S_FMT, f)
+            w, h, code = struct.unpack_from('<III', f, 8)
+            if (w, h, code) != (live['width'], live['height'], MEDIA_BUS_FMT_SGRBG10_1X10):
+                raise ProviderError('sensor refused exact mode %s' % live['id'])
+            # MODE_SELECT is 1-based.  Never allow the historical nearest-match
+            # fallback to select a 24/30 twin with the same geometry.
+            set_sensor_control(fd, S10_CID_MODE_SELECT, int(live['slot']) + 1)
+        finally:
+            os.close(fd)
+        return live
+
+    def _mode_contract(self, mode):
+        """Fail closed on wrong sensor, role, geometry or duplicate slot."""
+        if not isinstance(mode, dict) or not mode.get('id'):
+            raise ProviderError('mode contract lacks stable ID')
+        live = _modes(mode['id'])
+        if (live.get('role'), live.get('sensor')) not in {
+                ('front_aux', 's5k4ha'), ('front_main', 's5k3j1'),
+                ('rear_main', 's5k2l4'), ('rear_wide', 's5k3p9'),
+                ('rear_tele', 's5k3m3')}:
+            raise ProviderError('wrong sensor/role for %s' % live['id'])
+        if any(live.get(k) != mode.get(k) for k in
+               ('role', 'sensor', 'width', 'height', 'slot', 'native_sensor_fps')):
+            raise ProviderError('stale or inconsistent mode contract %s' % live['id'])
+        if not all(isinstance(live.get(k), (int, float)) and live[k] > 0 for k in
+                   ('width', 'height', 'slot', 'native_sensor_fps')):
+            raise ProviderError('mode geometry/timing contract missing')
+        return live
+
+    def open(self, mode=None):
         if privacy_blocked():
             raise ProviderError("camera privacy is blocked (fail-closed)")
-        negotiate(self.sensor_dev, self.csis_dev)
+        width, height = self._geometry
+        if mode is not None:
+            live = self._set_exact_mode(self.sensor_dev, mode)
+            width, height = int(live['width']), int(live['height'])
+            self._geometry = (width, height)
+            _subdev_set_fmt(self.csis_dev, 0, width, height, MEDIA_BUS_FMT_SGRBG10_1X10)
+        else:
+            negotiate(self.sensor_dev, self.csis_dev)
+        self.role = mode.get('role') if mode else self.role
         self._fd = os.open(self.device, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
         if not stat.S_ISCHR(os.fstat(self._fd).st_mode):
+            self.close()
             raise ProviderError("capture device is not a character device")
-        _negotiate_video(self._fd)
+        try:
+            _negotiate_video(self._fd, width, height)
+        except Exception:
+            self.close()
+            raise
         req = bytearray(struct.pack("<5I", self.buffers, 1, 1, 0, 0))
-        fcntl.ioctl(self._fd, VIDIOC_REQBUFS, req)
+        try:
+            fcntl.ioctl(self._fd, VIDIOC_REQBUFS, req)
+        except OSError as exc:
+            self.close()
+            raise ProviderError("V4L2 REQBUFS failed: %s" % exc)
         count, = struct.unpack_from("<I", req)
         if count < 2:
+            self.close()
             raise ProviderError("not enough DMA buffers: %d" % count)
         self._count = count
         self._maps = []
+        self._mode_id = getattr(mode, 'get', lambda *a: None)('id') if mode else None
         for i in range(count):
             buf = _v4l2_buffer(i)
-            fcntl.ioctl(self._fd, VIDIOC_QUERYBUF, buf)
+            try:
+                fcntl.ioctl(self._fd, VIDIOC_QUERYBUF, buf)
+            except OSError as exc:
+                self.close()
+                raise ProviderError("V4L2 QUERYBUF failed: %s" % exc)
             offset, length = struct.unpack_from("<QI", buf, 64)
-            if not (RAW_SIZE <= length <= RAW_SIZE + 65536):
-                raise ProviderError("unexpected buffer length %d" % length)
+            raw_size = self._geometry[0] * self._geometry[1] * 2
+            if not (raw_size <= length <= raw_size + 65536):
+                self.close()
+                raise ProviderError("unexpected buffer length %d (raw=%d)" % (length, raw_size))
             m = mmap.mmap(self._fd, length, flags=mmap.MAP_SHARED,
                           prot=mmap.PROT_READ | mmap.PROT_WRITE, offset=offset)
             self._maps.append(m)
             fcntl.ioctl(self._fd, VIDIOC_QBUF, _v4l2_buffer(i))
         self._poller = select.poll()
         self._poller.register(self._fd, select.POLLIN)
+        _set_role_marker(self.role)
         _ensure_capture_marker(True)
         return self
 
@@ -397,7 +595,12 @@ class Raw10Source:
         if privacy_blocked():
             raise ProviderError("camera privacy became blocked")
         mode = struct.pack("<I", 1)
-        fcntl.ioctl(self._fd, VIDIOC_STREAMON, mode)
+        try:
+            fcntl.ioctl(self._fd, VIDIOC_STREAMON, mode)
+        except OSError as exc:
+            _ensure_capture_marker(False)
+            _set_role_marker(None)
+            raise ProviderError('V4L2 STREAMON failed: %s' % exc)
         self._streaming = True
         return self
 
@@ -433,6 +636,15 @@ class Raw10Source:
             os.close(sfd)
         return out
 
+    def _check_frame(self, buf, size, flags):
+        raw_size = self._geometry[0] * self._geometry[1] * 2
+        if size != raw_size or (flags & 0x40):
+            raise ProviderError("bad/stale frame: size=%u expected=%u flags=0x%x"
+                                % (size, raw_size, flags))
+        stamp = struct.unpack_from('<QQ', buf, 24)
+        if stamp[0] == 0 and stamp[1] == 0:
+            raise ProviderError('frame has no monotonic hardware timestamp')
+
     def read_frame_view(self, timeout_ms=3000):
         """Return a zero-copy view plus metadata, re-queuing the V4L2 slot.
 
@@ -451,9 +663,10 @@ class Raw10Source:
         index, _t, size, flags = struct.unpack_from("<4I", buf)
         sec, usec = struct.unpack_from("<qq", buf, 24)
         seq, = struct.unpack_from("<I", buf, 56)
-        if size != RAW_SIZE or (flags & 0x40):
-            raise ProviderError("bad frame: size=%u flags=0x%x" % (size, flags))
-        view = self._maps[index][:RAW_SIZE]
+        self._check_frame(buf, size, flags)
+        raw_size = self._geometry[0] * self._geometry[1] * 2
+        view = self._maps[index][:raw_size]
+        self.last_frame_sha256 = _sha256_raw(view)
         ts_us = sec * 1000000 + usec
         fcntl.ioctl(self._fd, VIDIOC_QBUF, _v4l2_buffer(index))
         return view, seq, ts_us
@@ -470,9 +683,10 @@ class Raw10Source:
         index, _t, size, flags = struct.unpack_from("<4I", buf)
         sec, usec = struct.unpack_from("<qq", buf, 24)
         seq, = struct.unpack_from("<I", buf, 56)
-        if size != RAW_SIZE or (flags & 0x40):
-            raise ProviderError("bad frame: size=%u flags=0x%x" % (size, flags))
-        raw = bytes(self._maps[index][:RAW_SIZE])
+        self._check_frame(buf, size, flags)
+        raw_size = self._geometry[0] * self._geometry[1] * 2
+        raw = bytes(self._maps[index][:raw_size])
+        self.last_frame_sha256 = _sha256_raw(raw)
         ts_us = sec * 1000000 + usec
         # Re-queue immediately so the fixed MMAP ring is reused and bounded.
         fcntl.ioctl(self._fd, VIDIOC_QBUF, _v4l2_buffer(index))
@@ -487,6 +701,7 @@ class Raw10Source:
                 pass
             self._streaming = False
         _ensure_capture_marker(False)
+        _set_role_marker(None)
 
     def close(self):
         self.stop()
@@ -734,7 +949,8 @@ def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
     # (the calibration ``fps`` key is only a fallback for an older profile).
     # The stale post-boot M16 profile note/override must never silently turn
     # the qualified S5K3P9 60 FPS mode into a permanent 30 FPS decimation.
-    src_fps = int(SENSOR_ROLES.get(role, (None, None, 0))[2])
+    src_fps = int(round(float(calibration.get("sensor_fps")
+                             or SENSOR_ROLES.get(role, (None, None, 0))[2])))
     if not src_fps:
         try:
             src_fps = int(cal.get("fps", 0) or 0)
@@ -759,6 +975,10 @@ def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
     if IDLE_STREAMOFF_SECONDS > 0:
         argv += ["--idle-streamoff", str(int(IDLE_STREAMOFF_SECONDS))]
     if gpu_mode:
+        if cal.get('_role') == 'front_aux' or role == 'front_aux':
+            # The engine logs the stable mode id for marker binding but never
+            # rewrites a sensor register; the lease/provider ioctl owns it.
+            argv += ['--mode-id', str(cal.get('_mode_id') or '4HA-A00')]
         # Prefer the zero-copy RAW path (VIDIOC_EXPBUF -> EGL GR88 import) so
         # the GPU reads sensor DMA-BUFs directly with no CPU staging copy.
         # If it cannot initialise, fall back deterministically to the
@@ -789,6 +1009,7 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
     argv = _engine_argv(isp_bin, node_name, width, height, cal, frames, role)
     clear_verified_marker()
     _ensure_capture_marker(True)
+    _set_role_marker(role)
     proc = None
     stopped = False
     try:
@@ -827,6 +1048,7 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
                 proc.kill()
                 proc.wait()
         _ensure_capture_marker(False)
+        _set_role_marker(None)
         clear_verified_marker()
     # Parse the engine's honest stats line: "isp: frames=N gaps=G wall=S fps=F"
     stats = {"frames": 0, "gaps": 0, "converted": 0, "src_frames": 0, "src_fps": 0,
@@ -860,6 +1082,13 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
                     stats["seq_gaps"] = int(m.group(2))
                     stats["wall"] = float(m.group(3))
                     stats["fps"] = float(m.group(4))
+    stats['mode_id'] = cal.get('_mode_id')
+    stats['native_fps'] = cal.get('sensor_fps')
+    stats['processed_fps'] = (stats.get('fps') or 0.0)
+    try:
+        stats['last_raw_sha256'] = None
+    except (AttributeError, OSError, ValueError):
+        stats['last_raw_sha256'] = None
     return stats, stopped, proc.returncode, err
 
 
@@ -985,6 +1214,19 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
     if role not in SENSOR_ROLES:
         raise ProviderError("unknown camera role %r" % role)
     calibration = load_role_calibration(role)
+    mode_id = os.environ.get("NUXEL_CAMERA_MODE_ID") or CAPABILITY_DEFAULTS[role]
+    mode = _modes(mode_id)
+    if role == "front_aux":
+        mode = _front_aux_mode(mode_id)
+    elif mode.get("role") != role:
+        raise ProviderError("mode %s belongs to %s, not %s"
+                            % (mode_id, mode.get("role"), role))
+    if not mode.get("production_exposed"):
+        raise ProviderError("mode %s is gated/not production-selectable" % mode_id)
+    calibration["_mode_id"] = mode_id
+    calibration["dimensions"] = [int(mode["width"]), int(mode["height"])]
+    calibration["stream"] = _role_formats(mode)
+    calibration["sensor_fps"] = float(mode["native_sensor_fps"])
     orientation = orientation or calibration["orientation"]
     # Prefer the calibration's output scale so the sustained preview matches
     # the qualified target (rear: 1920x1080, front roles: portrait 1080x1920),
@@ -1034,12 +1276,16 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
     processed.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, on_processed)
     clear_verified_marker()
 
-    source = Raw10Source(device)
+    source = Raw10Source(device, sensor_dev=calibration.get("subdev", SENSOR_DEV),
+                         csis_dev=calibration.get("csis_dev", CSIS_DEV))
     raw_seen = 0
     prev_seq = None
     seq_gaps = 0
+    session_generation = source.session_generation = hashlib.sha256(
+        ('%d:%d:%s' % (os.getpid(), time.monotonic_ns(), mode_id)).encode()).hexdigest()[:16]
     try:
-        source.open()
+        source.mode_id = mode_id
+        source.open(mode=mode)
         # The sensor control API is applied against the sensor subdevice, not
         # the capture node (the capture node has no control handler and would
         # return ENOTTY).  Failure is intentionally non-fatal: preview still
@@ -1090,13 +1336,14 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
         pipeline.set_state(Gst.State.NULL)
         source.close()
         clear_verified_marker()
-    return {"raw_frames": raw_seen, "seq_gaps": seq_gaps, **stats,
-            "calibration": calibration, "output_format": output_format,
+    return {"raw_frames": raw_seen, "seq_gaps": seq_gaps, "session_generation": session_generation,
+            **stats, "calibration": calibration, "output_format": output_format,
             "scale": [scale_width, scale_height], "orientation": orientation}
 
 
 def capture_photo(device="/dev/video0", output_path=None, rotate=None,
-                  calibration_path=DEFAULT_CALIBRATION_PATH, quality=None, role=None):
+                  calibration_path=DEFAULT_CALIBRATION_PATH, quality=None, role=None,
+                  mode_id=None):
     """Capture one physical RAW10 frame and encode a real JPEG still.
 
     The JPEG is produced by the GStreamer JPEG encoder after the same software
@@ -1112,27 +1359,36 @@ def capture_photo(device="/dev/video0", output_path=None, rotate=None,
     # orientation of the live preview.  Prefer the role profile (same file the
     # native engine consumes); fall back to the legacy single-calibration path.
     calibration = load_role_calibration(role) if role else load_calibration(calibration_path)
-    rotate = rotate or str(calibration.get("rot") or "").lower()
+    role = role or calibration.get("role") or DEFAULT_ROLE
+    mode_id = mode_id or os.environ.get("NUXEL_CAMERA_MODE_ID") or CAPABILITY_DEFAULTS.get(role)
+    mode = _front_aux_mode(mode_id) if role == "front_aux" else (
+        _modes(mode_id) if mode_id else None)
+    if mode and mode.get("role") != role:
+        raise ProviderError("photo mode %s belongs to %s" % (mode_id, mode.get("role")))
+    if mode and not mode.get("production_exposed"):
+        raise ProviderError("photo mode %s is not installed/qualified for production" % mode_id)
+    if mode:
+        pre_w, pre_h = int(mode["width"]), int(mode["height"])
+    else:
+        pre_w = int(calibration.get("width", WIDTH))
+        pre_h = int(calibration.get("height", HEIGHT))
+    # Full-resolution photo means the selected native source, not preview upscale.
+    w, h = (pre_h, pre_w) if str(calibration.get("orientation", "")).lower() in (
+        "clockwise", "counterclockwise") else (pre_w, pre_h)
     if not rotate:
-        orient = str(calibration.get("orientation", "")).lower()
-        rotate = {"clockwise": "cw", "counterclockwise": "ccw",
-                  "180": "180", "none": "none"}.get(orient, "none")
+        rotmap = {"clockwise": "cw", "counterclockwise": "ccw", "180": "180",
+                  "none": "none", "upside-down": "180"}
+        rotate = rotmap.get(str(calibration.get("orientation", "")).lower(), "none")
     flip = {"cw": "clockwise", "ccw": "counterclockwise",
-            "180": "rotate-180", "none": "none"}.get(rotate, "clockwise")
+            "180": "rotate-180", "none": "none", "upside-down": "rotate-180"}.get(rotate, "none")
     mirror = bool(calibration.get("mirror"))
     import tempfile
     out = output_path or os.path.join(tempfile.mkdtemp(prefix="nuxel-photo-"), "photo.jpg")
     # Demosaic at the role's real source geometry, orient (and optionally
     # mirror) to upright, then scale to the profile's qualified target so the
     # JPEG matches the preview stream exactly.
-    pre_w = int(calibration.get("width", WIDTH))
-    pre_h = int(calibration.get("height", HEIGHT))
-    if rotate in ("cw", "ccw"):
-        w, h = int(calibration.get("scale_height", HEIGHT)), int(calibration.get("scale_width", WIDTH))
-    else:
-        w, h = int(calibration.get("scale_width", WIDTH)), int(calibration.get("scale_height", HEIGHT))
     if w <= 0 or h <= 0:
-        w, h = pre_w, pre_h
+        raise ProviderError("photo geometry must be positive")
     mirror_stage = "! videoflip name=mirr method=flip-horizontal " if mirror else ""
     photo_desc = (
         "appsrc name=src is-live=true format=time block=false max-buffers=2 "
@@ -1141,14 +1397,17 @@ def capture_photo(device="/dev/video0", output_path=None, rotate=None,
         "! videoflip name=orient method=%s "
         + mirror_stage +
         "! videoscale name=scale "
-        "! video/x-raw,format=RGB,width=%d,height=%d,framerate=30/1 "
+        "! video/x-raw,format=RGB,width=%d,height=%d "
         "! jpegenc name=jpeg quality=%d ! filesink name=sink location=%s")
     pipeline = Gst.parse_launch(photo_desc % (
         _bayer_caps(), pre_w, pre_h, flip, w, h,
         int(quality or calibration["jpeg_quality"]), out))
     appsrc = pipeline.get_by_name("src")
-    source = Raw10Source(device)
-    source.open()
+    source = Raw10Source(device, sensor_dev=calibration.get("subdev", SENSOR_DEV),
+                         csis_dev=calibration.get("csis_dev", CSIS_DEV))
+    source.role = role
+    source.mode_id = mode_id
+    source.open(mode=mode)
     pipeline.set_state(Gst.State.PLAYING)
     source.start()
     if os.path.exists(calibration_path):
@@ -1162,7 +1421,7 @@ def capture_photo(device="/dev/video0", output_path=None, rotate=None,
         raw, seq, ts_us = source.read_frame(5000)
         buf = Gst.Buffer.new_wrapped(raw)
         buf.pts = buf.dts = ts_us * 1000
-        buf.duration = Gst.SECOND // 30
+        buf.duration = max(1, int(Gst.SECOND / max(float(mode["native_sensor_fps"]), 1.0)))
         appsrc.emit("push-buffer", buf)
         appsrc.emit("end-of-stream")
         bus = pipeline.get_bus()

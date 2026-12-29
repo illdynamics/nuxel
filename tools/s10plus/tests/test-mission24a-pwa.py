@@ -151,7 +151,7 @@ class ServiceWorkerParity(unittest.TestCase):
         sw = read(APP / 'sw.js')
         self.assertIn('./js/capability-model.js', sw)
         self.assertIn('./js/capability-model.json', sw)
-        self.assertIn('nuxel-camera-v6-m24a-config', sw,
+        self.assertIn('nuxel-camera-v7-m23a-wide-gate', sw,
                       'cache version must be bumped so old JS cannot persist')
 
 

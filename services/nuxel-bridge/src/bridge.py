@@ -139,6 +139,26 @@ CAMERA_ROLES = {
 }
 CAMERA_APP_IDS = ('nuxel-camera', 'org.nuxel.CameraPWA')
 
+
+def _camera_role_entries(model=None):
+    """Apply the shared wide-label gate without importing a second model."""
+    out = [{'id': key, 'name': label, 'sensor': sensor}
+           for key, (label, sensor) in CAMERA_ROLES.items()]
+    wide = False
+    if isinstance(model, dict):
+        opt = model.get('optical_evidence') or {}
+        conf = (model.get('interfaces') or {}).get('front_aux') or {}
+        wide = bool(conf.get('wide_label_enabled') is True and
+                    opt.get('wide_label_enabled') is True and
+                    opt.get('wider_than_front_main') in
+                    ('VERIFIED_PHYSICAL_PAIR', 'VERIFIED_SAME_POSITION_HORIZONTAL'))
+    for row in out:
+        if row['id'] == 'front_main':
+            row['name'] = 'Front 1×'
+        elif row['id'] == 'front_aux':
+            row['name'] = 'Front Wide' if wide else 'Front auxiliary'
+    return out
+
 # D-Bus reply timeout (seconds) for bridge -> nuxel-portal calls. Must exceed
 # NUXEL_PORTAL_TIMEOUT_SECONDS so a pending consent dialog resolves via the
 # portal's own timeout (auto-deny) instead of a 25s dbus default NoReply that
@@ -3504,9 +3524,20 @@ class NuxelBridgeService(dbus.service.Object):
         if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
             return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
         status = self._camera_status_payload()
-        return json.dumps({'success': True, 'roles': [
-            {'id': key, 'name': label, 'sensor': sensor}
-            for key, (label, sensor) in CAMERA_ROLES.items()],
+        model = None
+        try:
+            env_path = os.environ.get('NUXEL_CAMERA_CAPABILITY_MODEL')
+            for path in ([env_path] if env_path else []) + [
+                    '/usr/share/nuxel/camera/capability-model.json',
+                    '/etc/nuxel/camera/capability-model.json']:
+                with open(path) as fh:
+                    model = json.load(fh)
+                break
+        except (OSError, ValueError):
+            model = None
+        # Display names are advisory; the underlying role picker contains only
+        # these verified identities.  No invented zoom ratio or FOV numeric.
+        return json.dumps({'success': True, 'roles': _camera_role_entries(model),
             'role': status['role'], 'runtime_generation': status['runtime_generation']})
 
     # Mission 24A: the shared capability model is one authoritative document;
@@ -3575,6 +3606,8 @@ class NuxelBridgeService(dbus.service.Object):
     def CameraSetPreferences(self, app_id, role, patch_json):
         if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
             return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        if role not in CAMERA_ROLES:
+            return json.dumps({'success': False, 'error_code': 'INVALID_ROLE'})
         try:
             patch = json.loads(patch_json) if patch_json else {}
             if not isinstance(patch, dict):

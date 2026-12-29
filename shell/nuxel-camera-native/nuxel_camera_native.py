@@ -40,9 +40,29 @@ ROLES = (
     ("rear_main", "Rear main · S5K2L4"),
     ("rear_wide", "Rear ultrawide · S5K3P9"),
     ("rear_tele", "Rear telephoto · S5K3M3"),
-    ("front_main", "Front main · S5K3J1"),
+    ("front_main", "Front 1× · S5K3J1"),
     ("front_aux", "Front auxiliary · S5K4HA"),
 )
+
+
+def wired_roles(model=None, data=None):
+    """One selector source for both front apps; Wide requires optical proof."""
+    data = data or (model.data if model is not None else {})
+    entry = (data.get("interfaces") or {}).get("front_aux") or {}
+    # A model may change this only with qualified, artifact-bound device data.
+    wide = bool(entry.get("wide_label_enabled") is True and
+                (data.get("optical_evidence") or {}).get("wide_label_enabled") is True and
+                (data.get("optical_evidence") or {}).get("wider_than_front_main")
+                in ("VERIFIED_PHYSICAL_PAIR", "VERIFIED_SAME_POSITION_HORIZONTAL"))
+    aux = "Front Wide" if wide else (entry.get("auxiliary_label") or "Front auxiliary")
+    return tuple((role, (label + " · " + sensor))
+                 for role, label, sensor in (
+                     ("rear_main", "Rear main", "S5K2L4"),
+                     ("rear_wide", "Rear ultrawide", "S5K3P9"),
+                     ("rear_tele", "Rear telephoto", "S5K3M3"),
+                     ("front_main", "Front 1×", "S5K3J1"),
+                     ("front_aux", aux, "S5K4HA"),
+                 ))
 # Bound the in-memory base64 transfer well below the system bus message cap.
 MAX_CLIP = 32 * 1024 * 1024
 # Mission 15: the system bus max_message_size is 10 MB (org.nuxel.Bridge.conf),
@@ -461,8 +481,9 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         content.append(system_bar)
         home.connect("clicked", lambda _b: self._go_home())
         close.connect("clicked", lambda _b: self.close())
-        self._lens = Gtk.DropDown.new_from_strings([label for _, label in ROLES])
-        self._lens.set_selected(next((i for i, (role, _) in enumerate(ROLES)
+        self._wired_roles = wired_roles(CAMERA_MODEL)
+        self._lens = Gtk.DropDown.new_from_strings([label for _, label in self._wired_roles])
+        self._lens.set_selected(next((i for i, (role, _) in enumerate(self._wired_roles)
                                       if role == self._role), 0))
         self._lens.connect("notify::selected", self._role_changed)
         content.append(self._lens)
@@ -642,6 +663,8 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 "%s · %.1f fps · %s%s" % (o["resolution"], o["fps"] or 0.0, o["id"],
                                           " (gated)" if o.get("gated_by") else "")
                 for o in options]
+            if self._role == "front_aux" and not options:
+                labels = ["Front auxiliary: no production modes qualified"]
             from gi.repository import Gtk as _G
             dd.set_model(_G.StringList.new(labels))
             wanted = pref.get(kind + "_mode")
@@ -655,6 +678,10 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
 
     def _profile_changed(self, *_):
         if getattr(self, "_profile_setting", False):
+            return
+        if getattr(self, "_recording", False):
+            self._message.set_text("Stop recording before changing profile")
+            self._apply_role_preferences()
             return
         name = PROFILE_ORDER[self._profile.get_selected()]
         if CAMERA_MODEL is not None:
@@ -689,6 +716,10 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._message.set_text("Could not save mirror preference: %s" % exc)
 
     def _mode_option_changed(self, kind, dropdown):
+        if getattr(self, "_recording", False):
+            self._message.set_text("Stop recording before changing sensor mode")
+            self._populate_mode_dropdowns()
+            return
         pref = self._prefs_for_role()
         options = []
         if CAMERA_MODEL is not None:
@@ -801,8 +832,16 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
     def _role_changed(self, *_):
         if self._role_setting:
             return
-        requested = ROLES[self._lens.get_selected()][0]
+        requested = getattr(self, "_wired_roles", wired_roles(CAMERA_MODEL))[
+            self._lens.get_selected()][0]
         if requested == self._role:
+            return
+        if getattr(self, "_recording", False) or getattr(self, "_finishing", False):
+            self._role_setting = True
+            self._lens.set_selected(next(i for i, (r, _) in enumerate(
+                getattr(self, "_wired_roles", ROLES)) if r == self._role))
+            self._role_setting = False
+            self._message.set_text("Stop recording before changing the physical lens")
             return
         previous = self._role
         self._stop_stream()  # release our PipeWire link before the guarded transition
@@ -814,7 +853,8 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._pending = False
             if not reply.get("success") or reply.get("role") != requested:
                 self._role_setting = True
-                self._lens.set_selected(next(i for i, (r, _) in enumerate(ROLES)
+                self._lens.set_selected(next(i for i, (r, _) in
+                                             enumerate(getattr(self, "_wired_roles", ROLES))
                                              if r == previous))
                 self._role_setting = False
                 self._role = previous
@@ -827,7 +867,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._apply_role_preferences()     # per-camera prefs are independent (§14)
             self._expected_ns = int(reply.get("requested_at_ns") or 0)
             self._expected_generation = reply.get("runtime_generation")
-            self._request(False)
+            self._request(False)  # starts preview through the selected role
 
         self._async(lambda: bridge_call("CameraSelectRole", requested), finish)
 

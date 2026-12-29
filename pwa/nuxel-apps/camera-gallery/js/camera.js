@@ -195,6 +195,8 @@
     fillModeSelect($('preview-mode'), role, 'preview', entry && entry.preview_mode);
     fillModeSelect($('photo-mode'), role, 'photo', entry && entry.photo_mode);
     fillModeSelect($('video-mode'), role, 'video', entry && entry.video_mode);
+    var configDetails = $('camera-config');
+    if (configDetails) configDetails.open = !state.busy && !state.recording;
     var pairs = [['mirror-preview', 'mirror_preview'], ['mirror-photo', 'mirror_photo'],
                  ['mirror-video', 'mirror_video']];
     for (var j = 0; j < pairs.length; j++) {
@@ -226,6 +228,11 @@
 
   async function savePrefPatch(patch) {
     if (!state.role) { toast('Select a physical lens first'); return; }
+    if (state.recording) {
+      toast('Stop recording before changing the camera configuration');
+      renderConfig();
+      return;
+    }
     var res = await bridgeCall('camera', 'set-preferences',
                                { role: state.role, patch: patch }, null);
     if (res && res.success && res.entry) {
@@ -348,7 +355,11 @@
     reply.roles.forEach(function (item) {
       var option = document.createElement('option');
       option.value = item.id;
-      option.textContent = item.name + ' · ' + item.sensor;
+      var label = item.name;
+      if (state.model && typeof state.model.roleLabel === 'function') {
+        try { label = state.model.roleLabel(item.id); } catch (e) {}
+      }
+      option.textContent = label + ' · ' + item.sensor;
       picker.appendChild(option);
     });
     state.role = reply.role || 'rear_main';
@@ -363,6 +374,7 @@
     var previous = state.role;
     if (!role || role === previous || state.busy || state.recording) {
       if (picker) picker.value = previous || '';
+      if (state.recording) setStatus('Stop recording before changing the physical lens', 'error');
       return;
     }
     state.busy = true;

@@ -27,6 +27,16 @@ backup() {
 # Provider script
 backup "$DEST_BIN"
 install -Dm0755 "$SRC_DIR/nuxel_camera_provider.py" "$DEST_BIN"
+# Shared Python runtime dependencies of the installed provider/GTK/switch
+# (previously only hand-installed by deployment tooling).  No source-tree
+# imports are allowed after install.
+for module in nuxel_camera_caps.py nuxel_camera_prefs.py nuxel_camera_switch.py; do
+    src="$SRC_DIR/$module"
+    [ -f "$src" ] || src="$SRC_DIR/../nuxel-camera-native/$module"
+    [ -f "$src" ] || { echo "missing camera runtime helper $module" >&2; exit 1; }
+    backup "/usr/libexec/nuxel/$module"
+    install -Dm0644 "$src" "/usr/libexec/nuxel/$module"
+done
 
 # Native calibrated GStreamer ISP plugins (built against the target's
 # GStreamer headers; skipped with a clear message if gcc/pkg-config absent).

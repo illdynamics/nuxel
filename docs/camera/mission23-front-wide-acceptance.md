@@ -1,0 +1,109 @@
+# M23A — ONYX Penguin Wide Selfie offline acceptance
+
+Pinned worktree: `/Users/wicked/x/nuxel-cam-m23`; branch `cs/pwn-cam-m23`;
+starting commit **`b37d6a01d0da4d3c19d6ed17bd89284b5789d619`** (pushed
+M24A R2 complete checkpoint; origin/cs/pwn-cam-m23 == origin/cs/pwn-cam-m24
+at start). `0d54e03c` (`origin/cs/camageddon-m22b-final`) is an ancestor of
+HEAD. The six M24A commits are ancestors (`c2db1f14`, `fc127f3a`,
+`2e7efcb1`, `406174b0`, `48f3a996`, `b37d6a01`). No moving branch was pulled.
+`M23A-Offline.md` and `M23B-Online.md` are owner untracked inputs and are not
+staged. No handset/phone/SSH/ADB/Heimdall/TWRP/USB/QEMU/VM/camera/microphone
+access was used. Build and tests were host-only.
+
+Owner forensic snapshot `camageddon-modes.md` SHA-256 before/after reading:
+**`a32f85753c9d8824e8121071ba6ecb16e162f3e977c8fe0b0b7a13765018087c`**;
+stable; unchanged and never edited. Controlling §39 PRE24C matrix supersedes
+historical sections/PRE24B. Later appended B05 disposition requires exact
+module-compatibility evidence. Local fifth-eye handover, exact register audit,
+front EEPROM layout addresses, and paired-optics notes were read; no new
+forensic survey was started.
+
+## Offline gates
+
+| Gate | Result | Evidence/exclusions/next action |
+|---|---|---|
+| 1 Inventory | **PASS (offline)** | Seven S5K4HA setA rows only, below. All source geometry/cadence/crop/output-width tokens are source-derived. M24-owned additions: none for 4HA; the M24A per-map readout implementation exposed 4HA width in `crop_w`, which was fixed in the shared model generator, not a new mode. No FOV claim. |
+| 2 Capture | **PASS (offline), physical NOT RUN** | Real provider path exercises exact stable ID, `S_FMT` geometry/code, 1-based `MODE_SELECT`, exact fixed slot, source-shape sizes, timestamp/size/DMABUF-flags, truthful marker, `STREAMOFF`, close and markers; tests substitute the V4L2 fd boundary. `A01/A03` remain hidden unless `maximum_modes` is armed; `A06` special remains gated; `B05` absent. `Raw10Source` still has conventional V4L2 fourcc constants inherited from the runtime. Physical receiver/timing/STREAMON remains M23B. |
+| 3 Application wiring | **PASS (offline), rendered/physical NOT RUN** | GTK and PWA share Front 1× / neutral **Front auxiliary** labels (`Wide` deliberately disabled; model optical evidence `UNKNOWN`). Both use the same v2 model/roles/preferences and bridge role switching. GTK blocks role/profile/mode changes while recording; PWA blocks role/preference changes and closes config while recording. AF/OIS/flash hidden/false for 4HA. Actual preview/photo/full-frame path/restoration, audio recording, Gallery publication/playback, rotation and mirroring are wired but not physically observed. |
+| 4 Regression tests | **PASS (offline)**, one orientation extraction skip; legacy M22 build-source checks fail | New provider/capture/wiring/optical tests plus existing switching, prefs, capability, GTK and PWA tests pass in host-only runs. Existing `test-mission22-mode.py` has 2 failures because external `kernel/s10plus/.build/src` module sources/headers are absent in this isolated worktree. Orientation extraction test skips on this compiler/host, not a physical orientation PASS. All synthetic passes are non-physical. |
+| 5 Optical comparison | **PASS (offline tool), physical NOT RUN** | `tools/s10plus/m23-optical-compare.py` requires matching `handset_position_id`, aspect, scene and uncropped assertions; rejects swapped/duplicate sensors, moved handsets, aspect/crop mismatch and unverified full-field claims on candidates. Synthetic known-crop-like fixtures only demonstrate pair validation. Physical FOV remains **UNKNOWN**; cannot infer from resolution. |
+| 6 Physical harness | **PASS (offline preparation)** | Dry-run default, no auto-discovery/deploy/SSH; `--mock` labelled synthetic; mock records in `docs/camera/evidence/m23a/physical-mock.json`. Plan: 50 front/front switches, 50 front/rear switches across 2L4/3P9/3M3 in both directions, 20 preview cycles, 20 genuine unique-hash 4HA photos, one continuous ≥600 s 4HA-A00 video with natural audio, no concatenation. Counters accepted only for explicit physical records with sensor/role/frame proof and cleanup. No device result is a PASS; `PHYSICAL_TESTS_RUN=0`. |
+| 7 Build and delivery | **FAIL (offline build gate)** | Python/JS syntax checks and host tests pass; model generator deterministic. Host lacks `kernel/s10plus/.build/src` module headers and macOS cannot link the Linux kernel; no linked module or nuxel-isp ARM64 binary was produced. Do not call object-only checks linked modules. Packaging installs Python runtime helpers under `/usr/libexec/nuxel`; no runtime import depends on untracked workspace files. Standalone C demosaic/native build not linked in this pass. Overall offline gate **BLOCKED** because mandatory linked build/delivery was not achieved; rerun on Linux CI with full source/headers. |
+| 8 Handover | **PASS (offline document)** | `docs/camera/mission23b-physical-handover.md` ports revisions/hashes, pending integration, entrypoints, rollback, scene/safety and missing physical evidence. |
+
+## S5K4HA inventory (one row per stable ID)
+
+| ID | Source vs authorization (PRE24C + latest B05) | Geometry / native cadence | Readout crop / binning (register evidence) | Optical evidence | Receiver dependencies/source | Implementation / qualification / production |
+|---|---|---|---|---|---|---|
+| 4HA-A00 | §39 existing mode preserve; source setA | 3104×2326 / **~24.00 fps** (PLL 278200000/(4880×2375)); nominal 30 board label superseded | reg x=88, y=68, reg w=3104, reg h=2326; binning UNKNOWN/no 0x0900 pair in row | FOV UNKNOWN; no paired device evidence | 2-lane 488.5MHz DDR, VC0 RAW10, identity PD_NONE, CSIS 17090000, path `17090000.camera-csis`; 6-0010 sensor node | native stream ordinary, shared model v2 production exposed, container SHA `07cb8b88…`; historical physical evidence only, current build UNQUALIFIED |
+| 4HA-A01 | §39 source-authorized candidate | 2744×2056 / 30.01 | x=268, y=204, w=2744, h=2056; binning evidence UNKNOWN | FOV UNKNOWN; cropped compared with A00 | same 2-lane/VC0/488.5MHz family, identity tail | native enum-armed `maximum_modes`; production false; UNQUALIFIED / M23B exact cadence+receiver+timing pending |
+| 4HA-A02 | §39 source-authorized candidate | 3104×1746 / 24.07 | x=88, y=358, w=3104, h=1746; identity binning | FOV UNKNOWN; aspect crop | same receiver/identity | enum-armed `maximum_modes`; production false; UNQUALIFIED |
+| 4HA-A03 | §39 source-authorized candidate | 3104×1746 / 30.04 | x=88, y=358, w=3104, h=1746; identity binning | FOV UNKNOWN; aspect crop | same receiver/identity | enum-armed `maximum_modes`; production false; UNQUALIFIED |
+| 4HA-A04 | §39 source-authorized candidate | 3104×1472 / 24.07 | x=88, y=496, w=3104, h=1472 | FOV UNKNOWN | same receiver/identity | enum-armed `maximum_modes`; production false; UNQUALIFIED |
+| 4HA-A05 | §39 source-authorized candidate | 2328×2328 / 24.07 | x=476, y=68, w=2328, h=2328; identity binning | FOV UNKNOWN | same receiver/identity | enum-armed `maximum_modes`; production false; UNQUALIFIED |
+| 4HA-A06 | §39 special-purpose; source present | 768×576 / 120.12 | x=104, y=80, reg w=3104, reg h=2328; 0x0900=1, 0x0901=0x44 (source binning evidence; physical equivalence pending) | FOV UNKNOWN | same receiver/identity; high-speed special mode | stream-gated `maximum_modes`; production false; UNQUALIFIED; never an ordinary 1080p/720p candidate |
+| 4HA-B05 | **MODULE_COMPATIBILITY_REQUIRED**; setB variant unbound, not in allowlist | 1632×1224 / 60.24 | setB full-span x=8..3271, y=8..2455; 0x0900=1, 0x0901=0x22 | FOV UNKNOWN; cannot transfer A00/A01 geometry or crop | setB variant/PLL/module compatibility not qualified; no target setA slot | **blocked/absent** from modes and production; needs read-only EEPROM identity/checksum and exact compiler/timing comparison in M23B; not a native mode claim |
+
+All source rows are physically UNQUALIFIED for this M23A pass. No setB row
+is authorized or exposed. No invented 1080p60/720p60 modes. MFC / hardware
+encoding and codec firmware/driver are **DEFERRED_OUTSIDE_CAMAGEDDON**;
+software VP8+Opus recording stays preserved.
+
+## Changes and commands
+
+- Shared schema v2 generator already consumed the single authoritative
+  `docs/camera/mission22-ordered-register-audit.json` and
+  `docs/camera/mission22-capability-matrix.json`; M23A patched that same
+  generator (no new schema or profile engine), added exact 4HA register output
+  dimensions, shared interface/optical-evidence flags, strict B05 disposition
+  and per-mode unsupported-control fields; regenerated configs + byte-identical
+  PWA copy.
+- Provider now resolves exact production/armed stable IDs from the shared
+  model, pins exact geometry and `MODE_SELECT` (slot+1), uses geometry-specific
+  RAW sizes and frame timestamps, propagates errors into cleanup/markers,
+  publishes role/mode/raw-size/session generation and frames photo at the
+  native selected source (not 1080×1920 upramp), preserving the old
+  non-4HA/main path. CPU GPU init fallback and isolation were audited.
+- Added neutral selector wiring to GTK/PWA/bridge with no `Wide` claim;
+  recording mutation refusals, shared role preference loading, Gallery
+  and existing mirror code remain in callers.
+- Commands run (host-only; exact command is the text in this cell):
+  `python3 scripts/mission24a-build-capability-model.py`;
+  `python3 tools/s10plus/tests/test-mission23a-provider.py`;
+  `python3 tools/s10plus/tests/test-mission23a-capture.py`;
+  `python3 tools/s10plus/tests/test-mission23a-wiring.py`;
+  `python3 tools/s10plus/tests/test-mission23a-optical.py`;
+  `python3 tools/s10plus/tests/test-mission23a-orientation.py`;
+  `python3 tools/s10plus/tests/test-mission24a-capability.py`;
+  `python3 tools/s10plus/tests/test-mission24a-switching.py`;
+  `python3 tools/s10plus/tests/test-mission24a-gtk.py`;
+  `python3 tools/s10plus/tests/test-mission24a-pwa.py`;
+  `python3 tools/s10plus/tests/test-mission22-mode.py`;
+  `python3 shell/nuxel-camera-portal/test-camera-provider.py`;
+  `python3 services/nuxel-bridge/test-camera-bridge.py`;
+  `node --check pwa/nuxel-apps/camera-gallery/js/camera.js`;
+  `sh -n shell/nuxel-camera-portal/install-camera-provider.sh`.
+  New host test results: provider 7, capture 1, wiring 6, optical 5,
+  harness 2, orientation 1 skipped (host compiler cannot execute extracted Linux C
+  fixture; no physical orientation claim); existing capability 11, switching
+  32, GTK 9, PWA 14, provider legacy 14 (4 skipped), bridge 0 failures.
+  Existing `test-mission22-mode.py` = 8 pass + 2 failures due to missing
+  `kernel/s10plus/.build/src/.../modules` sources/headers; source/static
+  checks were not converted to evidence of linked modules. No kernel/ARM64
+  module or nuxel-isp linked artifact was produced. Final model SHA is
+  `8d84cbd28c76fe399d198477f55c12458503ff88618d223be3f07afc76615205`.
+
+Model generator result: 71 modes, 52 blocked rows, source SHA bind
+`a32f8575…87c`. Generated model SHA-256:
+`8d84cbd28c76fe399d198477f55c12458503ff88618d223be3f07afc76615205`
+(recompute after final edits; packaging/current-state update records exact
+value).
+
+## Remaining physical work / next action
+
+M23B must not start without owner checkout, qualified current artifacts and
+an isolated recovery path. First validate matched `s5k4ha.s5k` SHA, model
+manifest SHA, 6-0010 / 2-0010 ownership and `s5k-cis.ko`/CSIS ABI; then run
+the physical harness against a single continuous front-wide recording with natural
+audio, paired optics at identical position/aspect/uncropped coverage,
+Wide only after optical proof. All 4HA rows stay UNQUALIFIED until then.

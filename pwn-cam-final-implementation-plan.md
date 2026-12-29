@@ -1295,3 +1295,27 @@ physical acceptance §11.3–11.6 is authoritative.
 ## M22B R6 checkpoint — 2026-12-28
 
 See [R6 delta ledger](docs/camera/mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.
+
+## M23A offline fifth-eye implementation checkpoint — 2026-12-29
+
+1. Shared schema v2 model remains the only inventory. Generator now carries
+   exact 4HA register output geometry, optical evidence all-UNKNOWN, neutral
+   Front auxiliary label, front 1× label, hardware-control exclusions, and
+   latest B05 module-compatibility gate. Seven setA modes only.
+2. Real provider resolves mode IDs from that model and hard-pins geometry and
+   MODE_SELECT on the V4L2 boundary; marker/geometry/frame freshness and
+   cleanup are isolated under host fixtures. App selectors remain neutral;
+   no invented zoom ratio and no mid-record changes. GTK/PWA/bridge roles and
+   preference store remain shared.
+3. Offline paired optical comparison validates paired metadata and rejects
+   invalid/swapped fixtures; physical FOV is never inferred. Physical runner
+   is opt-in/dry-run by default with 50/50/20/20/one ≥600 s checklist and
+   strict no-mock/no-concatenation counters.
+4. Remaining implementation/build action for M23B: obtain isolated Linux
+   camera source/modules headers, link CIS/CSIS/DTBO and ARM64 nuxel-isp, verify
+   current module ABI/imports, then perform exact physical qualification;
+   all handset paths remain UNQUALIFIED. MFC stays
+   DEFERRED_OUTSIDE_CAMAGEDDON.
+
+Status: **MISSION_23A_OFFLINE_BLOCKED**; M23B_READY=NO; PHYSICAL_TESTS_RUN=0;
+actual handset access count=0. No `MISSION_23_PASS`.

@@ -434,6 +434,12 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-camera-runtime", 0o755)]
     if source == "shell/nuxel-camera-native/nuxel_camera_native.py":
         return [("/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py", 0o755)]
+    if source in ("shell/nuxel-camera-portal/nuxel_camera_provider.py",):
+        return [("/usr/libexec/nuxel/nuxel_camera_provider.py", 0o755)]
+    if source in ("shell/nuxel-camera-native/nuxel_camera_caps.py",
+                  "shell/nuxel-camera-portal/nuxel_camera_prefs.py",
+                  "shell/nuxel-camera-portal/nuxel_camera_switch.py"):
+        return [("/usr/libexec/nuxel/" + os.path.basename(source), 0o644)]
     if source == "shell/nuxel-camera-native/org.nuxel.CameraNative.desktop":
         return [("/usr/share/applications/org.nuxel.CameraNative.desktop", 0o644)]
     if source == "shell/nuxel-camera-portal/nuxel_camera_portal.py":
