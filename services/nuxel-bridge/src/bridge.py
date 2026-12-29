@@ -3516,14 +3516,22 @@ class NuxelBridgeService(dbus.service.Object):
     def CameraCapabilities(self, app_id):
         if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
             return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
-        path = os.environ.get('NUXEL_CAMERA_CAPABILITY_MODEL',
-                              '/usr/share/nuxel/camera/capability-model.json')
-        try:
-            with open(path) as fh:
-                model = json.load(fh)
-        except (OSError, ValueError) as exc:
+        env_path = os.environ.get('NUXEL_CAMERA_CAPABILITY_MODEL')
+        candidates = ([env_path] if env_path else []) + [
+            '/usr/share/nuxel/camera/capability-model.json',
+            '/etc/nuxel/camera/capability-model.json']
+        model = None
+        last_exc = None
+        for path in candidates:
+            try:
+                with open(path) as fh:
+                    model = json.load(fh)
+                break
+            except (OSError, ValueError) as exc:
+                last_exc = exc
+        if model is None:
             return json.dumps({'success': False, 'error_code': 'CAPABILITY_MODEL_UNAVAILABLE',
-                               'error': str(exc)[:200]})
+                               'error': str(last_exc)[:200]})
         if model.get('schema') != 2 or not isinstance(model.get('modes'), list):
             return json.dumps({'success': False, 'error_code': 'CAPABILITY_MODEL_INVALID'})
         return json.dumps({'success': True, 'schema': model['schema'],

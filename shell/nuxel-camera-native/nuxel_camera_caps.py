@@ -21,6 +21,8 @@ PROFILE_NAMES = ('balanced', 'performance', 'maximum_quality',
 SEARCH_PATHS = (
     os.environ.get('NUXEL_CAMERA_CAPABILITY_MODEL'),
     '/usr/share/nuxel/camera/capability-model.json',
+    # Live deploy maps configs/nuxel/* -> /etc/nuxel/* (nuxel-deploy-live.py).
+    '/etc/nuxel/camera/capability-model.json',
     str(pathlib.Path(__file__).resolve().parents[2] /
         'configs/nuxel/camera/capability-model.json'),
 )

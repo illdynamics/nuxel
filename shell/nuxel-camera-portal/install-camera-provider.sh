@@ -6,6 +6,7 @@
 #   1. nuxel_camera_provider.py -> /usr/libexec/nuxel/nuxel_camera_provider.py
 #   2. nuxel-camera-provider.service -> /etc/systemd/system/
 #   3. polkit rule -> /etc/polkit-1/rules.d/50-nuxel-camera-provider.rules
+#   4. shared capability model (schema v2) -> /usr/share/nuxel/camera/
 #
 # Idempotent and reversible (backups are timestamped alongside each replaced
 # file).  Does NOT start the service (the camera portal impl starts it on an
@@ -54,6 +55,18 @@ if [ -f "$GST_SRC_DIR/m12-calibration.json" ]; then
     backup /etc/nuxel/camera/m12-calibration.json
     install -m 0600 "$GST_SRC_DIR/m12-calibration.json" /etc/nuxel/camera/m12-calibration.json
 fi
+# Mission 24A: the one authoritative capability model (schema v2) serving GTK,
+# PWA and the bridge. World-readable; loaders also accept the live-deploy
+# /etc/nuxel/camera location (nuxel-deploy-live.py mapping).
+MODEL_SRC="$SRC_DIR/../../configs/nuxel/camera/capability-model.json"
+if [ -f "$MODEL_SRC" ]; then
+    mkdir -p /usr/share/nuxel/camera
+    backup /usr/share/nuxel/camera/capability-model.json
+    install -m 0644 "$MODEL_SRC" /usr/share/nuxel/camera/capability-model.json
+else
+    echo "nuxel camera provider: capability model not staged at $MODEL_SRC (skipped)" >&2
+fi
+
 # Per-sensor calibration profiles (qualification metadata for all five eyes).
 if [ -d "$GST_SRC_DIR/calibration" ]; then
     mkdir -p /etc/nuxel/camera/calibration

@@ -107,3 +107,23 @@ active and logged five-second idle STREAMOFF. No test lease, reboot or flash;
 ## M22B R6 checkpoint — 2026-12-28
 
 See [R6 delta ledger](mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.
+
+---
+
+## Mission 24A (ONYX R2) — offline complete, physical pending M24B
+
+- Branch `cs/pwn-cam-m24` from pinned base `0d54e03c`; batches c2db1f14 →
+  fc127f3a → 2e7efcb1 → 406174b0 → 48f3a996 → batch-6 docs/packaging.
+- Shared capability model schema v2 (71 modes across five sensors) is now the single
+  authoritative runtime inventory for native provider, GTK Camera, PWA Camera and
+  the trusted bridge; preference contract schema v1 shared by all surfaces.
+- Transactional mode switching: 17 boundaries with deterministic rollback, fault
+  injection verified at every boundary; max-still capture restores preview.
+- Seven profiles resolve dynamically; owner-pinned rear-ultrawide 3P9-A10
+  (2304×1728, native readout 60.04 fps) preserved as the everyday configuration.
+- Three independent mirror controls × five cameras; Gallery branding enforced
+  (Open Gallery), org.nuxel.Photos internal identity preserved.
+- Ten §39 special-purpose MODE_ENUM rows implemented in s5k-cis.c and cross-compiled
+  cleanly; .ko packaging pending M24B Linux CI. All physical qualification pending.
+- Status: MISSION_24A_OFFLINE_PASS. Details: mission24a-offline-checkpoint.md,
+  mission24a-offline-gates.json, mission24b-physical-handover.md.
