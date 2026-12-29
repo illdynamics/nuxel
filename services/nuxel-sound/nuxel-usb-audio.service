@@ -2,11 +2,18 @@
 Description=Nuxel USB earphone and microphone discovery
 After=nuxel-audio-session.service nuxel-flatpak-pulse-relay.service
 Wants=nuxel-audio-session.service nuxel-flatpak-pulse-relay.service
+# Reconcile once the local audio transport is up without blocking boot on an
+# unavailable relay or a slow USB controller probe.  The daemon also polls.
+StartLimitIntervalSec=60
+StartLimitBurst=8
 
 [Service]
 ExecStart=/usr/libexec/nuxel/nuxel-usb-audio
 Restart=on-failure
 RestartSec=3
+TimeoutStopSec=5
+KillMode=control-group
+SendSIGKILL=yes
 NoNewPrivileges=yes
 ProtectSystem=full
 ProtectHome=yes

@@ -11,6 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import time
+import signal
 import socket
 import threading
 import sys
@@ -22,6 +23,7 @@ from nuxel_audio_outputs import call_active
 os.environ['XDG_RUNTIME_DIR'] = '/run/nuxel-wayland'
 os.environ['PULSE_SERVER'] = 'unix:/run/nuxel-wayland/pulse/native'
 STATE = Path('/run/nuxel/usb-audio.json')
+_STOP = False
 MIC_PREF = Path('/var/lib/nuxel/audio/microphone.json')
 
 def run(*args):
@@ -165,6 +167,18 @@ def reconcile(devices):
             errors.append({'device': selected, 'error': 'capture move failed'})
     return errors
 
+def stop_on_signal(wake):
+    """Behave as a bounded daemon during shutdown and service restarts."""
+    def _stop(_signum, _frame):
+        global _STOP
+        _STOP = True
+        wake.set()
+        # The main loop checks _STOP after its current bounded pactl call.  Do
+        # not touch the audio server or leave a half-written state document.
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
+
 def watch_uevents(wake):
     try:
         with socket.socket(socket.AF_NETLINK, socket.SOCK_DGRAM, 15) as sock:
@@ -209,9 +223,10 @@ def pause_amp():
 def main():
     previous_devices = {}
     wake = threading.Event()
+    stop_on_signal(wake)
     for watcher in (watch_uevents, watch_server):
         threading.Thread(target=watcher, args=(wake,), daemon=True).start()
-    while True:
+    while not _STOP:
         retry = False
         wake.clear()
         try:
@@ -229,7 +244,11 @@ def main():
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             print('USB audio discovery: ' + str(exc), flush=True)
             retry = True
-        wake.wait(2 if retry else 30)
+        # Reconcile quickly while the audio session is still coming up (or
+        # while an error exists), then settle into the low-cost steady poll.
+        if _STOP:
+            break
+        wake.wait(2 if retry or not previous_devices else 30)
         # Coalesce enumeration bursts; retry failures without restarting services.
         time.sleep(.15)
 

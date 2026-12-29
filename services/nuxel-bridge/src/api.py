@@ -1067,7 +1067,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             )
             return None
 
-    def _send_storage_file(self, path):
+    def _send_storage_file(self, path, mime_hint=None):
         """Stream a real file from the user's home with HTTP Range support.
 
         Gallery uses this for thumbnails and video playback.  It is loopback-only
@@ -1078,7 +1078,18 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             store = self._app_store()
             target = store.storage_media_file(path)
             size = target.stat().st_size
-            mime = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            if store.files_root.resolve() not in target.resolve().parents:
+                self._send_json({'success': False, 'error': 'media path invalid'}, 400)
+                return
+            guessed = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+            mime = guessed
+            # WebKitGTK on the handset rejects the RFC 2361 audio/vnd.wave
+            # alias for <audio> in some builds.  Recorder can request the
+            # widely accepted audio/wav alias, but only for an actual WAV.
+            hint = (mime_hint or '').strip().lower()
+            if hint in self._ALLOWED_MIME_HINTS and guessed in (
+                    'audio/vnd.wave', 'audio/x-wav', 'audio/wav', 'audio/wave'):
+                mime = self._ALLOWED_MIME_HINTS[hint]
             start, end = 0, size - 1
             status = 200
             rng = self.headers.get('Range') if hasattr(self, 'headers') else None
@@ -1125,6 +1136,54 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         except Exception as exc:
             logger.warning('storage file read failed for %r: %s', path, exc)
             self._send_json({'success': False, 'error': str(exc)}, 404)
+
+    _ALLOWED_MIME_HINTS = {
+        'audio/wav': 'audio/wav', 'audio/wave': 'audio/wav',
+        'audio/x-wav': 'audio/wav', 'audio/vnd.wave': 'audio/wav',
+    }
+    _RECORDER_MEDIA_EXTENSIONS = {".wav", ".wave"}
+
+    def _authorize_recorder_media(self, path):
+        """Serve a Recorder-owned WAV to the bound Recorder PWA only.
+
+        The normal storage endpoint is intentionally Gallery-scoped.  Recorder
+        records and plays its own VoiceRecordings files, so this narrow route
+        requires (1) a live app-bound token for org.nuxel.Recorder and (2) a
+        media path under the session user's VoiceRecordings folder.  The same
+        traversal-safe store resolves the path; no static token or loopback
+        bypass can reach this route.
+        """
+        session = self._session_token()
+        if not session or session.get('app_id') != 'org.nuxel.Recorder':
+            self._send_json({'success': False, 'error': 'recorder_identity_required'}, 403)
+            return False
+        if self._bind_identity('org.nuxel.Recorder') is not None:
+            self._send_json({'success': False, 'error': 'recorder_identity_invalid'}, 403)
+            return False
+        # The Recorder is a first-party app whose own voice files are the
+        # only thing this route may serve.  Check the declared storage role
+        # before touching the filesystem.
+        entry, _ = self._lookup_registry_app('org.nuxel.Recorder')
+        declared = entry.get('capabilities', []) if isinstance(entry, dict) else []
+        if 'storage:persistent' not in declared:
+            self._send_json({'success': False, 'error': 'recorder_permission_denied'}, 403)
+            return False
+        try:
+            root = self._app_store().files_root.resolve()
+            target = (root / str(path or '').lstrip('/')).resolve(strict=True)
+            if root not in target.parents:
+                self._send_json({'success': False, 'error': 'recorder_media_forbidden'}, 403)
+                return False
+            if not target.is_relative_to(root / 'VoiceRecordings'):
+                self._send_json({'success': False, 'error': 'recorder_media_forbidden'}, 403)
+                return False
+            if target.suffix.lower() not in self._RECORDER_MEDIA_EXTENSIONS:
+                self._send_json({'success': False, 'error': 'recorder_media_type_required'}, 403)
+                return False
+        except Exception:
+            self._send_json({'success': False, 'error': 'media path invalid'}, 400)
+            return False
+        return True
 
     def _send_storage_thumbnail(self, path):
         """Serve a bounded, cached JPEG still for Gallery video cells.
@@ -3403,6 +3462,13 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
 
         elif path == '/api/v1/storage/file':
             self._send_storage_file(parse_qs(parsed.query).get('path', [''])[0])
+
+        elif path == '/api/v1/recorder/file':
+            media_path = parse_qs(parsed.query).get('path', [''])[0]
+            if self._authorize_recorder_media(media_path):
+                self._send_storage_file(
+                    media_path,
+                    mime_hint=parse_qs(parsed.query).get('mime', [''])[0])
 
         elif path == '/api/v1/storage/thumbnail':
             self._send_storage_thumbnail(parse_qs(parsed.query).get('path', [''])[0])

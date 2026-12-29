@@ -438,6 +438,16 @@ def test_live_http_identity():
         check(status == 403 and body.get('error') == 'capability_denied',
               'USB mode change requires the usb:access capability (%s %s)'
               % (status, body.get('error')))
+        # Recorder playback must not reuse Gallery's privileged storage route.
+        # A token bound to another app cannot read a Recorder WAV, and an
+        # unauthenticated request is refused before any file access.
+        get = urllib.request.Request(base + '/api/v1/recorder/file?path=%2FVoiceRecordings%2Ftest.wav')
+        try:
+            urllib.request.urlopen(get, timeout=10)
+            status = 200
+        except urllib.error.HTTPError as exc:
+            status = exc.code
+        check(status == 401, 'unauthenticated Recorder media request is 401 (%s)' % status)
     finally:
         server.shutdown()
         os.unlink(secret_file.name)
