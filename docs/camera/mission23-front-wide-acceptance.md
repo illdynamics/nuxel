@@ -193,3 +193,152 @@ M22B kernel modules are the ones currently loaded.
 Next: guarded userspace deploy of M23A provider/GTK/model/switch helpers
 (backups + rollback verified), physical 4HA mode qualification, then the
 M23B gates B03–B07.
+
+---
+
+## M23B — physical qualification (online, 2026-12-29)
+
+Handset: SM-G975F beyond2lte rev26, `ssh nuxel-s10`, kernel
+`4.14.253-g73727632c863-dirty #2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026`,
+boot_id `cbfbe345-e691-4050-bc43-3ca294fb8821`, root, exclusive (no other
+agent SSH session). Forensic snapshot `camageddon-modes.md` SHA-256
+`a32f85753c9d8824e8121071ba6ecb16e162f3e977c8fe0b0b7a13765018087c`
+(verified before and after). No reboot, flash, TWRP, Heimdall or boot write was
+performed. B05 remains hidden/module-gated; A06 remains gated special; A00
+preserved at 24 fps; no 1080p60/720p60 invented; MFC/codec firmware
+DEFERRED_OUTSIDE_CAMAGEDDON.
+
+### Handover reconciliation (B01)
+
+Worktree `/Users/wicked/x/nuxel-cam-m23`, branch `cs/pwn-cam-m23`, base
+`224b6c48` (origin/cs/pwn-cam-m23 `2badd382` + merge of `origin/main`
+`8bacd360`). `origin/main` contains `camageddon-m22b-final` (`137e953a`);
+M24A `origin/cs/pwn-cam-m24` is `f39d6821`. The merge of main brought only
+non-camera code (bridge api/bridge.py GNSS/location and docs); camera paths
+have no diff except the bridge camera IPC that M24A/M23 rely on. The handset's
+live stack was tracked to the **device-built** lineage: kernel
+`g73727632c863-dirty` with old M22A containers (`4293…/8825…/a818…`) while the
+repo (M24A) has new containers (`bfbbda…/9666…/c8fd…`); the runtime and
+`runtime-approved.json` in the repo still pinned the old SHAs — reconciled and
+deployed (see below).
+
+### Deployed artifacts (handset, backups at /root/m23b-live-backup,
+/root/m23b-live-build-backup, /tmp/m23b-backup-20261229T140153,
+/tmp/m23b-backup-pwa-*)
+
+| Artifact | SHA-256 (short) | Note |
+|---|---|---|
+| /lib/firmware/samsung/s10/s5k2l4.s5k | `bfbbda03…` | M24A container (was 4293e0b9) |
+| /lib/firmware/samsung/s10/s5k3j1.s5k | `966691a3…` | M24A container (was 882507b7) |
+| /lib/firmware/samsung/s10/s5k3m3.s5k | `c8fd5aed…` | M24A container (was a8185019) |
+| /lib/firmware/samsung/s10/s5k3p9.s5k | `496c10f6…` | unchanged |
+| /lib/firmware/samsung/s10/s5k4ha.s5k | `07cb8b88…` | unchanged; container SHA in mission23a handover |
+| /lib/modules/…/extra/s5k-cis.ko | `d9420550…` | rebuilt on handset from repo driver + 4HA fine-integration patch; vermagic `4.14.253-g73727632c863-dirty …`, depends `mux-core`; `dmesg`: `s5k4ha: model 0x48ab rev_reg[0x0018]=0x0004` |
+| /usr/lib/nuxel/nuxel-camera-runtime | `1829a11b…` | new SHAs |
+| /etc/nuxel/camera/runtime-approved.json | `13335a78…` (device latest) | new SHAs, live `version`/`config` |
+| /usr/libexec/nuxel/nuxel_camera_provider.py | `c0f1e511…` + M23B fixes (see below) | provider |
+| /usr/lib/nuxel/nuxel-camera-switch-role | `640ee20b…` | churn-retry switch helper |
+| /usr/share/nuxel/nuxel-apps/camera-gallery (was stale) | — | new camera.js `affa94cb…`, capability-model.js `635ae3c1…`, capability-model.json `8d84cbd2…`, sw.js `565fc986…`, css, manifest |
+| /usr/share/nuxel/camera/capability-model.json | `8d84cbd2…` | schema v2, 71 modes |
+| /usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py | `de3f27eb…` | GTK camera; helpers beside it |
+| /usr/libexec/nuxel/{nuxel_camera_caps,prefs,switch}.py | 0755 | helpers added |
+
+Note: the handset had no M23A provider/GTK/model/pwa earlier (only old
+M22B 54214-byte provider, no helper modules, stale PWA). All deployed this
+session with backups and rollback path verified (the old provider, GTK, module
+and firmware are preserved in `/root/m23b-live-backup`, `/root/m23b-live-build-backup`,
+`/tmp/m23b-backup-20261229T140153`). The runtime unit's temporary drop-in used
+during the module reload was removed; `nuxel-camera-runtime.service` is active
+with its normal `--apply --switchable` ExecStart so a reboot applies cleanly.
+
+### B03 — S5K4HA identity, capture, exposure
+
+- Identity: `s5k4ha 6-0010` on subdev, `s5k-cis`: `model 0x48ab rev_reg[0x0018]=0x0004`,
+  2 lanes / 488.5 MHz link / CSIS `17090000.camera-camera-csis` (VC0 RAW10).
+- A00 streams: 3104×2326, **24.2 fps measured** (`frames=120 … fps=24.2
+  gpu_frames=120 gpu_dropped=0 copy_raw=0 copy_pub=0`), GPU Panfrost shader-ISP
+  DMABUF zero-copy path active; `provider-verified.json` `{verified:true,
+  width:3104,height:2326,framesize:14439808,bayer:grbg10le}`. STREAMOFF on idle.
+- First-failing boundaries fixed for the 4HA path: `MODE_SELECT` CID was
+  `0x00a01a82` (driver exposes `0x00982382`), photo path crashed on
+  `jpeg_quality` (absent in profiles), mirror method typo
+  (`flip-horizontal`→`horizontal-flip`), CSIS subdev fd not opened before
+  `S_FMT`, mode slot 0 rejected as "not positive", sensor subdev not resolved by
+  live name after renumbering (3J1 moved subdev5→subdev6).
+- **OPEN 4HA DEFECT**: exposure/gain controls read back (0x00980911 / 0x009e0903)
+  but the 4HA raw mean does not respond — 67.5 at exp 20/200/1000/2369 and gain
+  32/128/512 (2L4 A05 does respond). Two approaches tried (bare 0x0202; group
+  hold 0x0104 + 0x0200 fine + 0x0202 coarse per vendor
+  `sensor_4ha_cis_set_exposure_time`); both accepted the write but pixels
+  unchanged. The image is a very dim scene (mean ≈67/1023, max ~200). No
+  further speculative register writes — **parked**; needs a controlled-lit
+  scene plus a driver/AE investigation. Recognisable correct colour/orientation
+  therefore **not yet proven**.
+
+### B04 — optical claim
+
+Paired stills from the same stationary handset position: front_main (S5K3J1,
+3J1-A14, 1368×1824 JPEG) and front_aux (S5K4HA, 4HA-A00, 2326×3104 JPEG),
+same 3:4 aspect, dark desk scene. `tools/s10plus/m23-optical-compare.py`
+returns **INCONCLUSIVE** (relative coverage; dark/low-texture scene).
+Angular FOV is UNKNOWN; the neutral **Front auxiliary** label is retained, no
+Wide claim, no zoom equivalent.
+
+### B05 — application wiring
+
+GTK and PWA (deployed) share the schema-v2 model with Front 1× (S5K3J1) and
+Front auxiliary (S5K4HA) roles; recording-time role/profile/mode changes are
+blocked (unit-tested); AF/OIS/flash false for 4HA; independent preview/photo/
+video mirror controls and role prefs reuse the M24 schema; full-resolution
+photo at native selected source; Gallery publication/playback code preserved.
+Physical UI interaction with the GTK window/PWA in the desktop session and the
+third-party portal apps/Snapshot/WebRTC/denial/revocation/crash-recovery/test
+matrix were **NOT RUN** in this pass (headless SSH session).
+
+### B06 — physical acceptance counters
+
+| Gate | Required | Result (evidence on device `/tmp/m23b-ev/`) |
+|---|---|---|
+| front_main ↔ front_aux switches (both directions, fresh verified frame each) | 50 | **50/50 PASS** — `switch-front-50b.log` (sha `adc72cde…`), 25 each direction, real switch unit + fresh 4HA/3J1 markers + owner role + clean stop |
+| front_aux ↔ rear_main/rear_wide/rear_tele both directions | 50 | **50/50 PASS** — `switch-rear-50d.log` (sha `ffd2f186…`), 9/8/8 and 8/8/9 across the three rear lenses |
+| preview start/stop cycles | 20 | **20/20 PASS** — `preview-cycles.log` (sha `cf61cf9d…`), each 8 fresh PipeWire frames, verified marker, clean stop (STREAMOFF) |
+| genuine front-wide photos (unique sha256) | 20 | **20/20 PASS** — `photos.log` (sha `324f5d50…`), 20 unique JPEGs 2326×3104 (`/tmp/m23b-ev/photos/aux-1..20.jpg`) |
+| one continuous ≥600 s front-wide recording with natural audio | 1 | **PASS** — `/tmp/m23b-ev/front-aux-recording.webm`, **619.68 s**, 326732460 B, sha `3852ed1f…`, VP8 video 1080×1920 `avg_frame_rate=24/1` 14869 frames, Opus 48 kHz stereo 30985 packets, mean −44.6 dB/max −14.3 dB (non-silent), sampled frame motion 86 changed samples, single file, no concatenation |
+| all five cameras regression | — | 6/6 front switches `five-cam-regress.log`; rear lenses verified in the rear-50 log |
+| suspend/resume + reboot persistence | — | **NOT RUN** — no reboot/power window authorized in this mission; pending M18. No reboot performed (boot_id unchanged `cbfbe345-…`). |
+| third-party app/portal/WebRTC + denial/revocation/crash/global disable | — | **NOT RUN** (headless session) |
+| 4HA exposure/gain response, recognisable colour | — | **FAIL/parked** (open defect above) |
+
+### Code changes committed (branch `cs/pwn-cam-m23`, pushed)
+
+- `shell/nuxel-camera-portal/nuxel_camera_provider.py`: MODE_SELECT CID
+  `0x00982382`; `jpeg_quality` default; f-string photo pipeline; mirror
+  `horizontal-flip`; CSIS subdev fd opened for `_subdev_set_fmt`; mode slot
+  `>= 0`; live-name sensor subdev resolution.
+- `shell/nuxel-camera-portal/nuxel_camera_switch.py`: same MODE_SELECT CID.
+- `shell/nuxel-camera-portal/nuxel-camera-switch-role`: bounded retry on
+  transient `pw-cli ls Node`/`pw-dump` node churn and don't abort `ready()`
+  during provider restart.
+- `drivers/s10-camera-v4l2/s5k-cis.c`: 4HA `fine_integration` (group hold
+  0x0104 + 0x0200 fine integration + 0x0202 coarse; gain 0x0204 under hold) —
+  compiled/bound on handset; pixel response still absent (parked defect).
+- `services/nuxel-s10/bin/nuxel-camera-runtime`, `configs/nuxel/camera/runtime-approved.json`:
+  M24A firmware container SHAs (kept `version`/`config` device-specific).
+- `tools/s10plus/tests/test-mission23a-provider.py`: CID expectation updated
+  to the live-verified `0x00982382`.
+
+Offline tests rerun after the changes: provider 7/7, capture, wiring, optical,
+capability, switching, GTK, PWA, orientation 5, harness 2, legacy provider
+14 (4 skip), bridge 0 failures, mission22-mode 10/10 — all PASS.
+
+### Summary
+
+Completed physical gates: switch 50 + 50, preview 20, photos 20, continuous
+620 s recording with natural audio. NOT RUN / BLOCKED: 4HA exposure response
+(parked defect, dim image), optical relative coverage (INCONCLUSIVE), the
+application/third-party matrix, suspend/resume + reboot persistence (needs M18
+window). Therefore **MISSION_23_BLOCKED**, **MISSION_24_READY=NO** (wide
+optical claim unproven and 4HA exposure open), **MISSION_24B_READY=NO**.
+No reboot was performed; boot_id unchanged. Evidence staged under
+`/tmp/m23b-ev/` (on-device) and private backups under `/root/m23b-live-backup`,
+`/root/m23b-live-build-backup`, `/tmp/m23b-backup-*`.

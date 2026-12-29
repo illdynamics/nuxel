@@ -83,3 +83,35 @@ shared model, switching/rollback, profiles, independent config, mirrors, prefs,
 GTK/PWA logic + parity wiring, branding, contracts, permissions, packaging.
 Pending physical: everything above marked PENDING_PHYSICAL_QUALIFICATION in the
 gates JSON and handover lists here.
+
+---
+
+## M23B append (2026-12-29) — actual online results handed to M24B
+
+Branch `cs/pwn-cam-m23`; fixes committed after this document (see
+`docs/camera/mission23-front-wide-acceptance.md` M23B section). Handset
+SM-G975F rev26, kernel `4.14.253-g73727632c863-dirty #2`, boot_id
+`cbfbe345-e691-4050-bc43-3ca294fb8821` (unchanged; no reboot). Deployed:
+M24A firmware containers (`bfbbda03…` 2L4, `966691a3…` 3J1, `c8fd5aed…` 3M3),
+rebuilt on-handset `s5k-cis.ko` `d9420550…` (vermagic matched, `depends mux-core`,
+4HA `model 0x48ab rev_reg[0x0018]=0x0004`), new runtime/approved SHAs, provider
+with M23B fixes, GTK `de3f27eb…`, PWA camera-gallery assets. Backups:
+`/root/m23b-live-backup`, `/root/m23b-live-build-backup`,
+`/tmp/m23b-backup-20261229T140153`, `/tmp/m23b-backup-pwa-*`.
+
+Physical evidence (device `/tmp/m23b-ev/`): 50/50 front↔front switches
+(`switch-front-50b.log`), 50/50 front↔rear across all 3 rear lenses
+(`switch-rear-50d.log`), 20/20 preview start/stop (`preview-cycles.log`),
+20/20 unique 4HA-A00 photos (`photos.log`), one continuous 619.68 s VP8+Opus
+recording with natural audio (`front-aux-recording.webm`, 326732460 B, sha
+`3852ed1f…`, 14869 video frames @24fps, Opus 48 kHz stereo non-silent). 4HA A00
+measured 24.2 fps, 3104×2326, GPU Panfrost DMABUF zero-copy. Paired optical
+comparison INCONCLUSIVE (dark scene); neutral **Front auxiliary** label kept.
+**Open for M24B/M12**: 4HA exposure/gain controls accepted (read back) but the
+4HA raw image does not respond (mean ≈67/1023 across exp 20–2369, gain 32–512;
+2L4 responds); needs controlled-lit scene + sensor/driver AE investigation
+(two approaches parked). NOT RUN: portal/third-party/Snapshot/WebRTC, denial/
+revocation/global-disable/crash-recovery, suspend/resume + reboot persistence
+(no power window authorized — pending M18). `MISSION_23_BLOCKED`,
+`MISSION_24_READY=NO`, `MISSION_24B_READY=NO`. Healthy idle state restored:
+provider inactive, runtime active, role `rear_main`, boot_id unchanged.

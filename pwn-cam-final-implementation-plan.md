@@ -1332,3 +1332,26 @@ fresh temp root (two install defects fixed); reference runtime DTBO built
 `docs/camera/mission23a-r3-checkpoint.md`,
 `docs/camera/mission23a-r3-build-manifest.md`. Handset access 0;
 `PHYSICAL_TESTS_RUN=0`; M23B remains NOT RUN.
+
+---
+
+## M23B append (2026-12-29) — Penguin Wide Selfie, online qualification
+
+Branch `cs/pwn-cam-m23`, fixes committed (MODE_SELECT CID 0x00982382, photo
+path, subdev resolve, switch-helper churn retry, 4HA fine-integration patch,
+runtime/approved new container SHAs). Handset SM-G975F rev26
+`4.14.253-g73727632c863-dirty #2`, boot_id `cbfbe345-…` unchanged (no reboot).
+Deployed M24A containers + rebuilt `s5k-cis.ko` `d9420550…` + runtime/approved
++ GTK/PWA/model; backups in `/root/m23b-live-backup`, `/root/m23b-live-build-backup`,
+`/tmp/m23b-backup-*`.
+
+Physical results: 50/50 front↔front switches, 50/50 front↔rear switches (all
+3 rear lenses), 20/20 preview start/stop, 20/20 unique 4HA-A00 photos,
+620 s continuous VP8+Opus recording with natural audio (619.68 s, 14869
+frames @24fps, Opus 48 kHz stereo) — all PASS. 4HA A00 measured 24.2 fps,
+3104×2326, GPU DMABUF zero-copy. Open: 4HA exposure/gain control accepted but
+pixels unresponsive (dim scene, parked); optical relative coverage INCONCLUSIVE
+(neutral Front auxiliary label retained); portal/third-party/denial/revocation
+matrix and suspend/reboot persistence NOT RUN. Formal status
+**MISSION_23_BLOCKED**; **MISSION_24_READY=NO**; **MISSION_24B_READY=NO**.
+Full detail: `docs/camera/mission23-front-wide-acceptance.md` (M23B section).
