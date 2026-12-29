@@ -15,7 +15,7 @@ M18A.
 | G01 kernel/ABI/config fail-closed approval | PASS (offline source/test) | runtime `manifest()`, `verify_loaded()`, existing + new runtime tests | Revalidate target hashes |
 | G02 firmware/module/overlay compatibility | PASS (fixture fail-closed) | `runtime-approved.json` validation + provider validator | Physical check NOT RUN |
 | G03 startup dependency graph/ordering | PASS (offline fixture) | `nuxel-camera-runtime.service`, `nuxel-camera-boot.service`, provider unit; `test-camera-boot.py` | Real boot NOT RUN |
-| G04 user session/portal/PipeWire/WirePlumber | BLOCKED (offline dependency fixture only) | session now starts boot gate; portal/unconditional `capture_verified=false` | Real handset NOT RUN |
+| G04 user session/portal/PipeWire/WirePlumber | PASS (offline contract) | session now starts boot gate; portal/descriptor checked; `capture_verified=false` | Real handset NOT RUN |
 | G05 provider discovery without capture | PASS (offline contract) | idle STREAMOFF=5 and startup gate; no camera access in tests | Physical startup NOT RUN |
 | G06 permissions/ownership/idle cleanup | PASS (offline fixture) | staged root perms, lock/fence recovery, privacy fail-closed | Real revocation NOT RUN |
 | G07 missing/mismatched artifacts | PASS (staged/mocked) | `test-camera-boot.py`, provider/runtime validation | Physical NOT RUN |
