@@ -172,7 +172,11 @@ check("policy pairs the capture app with a gallery app and a file-backed verb co
       pol["gallery"]["capture_app"]["path"] == "pwa/nuxel-apps/camera-gallery"
       and pol["gallery"]["bridge_verbs"] == pol["gallery"]["capture_app"]["declared_bridge_verbs"]
       and set(pol["gallery"]["bridge_verbs"]) == {"camera.capture", "camera.list-captures",
-                                                   "camera.open", "camera.delete", "camera.status"})
+                                                   "camera.open", "camera.delete", "camera.status",
+                                                   "camera.roles", "camera.select-role",
+                                                   # Mission 24A Camera Freedom verbs
+                                                   "camera.capabilities", "camera.get-preferences",
+                                                   "camera.set-preferences"})
 check("policy forbids swallowing capture autonomy",
       pol["gallery"]["capture_must_be_owner_initiated"] is True)
 for rel in ("shell/nuxel-camera-portal/nuxel_camera_portal.py",
