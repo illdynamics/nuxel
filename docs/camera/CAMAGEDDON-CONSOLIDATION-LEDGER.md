@@ -347,3 +347,26 @@ remains open; details in physical acceptance §11.3–11.6.
 ## M22B R6 checkpoint — 2026-12-28
 
 See [R6 delta ledger](mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.
+
+## M22B R11 checkpoint — 2026-12-29 (FLASHBRAIN, final finisher)
+
+See [R11 delta ledger](mission22b-r11-delta-ledger.md). On the preserved corrected
+R9D kernel `4.14.253-g73727632c863-dirty #2` (boot ID `cbfbe345-e691-4050-bc43-3ca294fb8821`,
+no reboot, no flash, no TWRP) R11 closed every remaining inherited RAW gate:
+
+- Module-parameter blocker: `rear_main_60`/`maximum_modes` are `module_param(..., 0444)`
+  and copied into `modes[].stream_mode` only at probe. A clean reload
+  (`stop provider → rmmod exynos9820-csis,s5k-cis → modprobe s5k-cis rear_main_60=1
+  maximum_modes=1 → modprobe exynos9820-csis → start runtime/provider`) was used, never forced.
+- RAW **457/457** gates, **60/60** streamable modes fully qualified (2L4-A00 ENUM_ONLY excluded by design):
+  2L4-A01 `lens_transitions`; 4HA-A06 `cycles_20`,`immediate_restarts_10`,`transitions_30_60`,
+  `lens_transitions`; 3M3-A06 all seven gates with the exact R7 CIS/CSIS pair
+  (`4d3c3bc3`,`06833864`) — no reset/panic. 3M3-A07 requalified too.
+- Recording: bridge `--max-seconds` raised 300→bounded 900 (tracked + deployed
+  `fce59b43…`). 10/10 CameraPWA REST lifecycle cycles PASS; 60 s PASS; 600 s PASS
+  (599.61 s, 310 MB, VP8 1080p + Opus 48 kHz stereo, 0 decode errors, monotonic PTS).
+- Production restored: `rear_main_60=N maximum_modes=N`, baseline modules, five-camera
+  switch regression PASS, recording smoke PASS, Wi-Fi/ZeroTier/USB SSH active, no leak.
+- M22B completion: every mandatory gate closed; see the R11 ledger for the residual
+  out-of-scope items (1080p60 unavailable under the 30 fps guard; MFC/FIMG2D deferred;
+  2L4-A00 ENUM_ONLY by design).
