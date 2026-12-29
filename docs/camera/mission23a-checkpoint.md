@@ -34,3 +34,26 @@ prerequisites, scene, guard and rollback checklist in
 `docs/camera/mission23b-physical-handover.md` before any separate M23B run.
 Do not mark B05 available until read-only EEPROM module identity/compatibility
 and explicit matching authorization. Do not start M23B from this checkpoint.
+
+## R2 Flashbang append
+
+Kernel modules for `f7194c1d15ed` built and ABI-verified on the isolated host
+(recipe `docs/camera/mission23a-r2-build-recipe.sh`, manifest
+`docs/camera/mission23a-r2-build-manifest.md`); commit `docs/camera/mission23a-r2-*`.
+All local suites pass (M22 10/10; M23/M24/capture/wiring/provider/orientation
+green). Remaining offline blockers: genuinely linked Linux ARM64 `nuxel-isp`
+(no aarch64 Linux sysroot on this macOS host) and rev26 runtime DTBO (needs
+operator live FDT; S-Boot rejects recompiled DTBO). Next on a Linux build host
+with the pinned source + aarch64 pipewire/libcrypto sysroot:
+
+```sh
+aarch64-linux-gnu-gcc -O2 -pthread -o /tmp/nuxel-isp shell/nuxel-camera-portal/nuxel-isp.c \
+  $(pkg-config --cflags --libs libpipewire-0.3 libcrypto) -I shell/nuxel-camera-portal
+aarch64-linux-gnu-readelf -h /tmp/nuxel-isp | grep -E 'Machine|Class'
+python3 kernel/s10plus/dts/merged/mk_runtime_overlay.py --live-tree <live.dts> \
+  kernel/s10plus/dts/nuxel-camera-v4l2.dtso /tmp/runtime.dtbo
+```
+
+Then M23B checks module vermagic against the handset (the host build disabled
+only `BCM4375`/`BCMDHD_PCIE` to link `vmlinux`), rebuilds if needed, stages,
+and runs `PHYSICAL_TESTS_RUN=0 -> M23B` checklist unchanged.

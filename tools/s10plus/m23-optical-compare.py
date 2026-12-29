@@ -104,14 +104,89 @@ def validate_pair(meta_a, meta_b, a, b):
         raise PairError('exposure mismatch at cross-camera boundary')
 
 
-def central_correspondence(a, b, fx, fy, x0, y0, x1, y1):
-    # Verify one rigid scale containing a reference patch, not independent
-    # stretching.  This is a diagnostic; it does not derive a FOV angle.
-    wa, ha, pa = a; wb, hb, pb = b
-    ax, ay = int((x0+x1) * fx / 2), int((y0+y1) * fy / 2)
-    bx, by = ax * wb // wa, ay * hb // ha
-    pa = pa[(ay*wa+ax)*3:(ay*wa+ax)*3+3]; pb = pb[(by*wb+bx)*3:(by*wb+bx)*3+3]
-    return pa, pb
+def _thumb(path, size=(32, 24)):
+    """Grayscale luminance thumbnail of a decoded PNG, for relative coverage only."""
+    w, h, rgb = read_png(path)
+    tw, th = size
+    out = []
+    for ty in range(th):
+        y0, y1 = ty * h // th, max(ty * h // th + 1, (ty + 1) * h // th)
+        for tx in range(tw):
+            x0, x1 = tx * w // tw, max(tx * w // tw + 1, (tx + 1) * w // tw)
+            total = n = 0
+            for y in range(y0, y1):
+                row = y * w * 3
+                for x in range(x0, x1):
+                    i = row + x * 3
+                    total += (299 * rgb[i] + 587 * rgb[i+1] + 114 * rgb[i+2]) // 1000
+                    n += 1
+            out.append(total / max(1, n))
+    return w, h, out
+
+
+def relative_coverage(a_path, b_path, steps=101):
+    """Synthetic relative coverage diagnostic (no angular FOV claim).
+
+    Finds the isotropic scale s at which image B (S5K3J1 narrow reference)
+    best matches image A (S5K4HA) across a 24x18 luminance thumbnail, keeping
+    B inside its frame for every sampled cell.  s>1 means a scene point sits
+    closer to B's centre than A's (A sees more scene -> wider); s<1 narrower.
+    """
+    a = _thumb(a_path); b = _thumb(b_path)
+    wa, ha, la = a; wb, hb, lb = b
+    tw, th = 32, 24
+    # sample interior 24x18 cells so a 1.0 scale always stays inside B
+    iw, ih = 24, 18
+    ox, oy = (tw - iw) // 2, (th - ih) // 2
+    best = None; scores = []
+    for i in range(steps):
+        scale = 0.5 + 1.0 * i / (steps - 1)
+        err = 0.0
+        for ty in range(ih):
+            v = (oy + ty + 0.5) / th - 0.5
+            by = int(round((v * scale + 0.5) * th - 0.5))
+            if not 0 <= by < th: err = None; break
+            for tx in range(iw):
+                u = (ox + tx + 0.5) / tw - 0.5
+                bx = int(round((u * scale + 0.5) * tw - 0.5))
+                if not 0 <= bx < tw: err = None; break
+                err += abs(la[(oy + ty) * tw + ox + tx] - lb[by * tw + bx])
+            if err is None: break
+        if err is not None:
+            err /= iw * ih
+            # tiny regulariser: among exact pixel ties prefer scale nearest 1.0
+            objective = err + 0.001 * abs(scale - 1.0)
+            scores.append((scale, err))
+            if best is None or objective < best[1]: best = (scale, err)
+    if best is None:
+        return {'verdict': 'INCONCLUSIVE', 'reason': 'no overlapping scale',
+                'physical_fov': 'UNKNOWN'}
+    scale, mean_err = best
+    # A true correspondence has an error minimum clearly below the mean
+    # error of all other candidate scales; a flat profile is inconclusive.
+    alternatives = [e for s2, e in scores if abs(s2 - scale) > 1e-9]
+    margin = (sum(alternatives) / len(alternatives) - mean_err) if alternatives else 0.0
+    if mean_err > 62 or margin < 1.0:
+        return {'verdict': 'INCONCLUSIVE', 'reason': 'no low-error rigid correspondence',
+                'scale': scale, 'mean_luma_error': round(mean_err, 2),
+                'scale_error_margin': round(margin, 2),
+                'physical_fov': 'UNKNOWN'}
+    if abs(scale - 1.0) <= 0.01:
+        # A flat/featureless scene has no contrast to establish equality.
+        spread = max(la) - min(la)
+        if spread < 20:
+            return {'verdict': 'INCONCLUSIVE', 'reason': 'flat scene, no contrast',
+                    'scale': scale, 'mean_luma_error': round(mean_err, 2),
+                    'physical_fov': 'UNKNOWN'}
+        verdict = 'EQUAL_OR_UNRESOLVED'
+    elif scale > 1.0:
+        verdict = 'WIDER_THAN_FRONT_MAIN'
+    else:
+        verdict = 'NARROWER_THAN_FRONT_MAIN'
+    return {'verdict': verdict, 'relative_coverage_ratio': round(scale, 3),
+            'mean_luma_error': round(mean_err, 2), 'overlap_cells': iw * ih,
+            'method': 'isotropic shared-scene scale, 32x24 luminance thumbnail',
+            'physical_fov': 'UNKNOWN'}
 
 
 def compare(a_path, ma_path, b_path, mb_path):
@@ -122,11 +197,14 @@ def compare(a_path, ma_path, b_path, mb_path):
     if (ma.get('file_role'), mb.get('file_role')) != ('s5k4ha', 's5k3j1'):
         raise PairError('a must be S5K4HA and b must be S5K3J1; swapped inputs rejected')
     validate_pair(ma, mb, a, b)
-    if a[:2] != b[:2]: raise PairError('processed dimensions differ; normalize without crop first')
-    # Report scale by explicit shared geometry; no sensor FOV in output.
+    if abs(a[0]/a[1] - b[0]/b[1]) > 0.01: raise PairError('processed aspect differs; normalize without crop first')
+    coverage = relative_coverage(a_path, b_path)
+    # No angular FOV claim: only the relative coverage diagnostic above.
     return {'status': 'SYNTHETIC_OR_OFFLINE_PAIR_ONLY',
             'physical_fov': {'s5k3j1': 'UNKNOWN', 's5k4ha': 'UNKNOWN'},
-            'wider_than_front_main': 'UNVERIFIED', 'headline': 'Front auxiliary',
+            'relative_coverage': coverage,
+            'wider_than_front_main': 'UNVERIFIED' if coverage['verdict'] != 'WIDER_THAN_FRONT_MAIN' else 'PAIR_COVERAGE_DIAGNOSTIC_ONLY',
+            'headline': 'Front auxiliary',
             'a_sha256': hashlib.sha256(pathlib.Path(a_path).read_bytes()).hexdigest(),
             'b_sha256': hashlib.sha256(pathlib.Path(b_path).read_bytes()).hexdigest(),
             'dimensions': list(a[:2]), 'pair_metadata': [ma, mb]}

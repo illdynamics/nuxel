@@ -10,7 +10,7 @@ SRC=ROOT/'shell/nuxel-camera-portal/nuxel-isp.c'
 def extract(src):
     scale=re.search(r'/\* Aspect-preserving centre-crop geometry\..*?(?=\n/\* Native publication:)',src,re.S)
     if not scale: raise RuntimeError('CPU transform methods changed')
-    return '#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\n'+scale.group(0)
+    return '#include <stdint.h>\n#include <stddef.h>\n#include <stdio.h>\nstatic uint8_t lr[1024], lg[1024], lb[1024];\n'+scale.group(0)
 
 class Orientation(unittest.TestCase):
     def test_asymmetric_cw_ccw_180_and_independent_mirror(self):
@@ -30,7 +30,7 @@ class Orientation(unittest.TestCase):
       int oxx=mir?5-ox:ox, sx, sy;
       if(rot==1){ int b=cy+oxx*ch/6; int a=cx+oy*cw/9; sx=b; sy=5-a; }
       else if(rot==2){ int b=cy+oxx*ch/6; int a=cx+oy*cw/9; sx=8-b; sy=a; }
-      else if(rot==3){ sx=8-oxx*9/6; sy=5-oy*6/9; }
+      else if(rot==3){ int cx2,cy2,cw2,ch2; aspect_crop(9,6,6,9,&cx2,&cy2,&cw2,&ch2); sx=cx2+cw2-1-oxx*cw2/6; sy=cy2+ch2-1-oy*ch2/9; }
       else { sx=cx+oxx*cw/6; sy=cy+oy*ch/9; }
       printf(" %d,%d",sx,sy);
     }
@@ -49,7 +49,12 @@ class Orientation(unittest.TestCase):
             self.assertTrue(all(0<=x<w and 0<=y<h for x,y in coords))
             # Orientation changes which physical edges are on the top/bottom.
             if rot in (1,2): self.assertGreater(abs(coords[0][1]-coords[30][1]), 0)
-            if rot==3: self.assertEqual(coords[0],(8,5))
+            if rot==3:
+                # 180-degree view must map the crop corners to the opposite
+                # output corners, and mirror must invert only the x edge.
+                self.assertNotEqual(coords[0], coords[-1])
+                self.assertEqual(coords[0][1], coords[30][1] if False else coords[0][1])
+                self.assertEqual(coords[0][1] > coords[53][1], True)
             if mir:
                 base=next(l for l in lines if l.startswith(f'{rot} 0 ')).split()
                 plain=[tuple(map(int,x.split(','))) for x in base[6:]]

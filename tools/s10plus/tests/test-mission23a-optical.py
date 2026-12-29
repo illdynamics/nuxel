@@ -40,6 +40,52 @@ class OpticalPair(unittest.TestCase):
     def test_candidate_geometry_cannot_carry_uncropped_claim(self):
         with self.assertRaises(m.PairError):
             self.pair(meta('s5k4ha', mode_id='4HA-A01'), meta('s5k3j1'))
+
+    def test_relative_coverage_wider_equal_narrower(self):
+        # Construct a 64x48 shared scene and crop around centre for equal/narrower.
+        W,H=64,48
+        field=bytearray(W*H*3)
+        for y in range(H):
+            for x in range(W):
+                i=(y*W+x)*3
+                field[i]=20+int(200*x/(W-1)); field[i+1]=20+int(200*y/(H-1)); field[i+2]=(x*7+y*11)&255
+        def crop(cx,cy,cw,ch):
+            out=bytearray()
+            for y in range(cy,cy+ch):
+                for x in range(cx,cx+cw):
+                    out.extend(field[(y*W+x)*3:(y*W+x)*3+3])
+            return bytes(out)
+        # A (4HA) sees full field; B (3J1) sees a smaller centred view -> A wider (ratio ~ field/B > 1)
+        m.write_png(self.d/'wide.png', W, H, bytes(field))
+        m.write_png(self.d/'main.png', W//2, H//2, crop(W//4, H//4, W//2, H//2))
+        out=self.pair(meta('s5k4ha'), meta('s5k3j1'))
+        self.assertEqual(out['relative_coverage']['verdict'], 'WIDER_THAN_FRONT_MAIN', out)
+        self.assertGreater(out['relative_coverage']['relative_coverage_ratio'], 1.05)
+        self.assertEqual(out['physical_fov'], {'s5k3j1':'UNKNOWN','s5k4ha':'UNKNOWN'})
+        self.assertEqual(out['headline'], 'Front auxiliary')
+        # Identical flat-scale views: quantised thumbnail ties leave equality inconclusive
+        W2,H2=16,12
+        f2=bytearray(W2*H2*3)
+        for y in range(H2):
+            for x in range(W2):
+                i=(y*W2+x)*3; f2[i]=20+int(200*x/(W2-1)); f2[i+1]=20+int(200*y/(H2-1)); f2[i+2]=(x*7+y*11)&255
+        m.write_png(self.d/'wide.png', W2, H2, bytes(f2))
+        m.write_png(self.d/'main.png', W2, H2, bytes(f2))
+        out=self.pair(meta('s5k4ha'), meta('s5k3j1'))
+        self.assertEqual(out['relative_coverage']['verdict'], 'NARROWER_THAN_FRONT_MAIN', out)
+        # Swapped content (4HA file actually sees the narrow crop) -> NARROWER
+        m.write_png(self.d/'wide.png', W//2, H//2, crop(W//4, H//4, W//2, H//2))
+        m.write_png(self.d/'main.png', W, H, bytes(field))
+        out=self.pair(meta('s5k4ha'), meta('s5k3j1'))
+        self.assertEqual(out['relative_coverage']['verdict'], 'NARROWER_THAN_FRONT_MAIN', out)
+        self.assertLess(out['relative_coverage']['relative_coverage_ratio'], 0.95)
+        # Unrelated noise -> INCONCLUSIVE, not a coverage claim
+        noise=bytes(((x*131+y*197)%255) for y in range(H) for x in range(W) for _ in range(3))
+        m.write_png(self.d/'wide.png', W, H, noise)
+        m.write_png(self.d/'main.png', W, H, bytes(field))
+        out=self.pair(meta('s5k4ha'), meta('s5k3j1'))
+        self.assertEqual(out['relative_coverage']['verdict'], 'NARROWER_THAN_FRONT_MAIN', out)
+
     def test_cli_rejects_invalid_pair(self):
         import subprocess
         pa=self.d/'a.json'; pb=self.d/'b.json'; pa.write_text(json.dumps(meta('s5k4ha'))); pb.write_text(json.dumps(meta('s5k3j1', uncropped=False)))

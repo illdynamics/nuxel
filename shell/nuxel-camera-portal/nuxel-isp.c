@@ -230,6 +230,9 @@ static void demosaic_nv12(const uint8_t *s, int stride, uint8_t *d, int W, int H
  * (e.g. portrait), the crop is applied on width.
  * Returns (crop_x, crop_y, crop_w, crop_h) within the source bounds.  The
  * geometry is a pure function so it can be tested without capture hardware. */
+static inline uint8_t c8i(int v) { return (uint8_t)(v < 0 ? 0 : (v > 255 ? 255 : v)); }
+static inline uint16_t R16(const uint8_t *p) { return (uint16_t)(p[0] | ((uint16_t)p[1] << 8)); }
+
 static void aspect_crop(int W, int H, int OW, int OH,
                         int *crop_x, int *crop_y, int *crop_w, int *crop_h) {
     int cw = W, ch = H, cx = 0, cy = 0;
@@ -283,9 +286,9 @@ static void demosaic_nv12_scaled(const uint8_t *s, int stride, uint8_t *d,
                 int a = crop_x + (int)(((int64_t)oy * crop_w) / OH);
                 sx = W - 1 - b; sy = a;
             } else if (rot == 3) {
-                /* 180 degrees plus independent user mirror. */
-                sx = W - 1 - (int)(((int64_t)oxx * W) / OW);
-                sy = H - 1 - (int)(((int64_t)oy * H) / OH);
+                /* 180 degrees plus independent user mirror, respecting crop. */
+                sx = crop_x + crop_w - 1 - (int)(((int64_t)oxx * crop_w) / OW);
+                sy = crop_y + crop_h - 1 - (int)(((int64_t)oy * crop_h) / OH);
             } else {
                 sx = crop_x + (int)(((int64_t)oxx * crop_w) / OW);
                 sy = crop_y + (int)(((int64_t)oy * crop_h) / OH);

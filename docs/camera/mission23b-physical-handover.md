@@ -132,3 +132,13 @@ must leave FOV UNKNOWN without real samples (no FOV inferred from resolution).
   and prefs persistence, third-party portal/browser/WebRTC, CPU/GPU fallback
   throughput and all harness records. Historical M22/M12/M13 artifacts are
   not inherited as this build's PASS.
+
+## R2 Flashbang addendum
+
+Host kernel-module packaging for `f7194c1d15ed` now exists (manifest
+`docs/camera/mission23a-r2-build-manifest.md`, 9990-symbol Module.symvers, 159
+CRC imports matched, ELF64 AArch64). M23B must still verify the handset
+vermagic/config before loading (host build disabled `BCM4375`/`BCMDHD_PCIE`
+only to link `vmlinux`), build ARM64 `nuxel-isp` on a Linux sysroot, and decide
+the runtime DTBO overlay (`mk_runtime_overlay.py --live-tree`). All physical
+targets above are unchanged; `PHYSICAL_TESTS_RUN=0`.

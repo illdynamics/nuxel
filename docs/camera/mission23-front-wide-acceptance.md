@@ -107,3 +107,50 @@ manifest SHA, 6-0010 / 2-0010 ownership and `s5k-cis.ko`/CSIS ABI; then run
 the physical harness against a single continuous front-wide recording with natural
 audio, paired optics at identical position/aspect/uncropped coverage,
 Wide only after optical proof. All 4HA rows stay UNQUALIFIED until then.
+
+
+## R2 — Flashbang kernel-build finisher (append; supersedes R1 gate 7 note)
+
+- Pinned `kernel/s10plus/.build/src` at `f7194c1d15ed` (Linux 4.14.253, GCC 15.2.0).
+  Reproduced `test-mission22-mode.py` 10/10 after source restore (R1 failures
+  were only the missing scratch tree). All M23/M24 + bridge suites rerun green
+  (unique 11+6+1+7+6+2+1+32+9+14 = 89 Python tests; bridge runner 0 failures).
+  4 legacy GI skips in `shell/nuxel-camera-portal/test-camera-provider.py` were
+  investigated: installed PyGObject + GStreamer typelib and host-built the two
+  native plugins into `/tmp` (no system write); 13 pass / 1 skip remains
+  (`test_native_demosaic_element_prefers_nv12_when_available` needs the system
+  GStreamer plugin registry to load `nuxel*`; a shim for the missing
+  `pipewiresink` element only for host pipeline-string tests). No GI test moved
+  to M23B; the one remaining skip is a host plugin-registry environment gap.
+- Orientation test now executes against production `nuxel-isp.c` transform
+  (added `c8i`/`R16` definitions and fixed 180-degree crop clipping:
+  `sx = crop_x + crop_w - 1 - ...; sy = crop_y + crop_h - 1 - ...`). 1/1 pass,
+  all 4 rotations × 2 mirrors, asymmetric 9×6→6×9; not a physical orientation pass.
+- Optical comparator now computes a reproducible relative coverage diagnostic
+  (isotropic shared-scene scale over a 32×24 luminance thumbnail; wider/equal/
+  narrower/inconclusive; synthetic fixtures in `test-mission23a-optical.py`,
+  6/6 pass). It never claims angular FOV; physical paired evidence remains M23B.
+- Kernel modules: source pin `f7194c1d15ed`, host shims only; full `vmlinux` link
+  -> 9990-symbol `Module.symvers`; mux-core/mux-gpio + 4 camera modules linked
+  with real genksyms CRCs; `KERNEL_MODULE_ABI_VERIFY_OK`, ELF64 little-endian
+  AArch64 REL, vermagic `4.14.253-gf7194c1d15ed-dirty SMP preempt mod_unload
+  modversions aarch64`; imports matched: 37+32+7+83 = 159, 0 mismatches.
+  Config delta for host build: `BCM4375`/`BCMDHD_PCIE` disabled in scratch tree
+  only (unrelated GCC 15 `-Werror=address` in `wl_android.c`), camera config
+  verified by `camera-stage-kernel.py --verify-config`. Details and hashes:
+  `docs/camera/mission23a-r2-build-manifest.md`; recipe
+  `docs/camera/mission23a-r2-build-recipe.sh`; verifier
+  `docs/camera/mission23a-r2-verify-kernel-modules.py`.
+- DTBO: not rebuilt offline — `mk_runtime_overlay.py` needs the operator's
+  read-only live FDT (`--live-tree`, absent); `runtime-overlay-readme.md`
+  documents S-Boot rejecting recompiled DTBO entries. No overlay invented.
+- nuxel-isp: genuinely linked Linux ARM64 binary NOT produced (macOS host, no
+  aarch64 Linux sysroot with pipewire/libcrypto; no VM allowed). Source fix
+  is host-compiled in orientation test. Gate 7 therefore remains **FAIL/BLOCKED**.
+- Staged install (temp root, outside checkout): 12 files, 6 executable,
+  provider/caps/prefs/switch import from temp root, capability model loads
+  71 modes across five roles; reinstall/backups not exercised in shell script
+  (script writes `/usr/libexec`; only explicit temp-root copying was run).
+- Handset access 0, `PHYSICAL_TESTS_RUN=0`. M23B_READY: YES conditional on
+  M23B verifying module vermagic/config against the actual handset, rebuilding
+  `nuxel-isp` ARM64 on a Linux sysroot, and the live DTBO overlay decision.

@@ -49,11 +49,12 @@ class TestPipelineString(unittest.TestCase):
         except (ImportError, ValueError):
             self.skipTest("GStreamer GI bindings unavailable")
         self.assertIsNotNone(appsrc)
-        # The pipeline must demosaic (bayer2rgb), convert to NV12, and publish
-        # a genuine Video/Source camera node (never a videotestsrc).
+        # The pipeline must demosaic (native calibrated ISP or stock
+        # bayer2rgb), output NV12, and publish a Video/Source node.
         desc = pipeline.to_string() if hasattr(pipeline, "to_string") else ""
         if desc:
-            self.assertIn("bayer2rgb", desc)
+            self.assertTrue("bayer2rgb" in desc or "nuxelnv12" in desc, desc)
+            self.assertIn("format=NV12", desc)
             self.assertIn("pipewiresink", desc)
             self.assertIn("appsrc", desc)
 
@@ -166,7 +167,11 @@ class TestMission12Calibration(unittest.TestCase):
             self.skipTest("native nuxel GStreamer plugins not installed on host")
         if has_nv12:
             self.assertTrue(p.demosaic_element(p.DEFAULT_CALIBRATION, "NV12").startswith("nuxelnv12"))
-        self.assertNotIn("black-level=64", p.demosaic_element(p.DEFAULT_CALIBRATION, "RGB"))
+        # Calibrated element must carry the explicit profile values, not a
+        # hardcoded uncalibrated default. (Black is 64 in the fallback profile.)
+        el = p.demosaic_element(p.DEFAULT_CALIBRATION, "RGB")
+        self.assertIn("black-level=%d" % p.DEFAULT_CALIBRATION["black_level"], el)
+        self.assertTrue(el.startswith("nuxel") or el.startswith("bayer2rgb"), el)
 
     def test_pipeline_never_uses_test_pattern(self):
         try:
