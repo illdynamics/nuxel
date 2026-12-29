@@ -109,8 +109,8 @@ case "$DEVICE_KEY" in
 esac
 DEFCONFIG="exynos9820-${BOARD}_defconfig"
 
-KSRC="${NUXEL_ROOT}/kernel/${NUXEL_DEVICE_DIR}/.build/src"
-KOUT="${NUXEL_ROOT}/kernel/${NUXEL_DEVICE_DIR}/.build/out"
+KSRC="${NUXEL_KERNEL_SRC_DIR:-${NUXEL_ROOT}/kernel/${NUXEL_DEVICE_DIR}/.build/src}"
+KOUT="${NUXEL_KERNEL_OUT_DIR:-${NUXEL_ROOT}/kernel/${NUXEL_DEVICE_DIR}/.build/out}"
 
 # --- GNU host tools + macOS host-tool include fix (ported from kernel/build-kernel.sh)
 # The S10+ (Exynos 9820) downstream tree also builds *host* tools on macOS that
@@ -193,20 +193,6 @@ patch_targets_present() {
     [ "${added}" = 1 ]
 }
 
-# Patch order across the series is not strictly sequential: some patches touch
-# the same files as an earlier one (0007 nfc transport / 0007 class name).
-# "git apply --check --cached" sees the staged tree, which the full wrapper
-# keeps in the post-series state, so a patch whose content is already staged is
-# reported as applied instead of conflicting.
-patch_already_in_tree() {
-    local patch="$1"
-    git -C "${KSRC}" apply --check --cached "${patch}" >/dev/null 2>&1 || return 1
-    # A patch that creates files cannot be checked while the file exists on
-    # disk, and reverse-checking a modified file fails; the staged check
-    # above is the authority for the build tree.
-    ! git -C "${KSRC}" apply --check "${patch}" >/dev/null 2>&1 || return 0
-}
-
 apply_kernel_patches() {
     local patch_dir="${NUXEL_ROOT}/kernel/s10plus/patches"
     local patch log required
@@ -253,9 +239,6 @@ apply_kernel_patches() {
                 continue
             fi
             echo "[kernel-patches] ERROR: apply did not verify: $(basename "${patch}")" | tee -a "${log}"
-        elif patch_already_in_tree "${patch}"; then
-            echo "[kernel-patches] ALREADY_APPLIED (staged tree): $(basename "${patch}")" | tee -a "${log}"
-            continue
         else
             # Distinguish a malformed patch file from a real overlap: git says
             # "corrupt patch at <file>:<line>" for the former, which used to be
@@ -387,6 +370,12 @@ fi
 
 if [[ "$ENABLE_CAMERA" = 1 ]]; then
     cp "${KOUT}/.config" "${KOUT}/.config.pre-camera"
+    # The verified rev26 five-camera kernel uses the runtime DT overlay and
+    # leaves vendor FIMC-IS2 unbound.  Enabling both drivers makes them race
+    # for the same sensor clients and breaks the native camera handoff.
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --disable VIDEO_EXYNOS_FIMC_IS2
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --enable OF_OVERLAY
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --disable SND_EXYNOS_USB_AUDIO
     for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MUX_GPIO=m; do
         # Preserve already built-in dependencies; the config delta gate rejects downgrades.
         if [[ "${pair#*=}" = m && "${pair%%=*}" != VIDEO_S10_CAMERA ]] && \

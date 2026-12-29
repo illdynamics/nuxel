@@ -1,0 +1,220 @@
+{
+ "gen": "acc5a30a-2d49-4a83-9819-2b08867fb0f9:2:1797931154.1952183",
+ "results": [
+  {
+   "id": 0,
+   "corr": true,
+   "app": null,
+   "r24": null,
+   "replies": [
+    {
+     "rpc_id": 3,
+     "n": 12,
+     "hex": "b07547001f43060000000000",
+     "dt_ms": 14,
+     "frame": {
+      "seq_id": 240,
+      "flags": 0,
+      "reliable": false,
+      "reliable_seq": null
+     }
+    }
+   ],
+   "payload": "",
+   "t": 3.1,
+   "tag": "unlock1"
+  },
+  {
+   "id": 0,
+   "corr": true,
+   "app": null,
+   "r24": null,
+   "replies": [
+    {
+     "rpc_id": 3,
+     "n": 12,
+     "hex": "b07547001f43060000000000",
+     "dt_ms": 34,
+     "frame": {
+      "seq_id": 5,
+      "flags": 0,
+      "reliable": false,
+      "reliable_seq": null
+     }
+    }
+   ],
+   "payload": "",
+   "t": 6.2,
+   "tag": "unlock2"
+  },
+  {
+   "id": 1,
+   "corr": true,
+   "app": null,
+   "r24": null,
+   "replies": [
+    {
+     "rpc_id": 4,
+     "n": 4,
+     "hex": "00000000",
+     "dt_ms": 22,
+     "frame": {
+      "seq_id": 26,
+      "flags": 0,
+      "reliable": false,
+      "reliable_seq": null
+     }
+    }
+   ],
+   "payload": "",
+   "t": 9.3,
+   "tag": "getstate"
+  },
+  {
+   "id": 58,
+   "corr": true,
+   "app": null,
+   "r24": null,
+   "replies": [
+    {
+     "rpc_id": 59,
+     "n": 155,
+     "hex": "b07547001f4306000000000000000000844028232942726f6164636f6d20343737352e42302042434d343737355f42305f4c4942207665722e20323833323630202c202446696c653a202f2f6465706f742f636c69656e742f636f72652f72656c2f42434d343737352f42302f6d63752f6373702f7368617265642f696e636c7564652f62636d5f76657273696f6e2e6820240a00000000000100",
+     "dt_ms": 22,
+     "frame": {
+      "seq_id": 47,
+      "flags": 0,
+      "reliable": false,
+      "reliable_seq": null
+     }
+    }
+   ],
+   "payload": "",
+   "t": 12.4,
+   "tag": "version_ext"
+  },
+  {
+   "corr": false,
+   "rx": null,
+   "n": 148,
+   "error": "shared-owner response timeout",
+   "t": 18.4,
+   "tag": "startup_v94"
+  },
+  {
+   "corr": false,
+   "rx": null,
+   "n": 89,
+   "error": "shared-owner response timeout",
+   "t": 24.4,
+   "tag": "startup_v59"
+  },
+  {
+   "corr": false,
+   "rx": null,
+   "n": 9,
+   "error": "shared-owner response timeout",
+   "t": 30.4,
+   "tag": "hwver"
+  },
+  {
+   "corr": false,
+   "rx": null,
+   "n": 13,
+   "error": "shared-owner response timeout",
+   "t": 36.4,
+   "tag": "nvram_w7_0"
+  },
+  {
+   "corr": false,
+   "rx": null,
+   "n": 9,
+   "error": "shared-owner response timeout",
+   "t": 42.4,
+   "tag": "nvram_w7_1"
+  },
+  {
+   "corr": false,
+   "rx": null,
+   "n": 9,
+   "error": "shared-owner response timeout",
+   "t": 48.5,
+   "tag": "nvram_w7_2"
+  },
+  {
+   "id": 0,
+   "corr": true,
+   "app": null,
+   "r24": null,
+   "replies": [
+    {
+     "rpc_id": 3,
+     "n": 12,
+     "hex": "b07547001f43060000000000",
+     "dt_ms": 20,
+     "frame": {
+      "seq_id": 38,
+      "flags": 0,
+      "reliable": false,
+      "reliable_seq": null
+     }
+    }
+   ],
+   "payload": "",
+   "t": 51.6,
+   "tag": "alive0"
+  },
+  {
+   "id": 1,
+   "corr": true,
+   "app": null,
+   "r24": null,
+   "replies": [
+    {
+     "rpc_id": 4,
+     "n": 4,
+     "hex": "00000000",
+     "dt_ms": 21,
+     "frame": {
+      "seq_id": 59,
+      "flags": 0,
+      "reliable": false,
+      "reliable_seq": null
+     }
+    }
+   ],
+   "payload": "",
+   "t": 54.6,
+   "tag": "alive1"
+  },
+  {
+   "corr": true,
+   "error": "MEIF NACK 0x0600 (unexpected serial)",
+   "meif": 1,
+   "rpc31": "0e00a59301000800050200061600a568",
+   "t": 54.7,
+   "tag": "init0_reprobe"
+  },
+  {
+   "rx": [
+    {
+     "file": "gnss-rx-71538769.bin",
+     "size": 14,
+     "words": []
+    },
+    {
+     "file": "gnss-rx-71541887.bin",
+     "size": 6,
+     "words": []
+    },
+    {
+     "file": "gnss-rx-71544969.bin",
+     "size": 18,
+     "words": []
+    }
+   ],
+   "t": 54.7,
+   "tag": "rx_final"
+  }
+ ]
+}

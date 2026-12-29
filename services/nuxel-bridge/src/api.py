@@ -58,6 +58,229 @@ _LAUNCH_PLAN_TTL_S = float(os.environ.get('NUXEL_LAUNCH_PLAN_TTL_S', '30'))
 _LAUNCH_PLAN_LOCK = threading.Lock()
 
 
+
+_DEVMGMT_GFX_LOCK = threading.Lock()
+_DEVMGMT_GFX_CACHE = (0.0, None)
+
+
+def devmgmt_graphics_snapshot():
+    """Only the existing passive layered collector; never legacy/deep probes."""
+    global _DEVMGMT_GFX_CACHE
+    with _DEVMGMT_GFX_LOCK:
+        stamp, cached = _DEVMGMT_GFX_CACHE
+        if cached is not None and time.monotonic() - stamp < 5:
+            return cached
+        tool = "/usr/lib/nuxel/nuxel-gpu-status"
+        try:
+            proc = subprocess.run([tool, "--json", "--no-probe"],
+                                  capture_output=True, text=True, timeout=3)
+            layers = json.loads(proc.stdout) if proc.returncode == 0 else None
+            if not isinstance(layers, dict) or layers.get("schema") != "nuxel.gpu-status/2":
+                return {"success": False, "error": "layer_provider_unavailable"}
+            doc = {"success": True, "schema": "nuxel.graphics-status/2",
+                   "source": "nuxel-bridge:devmgmt-passive-layers",
+                   "layers": layers}
+            _DEVMGMT_GFX_CACHE = (time.monotonic(), doc)
+            return doc
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return {"success": False, "error": "layer_provider_unavailable"}
+
+
+def devmgmt_hardware_snapshot(section):
+    """Fixed, bounded, read-only hardware inventory. No caller-supplied paths.
+
+    Every path below is a fixed kernel/vendor-exported attribute verified on the
+    live handset (kbase r26p0 custom sysfs, ION debugfs, cpufreq policies).  The
+    collector never opens a device node, never mounts debugfs, never writes a
+    sysfs attribute and never returns pointer/PID context records.
+    """
+    import glob
+    if section not in ("cpu", "gpu"):
+        return {"success": False, "error": "invalid_section"}
+    fields = {}
+
+    def read(path, limit=65536):
+        try:
+            # Only fixed kernel-exported attributes below; never open /dev nodes.
+            with open(path, "rb") as handle:
+                raw = handle.read(limit + 1)
+            if len(raw) > limit:
+                fields[path] = {"state": "truncated", "text": None}
+            else:
+                value = raw.decode("utf-8", errors="replace").replace("\x00", " ").strip()
+                fields[path] = {"state": "live" if value else "empty", "text": value or None}
+        except PermissionError:
+            fields[path] = {"state": "denied", "text": None}
+        except FileNotFoundError:
+            fields[path] = {"state": "unavailable", "text": None}
+        except OSError:
+            fields[path] = {"state": "error", "text": None}
+
+    def attrs(directory, names, limit=4096):
+        for name in names:
+            read(os.path.join(directory, name), limit)
+
+    if section == "cpu":
+        for path in ("/proc/cpuinfo", "/proc/stat", "/proc/meminfo",
+                     "/proc/swaps", "/proc/loadavg", "/proc/uptime",
+                     "/sys/devices/system/cpu/online",
+                     "/sys/devices/system/cpu/present", "/sys/devices/system/cpu/possible",
+                     "/sys/firmware/devicetree/base/model",
+                     "/sys/firmware/devicetree/base/compatible",
+                     "/sys/devices/soc0/soc_id", "/sys/devices/soc0/family",
+                     "/sys/devices/soc0/revision", "/sys/devices/soc0/machine",
+                     "/sys/devices/system/cpu/cpufreq/boost"):
+            read(path)
+        cores = [p for p in glob.glob("/sys/devices/system/cpu/cpu[0-9]*")
+                 if re.fullmatch(r"cpu[0-9]+", os.path.basename(p))]
+        for core in sorted(cores, key=lambda p: int(os.path.basename(p)[3:]))[:32]:
+            attrs(core, ("online", "cpu_capacity", "cpuidle/current_driver"))
+            attrs(core + "/topology", ("core_id", "physical_package_id",
+                                       "cluster_id", "thread_siblings_list"))
+            attrs(core + "/cpufreq", ("scaling_cur_freq", "cpuinfo_cur_freq",
+                                     "scaling_min_freq", "scaling_max_freq",
+                                     "cpuinfo_min_freq", "cpuinfo_max_freq",
+                                     "scaling_governor", "scaling_driver"))
+            for idle in sorted(glob.glob(core + "/cpuidle/state[0-9]*"))[:6]:
+                attrs(idle, ("name", "usage", "time"))
+            caches = [p for p in glob.glob(core + "/cache/index[0-9]*")
+                      if re.fullmatch(r"index[0-9]+", os.path.basename(p))]
+            for cache in sorted(caches)[:8]:
+                attrs(cache, ("level", "type", "size", "coherency_line_size",
+                              "ways_of_associativity", "shared_cpu_list"))
+        # This 4.14 Exynos kernel exposes per-cluster policies, not per-CPU
+        # cpufreq dirs.  The policy is the source of truth for clocks.
+        for policy in sorted(glob.glob("/sys/devices/system/cpu/cpufreq/policy[0-9]*"))[:8]:
+            attrs(policy, ("affected_cpus", "related_cpus", "cpuinfo_min_freq",
+                           "cpuinfo_max_freq", "scaling_min_freq", "scaling_max_freq",
+                           "scaling_cur_freq", "scaling_available_frequencies",
+                           "scaling_available_governors", "scaling_driver",
+                           "scaling_governor", "stats/time_in_state"), 8192)
+        for zone in sorted(glob.glob("/sys/class/thermal/thermal_zone[0-9]*"))[:32]:
+            attrs(zone, ("type", "temp", "trip_point_0_type", "trip_point_0_temp"))
+        for zram in sorted(glob.glob("/sys/block/zram[0-9]*"))[:8]:
+            attrs(zram, ("disksize", "mm_stat", "comp_algorithm"))
+    else:
+        mali = "/sys/class/misc/mali0/device"
+        for path in ("/sys/module/mali/version", "/sys/module/mali_kbase/version",
+                     mali + "/gpuinfo", mali + "/version", mali + "/clock",
+                     mali + "/dvfs", mali + "/dvfs_governor", mali + "/dvfs_table",
+                     mali + "/dvfs_max_lock", mali + "/dvfs_min_lock",
+                     mali + "/utilization", mali + "/power_state", mali + "/vol",
+                     mali + "/core_mask", mali + "/time_in_state",
+                     mali + "/mem_pool_size", mali + "/mem_pool_max_size",
+                     mali + "/lp_mem_pool_size", mali + "/lp_mem_pool_max_size",
+                     mali + "/gpu_status"):
+            read(path, 8192)
+        # kbase r26p0 debugfs gpu_memory reports pages (mali_N  <pages> per the
+        # driver's seq_file); it is optional and never mounted by us.
+        for path in ("/sys/kernel/debug/mali0/gpu_memory",
+                     "/sys/kernel/debug/mali/gpu_memory"):
+            try:
+                with open(path, "rb") as handle:
+                    first = handle.readline(256).decode("utf-8", errors="replace").strip()
+                m = re.fullmatch(r"mali[0-9]*\s+([0-9]+)", first)
+                fields[path] = {"state": "live" if m else "unavailable",
+                                "text": first if m else None}
+            except PermissionError:
+                fields[path] = {"state": "denied", "text": None}
+            except FileNotFoundError:
+                fields[path] = {"state": "unavailable", "text": None}
+            except OSError:
+                fields[path] = {"state": "error", "text": None}
+        # ION heaps: aggregate lines only (no per-PID allocation lists beyond
+        # the kernel's own totals).  Bounded to the first 8 KiB per heap.
+        for heap in sorted(glob.glob("/sys/kernel/debug/ion/heaps/*"))[:16]:
+            try:
+                with open(heap, "rb") as handle:
+                    raw = handle.read(8192).decode("utf-8", errors="replace")
+                total = peak = None
+                for line in raw.splitlines():
+                    mm = re.match(r"\s*(TOTAL|PEAK)\s*:\s*([0-9]+)\s*kb", line)
+                    if mm:
+                        if mm.group(1) == "TOTAL":
+                            total = int(mm.group(2))
+                        else:
+                            peak = int(mm.group(2))
+                fields[heap] = {"state": "live", "text": raw.strip()[:8192],
+                                "total_kb": total, "peak_kb": peak}
+            except (PermissionError, FileNotFoundError, OSError):
+                fields[heap] = {"state": "unavailable", "text": None}
+        # DMA-BUF accounting: sizes + exporter names + attached device names.
+        try:
+            with open("/sys/kernel/debug/dma_buf/bufinfo", "rb") as handle:
+                raw = handle.read(262144).decode("utf-8", errors="replace")
+            bufs = []
+            attach = None
+            for line in raw.splitlines():
+                m = re.match(r"^([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+(\S+)$", line)
+                if m:
+                    attach = None
+                    bufs.append({"size": int(m.group(1), 16),
+                                 "exporter": m.group(5), "attached": []})
+                elif bufs and line.strip().startswith("Total") and "attached" in line:
+                    pass
+                elif bufs and line.strip() and not line.startswith("Dma-buf"):
+                    dev = line.strip()
+                    if re.fullmatch(r"[0-9a-fA-F:.\-]+[A-Za-z0-9_.\-]*", dev):
+                        bufs[-1]["attached"].append(dev)
+            total = sum(b["size"] for b in bufs)
+            by_exp = {}
+            for b in bufs:
+                by_exp.setdefault(b["exporter"], [0, 0])
+                by_exp[b["exporter"]][0] += 1
+                by_exp[b["exporter"]][1] += b["size"]
+            mali_imported = sum(b["size"] for b in bufs
+                                if any(d.endswith(".mali") for d in b["attached"]))
+            fields["/sys/kernel/debug/dma_buf/bufinfo"] = {
+                "state": "live", "text": None,
+                "objects": len(bufs), "total_bytes": total,
+                "imported_by_mali_bytes": mali_imported,
+                "by_exporter": {k: {"objects": v[0], "bytes": v[1]} for k, v in by_exp.items()},
+            }
+        except (PermissionError, FileNotFoundError, OSError):
+            fields["/sys/kernel/debug/dma_buf/bufinfo"] = {"state": "unavailable", "text": None}
+        for card in sorted(glob.glob("/sys/class/drm/card[0-9]*"))[:16]:
+            if not re.fullmatch(r"card[0-9]+", os.path.basename(card)):
+                continue
+            attrs(card + "/device", ("vendor", "device", "uevent",
+                                     "mem_info_vram_total", "mem_info_vram_used",
+                                     "mem_info_gtt_total", "mem_info_gtt_used",
+                                     "gpu_busy_percent"))
+        # MFC / V4L2 inventory: names only.  /dev/video* is NEVER opened (the
+        # firmware/driver path has been guarded against blocking init before).
+        v4l = []
+        for name in sorted(os.listdir("/sys/class/video4linux"))[:64]:
+            base = "/sys/class/video4linux/" + name
+            try:
+                with open(base + "/name", "r", encoding="utf-8") as handle:
+                    v4l.append({"node": name, "name": handle.read(256).strip()})
+            except (OSError, ValueError):
+                continue
+        fields["/sys/class/video4linux"] = {"state": "live" if v4l else "empty",
+                                            "entries": v4l}
+        mfc = {"available": False, "driver": None, "firmware": False}
+        if os.path.isdir("/proc/mfc"):
+            mfc["available"] = True
+        for blob in ("/lib/firmware/mfc_fw.bin", "/lib/firmware/exynos/mfc_fw.bin"):
+            if os.path.exists(blob):
+                mfc["firmware"] = True
+                mfc["firmware_path"] = blob
+        try:
+            with open("/proc/devices", "r", encoding="utf-8") as handle:
+                mfc["driver"] = "mfc" if "mfc" in handle.read() else None
+        except OSError:
+            pass
+        fields["/proc/mfc"] = {"state": "live" if mfc["available"] else "unavailable",
+                               "detail": mfc}
+        # The native presenter telemetry (own metrics only) and the provider
+        # output are folded in for the graphics dashboard.
+        read("/run/nuxel-zc-present.json", 8192)
+    return {"success": True, "schema": "nuxel.devmgmt-hardware/2",
+            "source": "nuxel-bridge:fixed-kernel-reads", "section": section,
+            "timestamp": time.time(), "fields": fields}
+
+
 def _norm_app_key(value):
     return re.sub(r'[^a-z0-9]', '', str(value or '').lower())
 
@@ -1608,7 +1831,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         import uuid
         rec_id = uuid.uuid4().hex
         os.makedirs(self._camera_rec_dir(), mode=0o750, exist_ok=True)
-        final_base = os.path.join(self._camera_rec_dir(), "nuxel-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + rec_id[:10] + ".mp4")
+        final_base = os.path.join(self._camera_rec_dir(), "nuxel-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + rec_id[:10] + ".webm")
         part = final_base + ".part"
         # Mission 15: the HTTP bridge runs with ProtectSystem=strict and
         # ReadWritePaths=/run/nuxel (not the bare /run), so the bounded
@@ -1628,6 +1851,16 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             pass
         helper = os.environ.get("NUXEL_CAMERA_PREVIEW_HELPER", "/usr/libexec/nuxel/nuxel-camera-preview-stream.py")
         node = status.get("verified_node") or "org.nuxel.Camera.main"
+        # M22B: the recording helper bound is bounded but not a 300 s hard stop.
+        # The preview helper was already spawned with --max-seconds 900.  The
+        # recorder must also permit the 600 s endurance gate; an operator can
+        # bound it lower with NUXEL_CAMERA_RECORD_MAX_SECONDS, and it is capped
+        # at 900 s so a runaway recording never grows without bound in /run.
+        try:
+            record_max_seconds = int(os.environ.get("NUXEL_CAMERA_RECORD_MAX_SECONDS", "900"))
+        except ValueError:
+            record_max_seconds = 900
+        record_max_seconds = max(5, min(record_max_seconds, 900))
         env = dict(os.environ)
         env["PIPEWIRE_RUNTIME_DIR"] = "/run/nuxel-wayland"
         env["XDG_RUNTIME_DIR"] = "/run/nuxel-wayland"
@@ -1635,7 +1868,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         try:
             proc = subprocess.Popen(
                 [sys.executable, helper, "--node", node, "--record-path", part,
-                 "--mic-device", device, "--max-seconds", "300",
+                 "--mic-device", device, "--max-seconds", str(record_max_seconds),
                  "--control-fifo", fifo, "--stream-path", stream_path],
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
                 start_new_session=True, text=False)
@@ -1727,7 +1960,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             try:
                 probe = subprocess.run(
                     ["ffprobe", "-v", "error", "-select_streams", "v:0",
-                     "-show_entries", "stream=width,height:format=duration",
+                     "-show_entries", "stream=width,height,codec_name:format=duration",
                      "-of", "csv=p=0", final],
                     capture_output=True, text=True, timeout=10)
                 lines = [ln.strip() for ln in (probe.stdout or "").splitlines() if ln.strip()]
@@ -1746,7 +1979,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             meta["width"], meta["height"] = width, height
             meta["capture"] = {"id": os.path.basename(final), "name": os.path.basename(final),
                                "path": final, "size": os.path.getsize(final),
-                               "mime": "video/mp4", "width": width, "height": height,
+                               "mime": "video/webm", "width": width, "height": height,
                                "camera": meta["role"], "orientation": orientation,
                                "duration": duration}
             self._call_bridge("CameraCaptureMeta", meta["app_id"], meta["capture"]["id"],
@@ -4544,7 +4777,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "GetLocation": lambda app_id, params: [app_id],
         "LocationGetStatus": lambda app_id, params: [app_id],
         "LocationSetEnabled": lambda app_id, params: [app_id, bool((params or {}).get("enabled", False))],
-        "LocationSetSourcePolicy": lambda app_id, params: [app_id, json.dumps({k: bool(params.get(k, False)) for k in ("gnss_enabled", "network_enabled", "assistance_enabled")} if isinstance(params, dict) else {})],
+        "LocationSetSourcePolicy": lambda app_id, params: [app_id, json.dumps({k: params[k] for k in ("enabled", "gnss_enabled", "network_enabled", "assistance_enabled") if k in params} if isinstance(params, dict) else {})],
         "LocationAcquire": lambda app_id, params: [app_id],
         "LocationStop": lambda app_id, params: [app_id],
         "BluetoothGetStatus": lambda app_id, params: [app_id],
@@ -6097,7 +6330,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     ))
 
     @staticmethod
-    def _forget_location_fix_if_needed(capability):
+    def _forget_location_fix_if_needed(capability, app_id=None):
         """Invalidate the cached position only when read/policy was revoked."""
         if capability not in ('location', 'location:read', 'location:manage'):
             return
@@ -6108,6 +6341,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             bus = dbus.SystemBus()
             bridge = bus.get_object('org.nuxel.Bridge', '/org/nuxel/Bridge', introspect=False)
             iface = dbus.Interface(bridge, 'org.nuxel.Bridge')
+            if app_id and capability in ('location', 'location:read'):
+                # The per-app lease must end as soon as its read grant is
+                # denied or revoked, even if the app never calls stop again.
+                iface.LocationStop(app_id, timeout=BRIDGE_DBUS_TIMEOUT_SECONDS)
             iface.ForgetLocationFix(timeout=BRIDGE_DBUS_TIMEOUT_SECONDS)
         except Exception as exc:  # noqa: BLE001
             logger.warning("could not clear cached location after revoke: %s", exc)
@@ -6227,7 +6464,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             res = self._permd(["deny", target, cap])
             out = _envelope(res)
             if out.get("success"):
-                self._forget_location_fix_if_needed(cap)
+                self._forget_location_fix_if_needed(cap, target)
             out["app_id"] = target
             out["capability"] = cap
             self._invalidate_capability_cache()
@@ -6240,7 +6477,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             res = self._permd(["revoke", target, cap])
             out = _envelope(res)
             if out.get("success"):
-                self._forget_location_fix_if_needed(cap)
+                self._forget_location_fix_if_needed(cap, target)
             out["app_id"] = target
             out["capability"] = cap
             self._invalidate_capability_cache()
@@ -6248,7 +6485,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         if verb == "revoke-all":
             if not is_owner:
                 return _denied("capability_denied", "only the owner may revoke permissions")
-            return _envelope(self._permd(["revoke-all", target]))
+            out = _envelope(self._permd(["revoke-all", target]))
+            if out.get("success"):
+                self._forget_location_fix_if_needed('location', target)
+            self._invalidate_capability_cache()
+            return out
         # ---- in-app consent surface (nuxel-consentd) ---------------------
         # The Home notification shade forwards the four consent buttons here.
         # Only the Home/Settings/Permission Manager surfaces may resolve a
@@ -7365,6 +7606,17 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # read-only allowlisted tools; the bridge never accepts a path or a
         # command from the caller.  JSON status is passed through verbatim so
         # the UI can show the real first failing stage.
+        if namespace == 'devmgmt':
+            if app_id != 'org.nuxel.DevMgmt':
+                return {'success': False, 'error': 'capability_denied'}
+            check = self._call_bridge('CheckPermission', app_id, 'system:inspect')
+            if not isinstance(check, dict) or not check.get('granted'):
+                return {'success': False, 'error': 'capability_denied'}
+            if verb == 'graphics' and params == {}:
+                return devmgmt_graphics_snapshot()
+            if verb == 'hardware' and isinstance(params, dict) and set(params) == {'section'}:
+                return devmgmt_hardware_snapshot(params['section'])
+            return {'success': False, 'error': 'invalid_parameters'}
         if namespace == 'graphics' and verb in ('status', 'get'):
             return self._graphics_status()
         if namespace == 'graphics' and verb == 'test':

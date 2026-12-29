@@ -10,6 +10,19 @@
 #include <assert.h>
 #include <string.h>
 
+static unsigned invokes;
+
+tg_result __wrap_tg_invoke_command(tg_session *session, uint32_t cmd,
+                                  tg_operation *op, uint32_t *origin)
+{
+    (void)session;
+    (void)cmd;
+    (void)op;
+    (void)origin;
+    ++invokes;
+    return TG_ERROR_GENERIC;
+}
+
 int main(void)
 {
     assert(sizeof(hw_auth_token_t) == 69);
@@ -54,7 +67,7 @@ int main(void)
 
     /* Give the session a nominal TCI buffer pointer so the authorization gate
      * (not the buffer check) is what rejects the structurally-invalid token. */
-    uint8_t fake_tci[16] = {0};
+    static _Alignas(uint32_t) uint8_t fake_tci[BAUTH_TCI_SIZE];
     bs.tci.buffer = fake_tci;
     bs.tci.size = sizeof(fake_tci);
     assert(bauth_token_is_valid(&t) == 0);
@@ -69,30 +82,53 @@ int main(void)
     assert(bauth_cancel(&cs, &origin) == TG_ERROR_BAD_PARAMETERS);
     assert(bauth_cancel(NULL, &origin) == TG_ERROR_BAD_PARAMETERS);
 
-    /* Identify_Init must fail closed before any transport on a missing,
-     * zeroed or overlong set-id / invalid token.  This guards the recovered
-     * 0x64518 token + 0x64110 set-id contract. */
-    assert(BAUTH_TCI_IDENTIFY_TOKEN == 0x64518u);
-    assert(BAUTH_TCI_IDENTIFY_SET_ID == 0x64110u);
-    assert(BAUTH_TCI_IDENTIFY_SET_ID_LEN == 0x64114u);
-    assert(BAUTH_TCI_IDENTIFY_OUT_META == 0x6410cu);
-    assert(BAUTH_IDENTIFY_OUT_META_MAX == 0x64000u);
-    assert(bauth_identify_init(NULL, NULL, NULL, 0, 0, NULL, &origin) ==
+    /* Identify_Init uses the byte-exact vendor ABI @0x4ff0: the Gatekeeper
+     * token is the challenge argument, TCI[0x08]/0x0c carry the result/user
+     * words, and TCI[0x6410c]/0x64118 carry the x4/x6 length words.  The old
+     * 0x64518/0x64110 layout was a different wrapper contract and must not be
+     * used. */
+    assert(BAUTH_TCI_IDENTIFY_CHALLENGE == 0x10u);
+    assert(BAUTH_TCI_IDENTIFY_TOKEN == 0x10u);
+    assert(BAUTH_TCI_IDENTIFY_SET_ID == 0x110u);
+    assert(BAUTH_TCI_IDENTIFY_SET_ID_LEN == 0x6410cu);
+    assert(BAUTH_TCI_IDENTIFY_USER2 == 0x64114u);
+    assert(BAUTH_TCI_IDENTIFY_USER2_LEN == 0x64118u);
+    assert(BAUTH_IDENTIFY_SET_ID_MAX == 0x400u);
+    bauth_identify_args ia = {0};
+    assert(bauth_identify_init(NULL, &t, 69, &ia, NULL, &origin) ==
            TG_ERROR_BAD_PARAMETERS);
-    uint8_t fake_id_tci[16] = {0};
+    uint8_t *fake_id_tci = fake_tci;
     bauth_session ids;
     memset(&ids, 0, sizeof ids);
     ids.tci.buffer = fake_id_tci;
-    ids.tci.size = sizeof(fake_id_tci);
-    assert(bauth_identify_init(&ids, NULL, NULL, 0, 0, NULL, &origin) ==
+    ids.tci.size = sizeof(fake_tci);
+    fake_tci[0] = 0xa5;
+    assert(bauth_identify_init(&ids, &t, sizeof(t) - 1, &ia, NULL, &origin) ==
            TG_ERROR_BAD_PARAMETERS);
-    assert(bauth_identify_init(&ids, &t, NULL, 1, 0, NULL, &origin) ==
+    assert(origin == TG_ORIGIN_API && fake_tci[0] == 0xa5);
+    ids.tci.size--;
+    assert(bauth_identify_init(&ids, &t, sizeof(t), &ia, NULL, &origin) ==
            TG_ERROR_BAD_PARAMETERS);
-    assert(bauth_identify_init(&ids, &t, "x", BAUTH_IDENTIFY_SET_ID_MAX + 1,
-                               0, NULL, &origin) == TG_ERROR_BAD_PARAMETERS);
+    assert(origin == TG_ORIGIN_API && fake_tci[0] == 0xa5);
+    ids.tci.size++;
+    assert(bauth_identify_init(&ids, NULL, 69, &ia, NULL, &origin) ==
+           TG_ERROR_BAD_PARAMETERS);
+    assert(bauth_identify_init(&ids, &t, 0, &ia, NULL, &origin) ==
+           TG_ERROR_BAD_PARAMETERS);
+    assert(bauth_identify_init(&ids, &t, 69, NULL, NULL, &origin) ==
+           TG_ERROR_BAD_PARAMETERS);
+    ia.user_len = BAUTH_IDENTIFY_OUT_META_MAX + 1;
+    assert(bauth_identify_init(&ids, &t, 69, &ia, NULL, &origin) ==
+           TG_ERROR_BAD_PARAMETERS);
+    ia.user_len = 1;
+    ia.set_id_len = BAUTH_IDENTIFY_SET_ID_MAX + 1;
+    assert(bauth_identify_init(&ids, &t, 69, &ia, NULL, &origin) ==
+           TG_ERROR_BAD_PARAMETERS);
+    ia.set_id_len = 0;
     memset(&t, 0, sizeof t);
     t.version = 1; memset(t.hmac, 0x5A, sizeof t.hmac);
     assert(BAUTH_IDENTIFY_DEFAULT_USER_ID == 0x80000000u);
 
+    assert(invokes == 0);
     return 0;
 }

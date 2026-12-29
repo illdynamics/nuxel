@@ -1,0 +1,33 @@
+OP XL RESPONSE MAP — boot 25f346df-7bc4-4b4a-b511-b4f7c117e7c7, gen serial=1 ts=1797806081 (~23:34 CET)
+Framing: ESC=0xB0 SOP=0x00 EOP=0x01; body = seq|size(payload-only)|flags|details|payload; CRC-8 nibble-swapped over body[1:].
+RPC record = rpc_u16(id)+rpc_u16(len)+payload (7-bit continuation encoding).
+
+CONFIRMED LIVE RESPONSES (reliable RPC frames, ACK + app reply):
+- RPC-0 GetVersion  (wire rec "0000") -> RPC-3, 14B payload:
+    030cb07547001f43060000000000   (+2ms after reliable ACK; reproduced 3x pre+post reload)
+- RPC-1 ("0100") -> RPC-4, 6B: 040400000000 (zero word)
+- RPC-2 ("0200") -> nothing (ACK only)
+- RPC-58 GetVersionExt ("3a00") -> RPC-59, 158B payload:
+    3b809bb07547001f4306... + ASCII "Broadcom 4775.B0 BCM4775_B0_LIB ver. 283260 , $File: //depot/client/core/rel/BCM4775/B0/mcu/csp/shared/include/bcm_version.h $\n" + 00000000000100
+    len field "809b" = extended encoding ((0x80&0x7f)<<8)|0x9b = 155. Reproduced 2x.
+- RPC-30 empty (rec "1e00") -> 3-4x RPC-24 notifications, len 42:
+    182a4a000000000000000000000048ae8f00cd81d6d215 + "pvt_api_internal.cpp\0"
+  Autonomous burst variant len 36: 1824de/a3...78/a8ae8f00... + "rpc_engine.cpp\0", ~every 0.7s post-reload, varying counter bytes.
+  RPC-24 = MCU transaction notification channel (lhd string "OnRpcTxNavigationDataTransactionNotification").
+Pattern: response id ≈ request id + 3 for version family (0->3, 1->4, 58->59).
+
+NO APP REPLY (ACK only):
+- Bare stuffed BRI records as TL payload (kind=bri rpc_id=null seq413 fe00fd436c0000c007000000fc) -> ACK only.
+- rpc30+bri13 ("1e0d"+record), rpc0+bri13 ("000d"+record) -> ack=0 after bursts, notifications only.
+- MEIF-wrapped BRI via kind=init (seq406-410): all reliable ACKed, zero app reply.
+- Full 271-record init transactions (OP XXXIV): ACK only.
+- kind=version (RPC-30 + MEIF envelope u16(len)+meif) K2: ack=0, 4x pvt_api notifications, no RPC-33.
+
+FLASH/LOADER PATH (nuxel_bbd_flash.c, deployed /usr/libexec/nuxel/nuxel_bbd_flash):
+autobaud 36x0x80 on ttyBCM -> GetVersion RPC-0 reliable -> MemoryWrite RPC-5 x479 reliable ACKs -> StartScratchApp RPC-46 (entry LE32 fire-forget) -> ServiceStart RPC-55 (entry+16 zeros, 20B payload) -> confirm GetVersion RPC-0 -> BBD:PassThru=0 + ESW:READY.
+asic=0x004775b0 blobLen=438895 entry=0x00800161 first dest=0x00800000, 479 F1 records.
+
+DEVICE IDS: mcu_name=BCM47752KUB1G mcu_rev=BR0121080900; WHOAMI 0x55 (85).
+DEPLOYED HASHES (local==device verified): bridge d7e23b16f1354cf40d7c29cca63e3b4376f90e604db12fdc0786e70c110588b8; transport 97462a53dad299a445b4d44c15ebe1fc81ac886c2f2692ebd563e27bd52d8dfb; runner 585712264bd73a7b1b123d0ead8b08bea45a210fbad59fa98d0cc5faa926fb40.
+POLICY: owner gnss_only {"enabled":true,"gnss_enabled":true,"network_enabled":false,"assistance_enabled":false} — no test override pending.
+CRASH LOOP: worker SIGKILL rc=-9 ~every 13-14 min, no OOM in dmesg, unit has no WatchdogSec; killer unidentified (not cron, not supervisor stop_bridge path). Fresh flash each systemd restart (50.9s rc=0). Current instance survived >14min once — intermittent.

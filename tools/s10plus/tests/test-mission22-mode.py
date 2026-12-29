@@ -212,10 +212,12 @@ int main(int argc, char **argv) {
         self.assertIn('for (i = 1; i <= 5; i++)', CIS_SRC)
         self.assertIn('modes[i].stream_mode = maximum_modes;', CIS_SRC)
         self.assertIn('modes[6].stream_mode = maximum_modes;', CIS_SRC)
-        # Receiver-contract exports (RO user controls 16/17) and the
-        # MODE_SELECT disambiguator (RW user control 18).
-        for token in ('V4L2_CID_USER_BASE + 16', 'V4L2_CID_USER_BASE + 17',
-                      'V4L2_CID_USER_BASE + 18', 's->mode_select',
+        # Receiver-contract exports (RO private CIDs) and the MODE_SELECT
+        # disambiguator (RW private CID) - placed in a driver-private block so
+        # they cannot collide with V4L2_CID_GAMMA/USER_BASE+16 or
+        # V4L2_CID_EXPOSURE/USER_BASE+17.
+        for token in ('S10_CID_PD_TAIL_W', 'S10_CID_PD_TAIL_H',
+                      'S10_CID_MODE_SELECT', 's->mode_select',
                       'pd_tail_w', 'S5K_REG_MODE_SELECT'):
             self.assertIn(token, CIS_SRC)
 

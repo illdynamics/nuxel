@@ -1068,18 +1068,39 @@ static int s5k_init_controls(struct s5k *s)
 	s->gain = v4l2_ctrl_new_std(hdl, &s5k_ctrl_ops, V4L2_CID_ANALOGUE_GAIN,
 				    S5K_GAIN_MIN, S5K_GAIN_MAX, 1, 0x80);
 
-	/* Receiver-contract exports (read-only) and the mode disambiguator. */
-	s->pd_tail_w = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_USER_BASE + 16,
-					 0, 0xffff, 1, mode->pd_tail_w);
-	s->pd_tail_h = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_USER_BASE + 17,
-					 0, 0xffff, 1, mode->pd_tail_h);
-	if (s->pd_tail_w)
-		s->pd_tail_w->flags |= V4L2_CTRL_FLAG_READ_ONLY;
-	if (s->pd_tail_h)
-		s->pd_tail_h->flags |= V4L2_CTRL_FLAG_READ_ONLY;
-	s->mode_select = v4l2_ctrl_new_std(hdl, NULL, V4L2_CID_USER_BASE + 18,
-					   0, m->num_modes ? m->num_modes : 1,
-					   1, 0);
+	/* Receiver-contract exports (read-only) and the mode disambiguator.
+	 * These are driver-private CIDs, so they must go through
+	 * v4l2_ctrl_new_custom(): v4l2_ctrl_new_std() looks the control name up
+	 * from v4l2_ctrl_get_name(), which returns NULL for any non-standard id
+	 * and v4l2_ctrl_new() then rejects the registration with -ERANGE. */
+	{
+		struct v4l2_ctrl_config cfg = {
+			.ops = NULL,
+			.type = V4L2_CTRL_TYPE_INTEGER,
+			.step = 1,
+		};
+
+		cfg.id = S10_CID_PD_TAIL_W;
+		cfg.name = "pd_tail_w";
+		cfg.max = 0xffff;
+		cfg.def = mode->pd_tail_w;
+		cfg.flags = V4L2_CTRL_FLAG_READ_ONLY;
+		s->pd_tail_w = v4l2_ctrl_new_custom(hdl, &cfg, NULL);
+
+		cfg.id = S10_CID_PD_TAIL_H;
+		cfg.name = "pd_tail_h";
+		cfg.max = 0xffff;
+		cfg.def = mode->pd_tail_h;
+		cfg.flags = V4L2_CTRL_FLAG_READ_ONLY;
+		s->pd_tail_h = v4l2_ctrl_new_custom(hdl, &cfg, NULL);
+
+		cfg.id = S10_CID_MODE_SELECT;
+		cfg.name = "mode_select";
+		cfg.max = m->num_modes ? m->num_modes : 1;
+		cfg.def = 0;
+		cfg.flags = 0;
+		s->mode_select = v4l2_ctrl_new_custom(hdl, &cfg, NULL);
+	}
 
 	if (hdl->error) {
 		ret = hdl->error;

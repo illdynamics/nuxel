@@ -260,7 +260,18 @@ static int run_identify(uint32_t user_id, const char *token_path,
 
     bauth_result res = {0};
     uint32_t out_len = 0;
-    r = bauth_identify_init(&bs, &token, NULL, 0, user_id, &res, &origin);
+    /* Vendor BAuth_Identify_Init @ 0x4ff0 consumes the 69-byte token as the
+     * challenge argument and carries the user/result words in the x3/x7
+     * blocks.  Non-zero user length and result word reproduce the observed
+     * vendor call site; no kernel boot data is collected here. */
+    bauth_identify_args idargs = {0};
+    idargs.user_len = 1u;
+    idargs.set_id = NULL;
+    idargs.set_id_len = 0u;
+    idargs.result_word = 1u;
+    idargs.user_word = user_id;
+    r = bauth_identify_init(&bs, &token, (uint32_t)sizeof(token), &idargs,
+                           &res, &origin);
     scrub(&token, sizeof(token));
     printf("bauth_identify_init result=0x%08x origin=%u status2=0x%08x out1=0x%08x out2=0x%08x\n",
         r, origin, res.status2, res.out1, res.out2);

@@ -27,7 +27,8 @@ import re
 import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-DT_DIR = os.path.join(ROOT, "kernel", "s10plus", ".build", "src", "arch", "arm64",
+SRC = os.environ.get("NUXEL_KERNEL_SRC_DIR", os.path.join(ROOT, "kernel", "s10plus", ".build", "src"))
+DT_DIR = os.path.join(SRC, "arch", "arm64",
                       "boot", "dts", "samsung")
 REQUIRED = (
     "CONFIG_NFC",
@@ -148,8 +149,7 @@ def main(argv=None):
     #     handshake, and fails probe otherwise so sec_nfc can take over.
     # The gate requires all three source-level facts.
     src = os.path.join(os.path.dirname(build), "src")
-    nfc_dir = os.path.join(src,
-                           "drivers", "nfc")
+    nfc_dir = os.path.join(src, "drivers", "nfc")
     try:
         legacy_src = open(os.path.join(nfc_dir, "sec_nfc.c"),
                           encoding="utf-8", errors="replace").read()

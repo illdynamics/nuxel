@@ -46,7 +46,7 @@ def test_patch_blob_parse():
 
 def test_real_firmware_artifact_parses():
     # The captured owner-device firmware must decode to exactly BlobLength bytes
-    # and identify BCM4773 (AsicVersion=0x004775B0).
+    # and identify BCM47752 (AsicVersion=0x004775B0, DT compatible ssp,BCM4773).
     p = os.path.join(os.path.dirname(__file__), "..", "..", "..",
                      "docs", "hardware", "gps", "evidence", "bcm_sensorhub_a1.hex.txt")
     if not os.path.exists(p):
@@ -66,7 +66,7 @@ def test_fw_json_consistent():
         import pytest
         pytest.skip("firmware evidence not present")
     d = json.load(open(p))
-    assert d["chip"] == "BCM4773 (AsicVersion=0x004775B0)"
+    assert d["chip"] == "BCM47752 (AsicVersion=0x004775B0, DT compatible ssp,BCM4773)"
     assert d["blob_length"] == 438895
     assert d["loaded_into_chip"] is False
 

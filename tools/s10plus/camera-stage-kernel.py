@@ -13,6 +13,17 @@ OBJECT = 'obj-$(CONFIG_VIDEO_S10_CAMERA) += s10-camera-v4l2/'
 REQUIRED = dict(MEDIA_CONTROLLER='y', VIDEO_V4L2_SUBDEV_API='y',
                 V4L2_FWNODE='m', VIDEOBUF2_DMA_CONTIG='m',
                 VIDEO_S10_CAMERA='m', MULTIPLEXER='m', MUX_GPIO='m')
+VENDOR_FIMC_DISABLED = set('''AF_HOST_CONTROL CAMERA_ACT_AK737X_OBJ CAMERA_ACT_SELECT
+CAMERA_ACT_ZC569_OBJ CAMERA_BSS_V02 CAMERA_CIS_2L4_OBJ CAMERA_CIS_3J1_OBJ
+CAMERA_CIS_3M3_OBJ CAMERA_CIS_3P9_OBJ CAMERA_CIS_4HA_OBJ CAMERA_CIS_SELECT
+CAMERA_EEPROM_SUPPORT_FRONT CAMERA_EEPROM_SUPPORT_REAR CAMERA_FLASH_S2MPB02_OBJ
+CAMERA_FLASH_SELECT CAMERA_MC_SCALER_VER2_USE CAMERA_PDP CAMERA_TDNR_VER2_USE
+CAMERA_USE_MCU CSIS_V5_2 EXYNOS_DEVICE_MIPI_CSIS_VER4 EXYNOS_FIMC_IS
+FIMC_IS_V7_0_0 FLASH_CURRENT_CHANGE_SUPPORT MC_SCALER_V5_0 OIS_USE
+SECURE_CAMERA_USE SENSORCORE_MCU_CONTROL SENSOR_RETENTION_USE
+TORCH_CURRENT_CHANGE_SUPPORT USE_CSI_DMAOUT_FEATURE USE_DIRECT_IS_CONTROL
+USE_HW_API_COMMON USE_SENSOR_GROUP USE_SIGNED_BINARY VENDER_MCD VRA_V2_0'''.split())
+OVERLAY_DEPENDENCIES = {'OF_DYNAMIC', 'OF_RESOLVE', 'SPI_DYNAMIC'}
 
 
 def config(path):
@@ -36,11 +47,19 @@ def verify_config(baseline, candidate):
         if have != want and not (key in ('V4L2_FWNODE', 'VIDEOBUF2_DMA_CONTIG',
                                          'MULTIPLEXER', 'MUX_GPIO') and have == 'y'):
             raise ValueError(f'CONFIG_{key}={have}, expected {want}')
-    if old.get('VIDEO_EXYNOS_FIMC_IS2') != 'y' or new.get('VIDEO_EXYNOS_FIMC_IS2') != 'y':
-        raise ValueError('vendor FIMC rollback must remain built in')
+    if new.get('VIDEO_EXYNOS_FIMC_IS2', 'n') != 'n':
+        raise ValueError('vendor FIMC-IS2 conflicts with the native sensor clients')
+    if new.get('OF_OVERLAY') != 'y':
+        raise ValueError('runtime camera overlay must remain built in')
+    if new.get('SND_EXYNOS_USB_AUDIO', 'n') != 'n':
+        raise ValueError('USB audio offload is excluded from this kernel')
     changed = {k for k in old.keys() | new.keys()
                if old.get(k, 'n') != new.get(k, 'n')}
-    unexpected = changed - REQUIRED.keys()
+    unexpected = changed - REQUIRED.keys() - {'VIDEO_EXYNOS_FIMC_IS2',
+                                               'OF_OVERLAY', 'SND_EXYNOS_USB_AUDIO'}
+    unexpected = {key for key in unexpected
+                  if not (key in VENDOR_FIMC_DISABLED and new.get(key, 'n') == 'n')
+                  and not (key in OVERLAY_DEPENDENCIES and new.get(key) == 'y')}
     if unexpected:
         raise ValueError('unexpected camera config delta: ' + ', '.join(sorted(unexpected)))
     for key in ('V4L2_FWNODE', 'VIDEOBUF2_DMA_CONTIG', 'MULTIPLEXER', 'MUX_GPIO'):

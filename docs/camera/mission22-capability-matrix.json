@@ -3255,5 +3255,54 @@
       "measured_result": null,
       "dependency": "M21 pipeline preserved (DMA-BUF/EGL/NV12/MemFd fallback/CPU fallback); new-mode negotiated resolution/FPS exposure pending physical qualification"
     }
-  ]
+  ],
+  "physical_acceptance_r5": {
+    "status": "PARTIAL",
+    "candidate_modules": {
+      "s5k-cis.ko": "c329e07d496e9d6dbdd51973d975b5be59cb33464ecdfa3756368b250d06c623",
+      "exynos9820-csis.ko": "29bd4fcdc0c61f259ff466b867a6970df658d67094ddedc8e058a7650a94d01f"
+    },
+    "baseline_30_frame_regressions_pass": [
+      "2L4-A05",
+      "3P9-A10",
+      "3M3-A05",
+      "3J1-A14",
+      "4HA-A00"
+    ],
+    "clean_8_buffer_60_second_raw": [
+      "3P9-A13",
+      "4HA-A06",
+      "3J1-A20"
+    ],
+    "raw_fail": [
+      "3M3-A06"
+    ],
+    "enumeration_only": [
+      "2L4-A00"
+    ],
+    "per_mode_ledger": "docs/camera/mission22b-r5-delta-ledger.md",
+    "full_acceptance": "open; consult mission22b-physical-acceptance.md \u00a711",
+    "clean_8_buffer_600_second_raw": [
+      "2L4-A01"
+    ],
+    "native_still_capture_and_baseline_return_10_of_10": [
+      "2L4-A08",
+      "3P9-A00",
+      "3M3-A00",
+      "3J1-A12",
+      "4HA-A00"
+    ],
+    "new_mode_gpu_dmabuf_60_second_subgate": [
+      "3P9-A13",
+      "2L4-A08"
+    ],
+    "corrected_dng_cfa_writer_10_capture_return_cycles_each": [
+      "2L4-A08",
+      "3P9-A00",
+      "3M3-A00",
+      "3J1-A12",
+      "4HA-A00"
+    ],
+    "rear_main_1080p60_recording": "UNAVAILABLE_UNQUALIFIED: isolated MemFd software encode decimated native 60 fps input to 30 fps processed, 29.77 fps encoded; video-only, see physical acceptance 11.5"
+  }
 }

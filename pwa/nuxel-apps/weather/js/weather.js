@@ -32,12 +32,12 @@
   };
 
   var settings = loadSettings();
-  el.autoLoc.checked = settings.autoLoc !== false;
+  el.autoLoc.checked = settings.autoLoc === true;
   el.unit.value = settings.unit === 'F' ? 'F' : 'C';
 
   function loadSettings() {
-    try { var raw = localStorage.getItem(SETTINGS_KEY); return raw ? JSON.parse(raw) : { autoLoc: true, unit: 'C' }; }
-    catch (e) { return { autoLoc: true, unit: 'C' }; }
+    try { var raw = localStorage.getItem(SETTINGS_KEY); return raw ? JSON.parse(raw) : { autoLoc: false, unit: 'C' }; }
+    catch (e) { return { autoLoc: false, unit: 'C' }; }
   }
   function saveSettings() {
     try { localStorage.setItem(SETTINGS_KEY, JSON.stringify(settings)); } catch (e) {}
@@ -151,20 +151,14 @@
     });
   }
 
-  // Enabling the global location policy is a device-wide action; Weather only
-  // does it on an explicit owner tap and only when it holds location:manage.
+  // Weather is a location consumer.  An automatic request on app startup or
+  // a tap on "Current location" must never change the device-wide master
+  // switch; the owner changes that switch in Settings or Quick Settings.
   function ensureLocationPolicy() {
     return bridgeCallReady('location', 'get-status', {}).then(function (status) {
       if (status && status.enabled) return { enabled: true };
-      return bridgeCall('permissions', 'check', { capability: 'location:manage' }).then(function (check) {
-        if (!permAllowed(check)) {
-          return { enabled: false, error: 'Location control is not granted for Weather (Settings > Permissions)' };
-        }
-        return bridgeCall('location', 'set-enabled', { enabled: true }).then(function (res) {
-          if (res && res.success === true && res.enabled !== false) return { enabled: true };
-          return { enabled: false, error: (res && (res.error || res.detail)) || 'Location policy did not confirm' };
-        });
-      });
+      return { enabled: false, error: (status && (status.error || status.detail)) ||
+        'Turn on Location in Settings or Quick Settings to use your current position.' };
     });
   }
 
@@ -243,7 +237,7 @@
       (data.current.humidity != null ? ' · ' + data.current.humidity + '% humidity' : '') +
       (data.current.wind != null ? ' · ' + round(data.current.wind) + ' km/h wind' : '');
     el.nowGlyph.textContent = glyph(data.current.code);
-    el.nowUpdated.textContent = 'Updated ' + new Date(data.current.at).toLocaleString() +
+    el.nowUpdated.textContent = 'Retrieved ' + new Date(data.current.at).toLocaleString() +
       (data.current.at + 3 * 3600 * 1000 < Date.now() ? ' · stale cache' : '');
     el.nowSrc.textContent = 'Source: Open-Meteo (HTTPS) · ' + (data.timezone || 'auto timezone');
     el.netBadge.textContent = 'online';
@@ -323,7 +317,13 @@
   function locationFix(res) {
     var lat = res && (res.latitude != null ? res.latitude : res.lat);
     var lon = res && (res.longitude != null ? res.longitude : res.lon);
-    if (res && res.success !== false && lat != null && lon != null) return { lat: lat, lon: lon };
+    if (res && res.success === true && res.state === 'fixed' &&
+        res.fix_valid === true && res.stale !== true &&
+        typeof lat === 'number' && Number.isFinite(lat) && lat >= -90 && lat <= 90 &&
+        typeof lon === 'number' && Number.isFinite(lon) && lon >= -180 && lon <= 180 &&
+        typeof res.fix_timestamp === 'number' && Number.isFinite(res.fix_timestamp)) {
+      return { lat: lat, lon: lon };
+    }
     return null;
   }
 
@@ -397,6 +397,10 @@
         toast('Location unavailable — search for a city');
       }
     } finally {
+      // LocationAcquire holds one app lease while a fix is sought.  A one-shot
+      // Weather action releases it on success, timeout, policy OFF or revoke.
+      // LocationStop is scoped to this app by the bridge API.
+      await bridgeCall('location', 'stop', {});
       if (btn) btn.disabled = false;
     }
   }
@@ -407,10 +411,11 @@
   el.refresh.addEventListener('click', function () {
     var c = cacheGet();
     if (c && c.latitude != null) {
-      // A "Current location" result re-asks the provider only when the owner
-      // has auto-location enabled; otherwise the exact cached coordinates are
-      // re-fetched (they are real provider/picked coordinates, not invented).
-      if (c.source === 'provider' && settings.autoLoc !== false) { useMyLocation(); return; }
+      // A cached provider coordinate is historical location.  Refreshing it
+      // must re-authorize through the current master policy and read grant;
+      // otherwise a forecast request could disclose that coordinate while
+      // Location is OFF.  Manual city forecasts remain independent.
+      if (c.source === 'provider') { useMyLocation(); return; }
       loadPlace({ name: c.place.split(',')[0], admin: '', latitude: c.latitude, longitude: c.longitude });
     } else searchCity(el.city.value.trim() || 'Eindhoven');
   });
@@ -428,7 +433,7 @@
     renderCache();
     // On first open, if auto-location is enabled, attempt it (honest failure
     // falls back to a manual city prompt rather than inventing coordinates).
-    if (settings.autoLoc !== false) useMyLocation();
+    if (settings.autoLoc === true) useMyLocation();
   }
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', bootWeather, { once: true });
   else bootWeather();
