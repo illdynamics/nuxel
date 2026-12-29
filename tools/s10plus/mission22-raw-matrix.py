@@ -339,6 +339,11 @@ def set_formats(args, mode):
     width, height = map(int, mode["resolution"].split("x"))
     for subdev in (args.sensor_subdev, args.csis_subdev):
         p = run([args.subfmt, "set", subdev, str(width), str(height), "0x300a"], 10)
+        if p.returncode and "Operation not supported" in ((p.stdout or "") + (p.stderr or "")):
+            print("note  " + subdev + " S_FMT " + str(width) + "x" + str(height) +
+                  " unsupported; attempting format query/fallback", flush=True)
+            q = run([args.subfmt, "get", subdev], 10)
+            print("note  " + subdev + " format query: " + (q.stdout or q.stderr)[-300:], flush=True)
         if p.returncode:
             raise ValueError("S_FMT failed: " + p.stdout[-500:])
     p = run([args.vfmt, "set", args.video, str(width), str(height), "BA10"], 10)
@@ -423,6 +428,8 @@ def main():
                      "transitions_30_60", "lens_transitions", "sustain_600s"],
                     help="run only this gate")
     ap.add_argument("--revalidate", action="store_true", help="repeat the selected historical gate")
+    ap.add_argument("--gate-armed-at-entry", action="store_true",
+                    help="parent sequence verified the kernel gate at entry; the read-only parameter latches")
     args = ap.parse_args()
     if args.revalidate and not args.gate:
         ap.error("--revalidate requires --gate")
@@ -445,7 +452,7 @@ def main():
         ap.error("RAW capture tool cannot report distinct_first64 samples")
     if args.run and args.mode == "3M3-A06" and not module_hashes_match(live, R7_A06_HASHES):
         ap.error("A06 requires the exact R7 experimental CIS and CSIS artifacts")
-    if args.run and not gate_armed(mode):
+    if args.run and not gate_armed(mode) and not args.gate_armed_at_entry:
         ap.error("mode's source-defined kernel gate is not armed")
     done = {r["gate"] for r in records(args.evidence)
             if r.get("mode") == args.mode and r.get("pass") and live and

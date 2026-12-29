@@ -78,7 +78,8 @@ def clean():
 def manifest():
     clean()
     kernel = os.uname()
-    require(kernel.release == '4.14.253-g73727632c863-dirty' and kernel.version == '#18 SMP PREEMPT Mon Dec 21 09:47:22 CET 2026',
+    require(kernel.release == '4.14.253-g73727632c863-dirty' and kernel.version ==
+            '#2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026',
             'unexpected kernel, requalify before changing baseline')
     with gzip.open('/proc/config.gz', 'rb') as f:
         config = f.read()

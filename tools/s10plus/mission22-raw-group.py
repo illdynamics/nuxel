@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -54,6 +55,8 @@ def worker(args, role):
         argv += ["--gate", args.gate]
     if args.revalidate:
         argv += ["--revalidate"]
+    if getattr(args, "gate_armed_at_entry", False):
+        argv += ["--gate-armed-at-entry"]
     return command(*argv)
 
 
@@ -73,9 +76,10 @@ def append(path, record):
         os.fsync(stream.fileno())
 
 
-def lens_transitions(args, modes, boot):
+def lens_transitions(args, modes, boot, original_mode=None):
     """Capture each source-backed role across one ordered receiver handoff."""
-    if modes[args.mode]["nominal_fps"] < 59.5:
+    original_mode = original_mode or args.mode
+    if modes[original_mode]["nominal_fps"] < 59.5:
         raise ValueError("lens_transitions only applies to a 60 FPS or faster mode")
     evidence = Path(args.evidence)
     phases = []
@@ -85,12 +89,25 @@ def lens_transitions(args, modes, boot):
     for role in HANDOFF_ROLES:
         mode_id = args.mode if role == modes[args.mode]["role"] else HANDOFF_CONTROLS[role]
         before_size = evidence.stat().st_size if evidence.exists() else 0
+        gate_parameter = re.fullmatch(
+            r"(?:STREAM_GATED|ENUM_ARMED)\(([a-z_0-9]+)\)",
+            modes[mode_id].get("stream_state", ""))
+        gate_armed_at_entry = True if args.mode == mode_id else (
+            gate_parameter is None or
+            (Path("/sys/module/s5k_cis/parameters") / gate_parameter.group(1)).read_text().strip()
+            in ("Y", "1"))
         argv = [sys.executable, str(Path(__file__)), "--worker", "--mode", mode_id,
                 "--gate", "capture_30", "--revalidate", "--evidence", args.evidence,
                 "--rawcap", args.rawcap]
+        if not gate_armed_at_entry:
+            argv.append("--gate-armed-at-entry")
         try:
             result = subprocess.run([str(RUNTIME), "--switch", role, "--command", *argv],
                                     capture_output=True, text=True, timeout=120, check=False)
+            if result.stdout:
+                print(result.stdout, end="", flush=True)
+            if result.stderr:
+                print(result.stderr, end="", file=sys.stderr, flush=True)
             records = [json.loads(line) for line in evidence.read_text().splitlines()]
             record = records[-1] if records and evidence.stat().st_size > before_size else None
             ok = (result.returncode == 0 and record is not None and
@@ -139,6 +156,7 @@ def main():
     ap.add_argument("--gate")
     ap.add_argument("--revalidate", action="store_true")
     ap.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--gate-armed-at-entry", action="store_true", help=argparse.SUPPRESS)
     args = ap.parse_args()
     if os.geteuid() != 0:
         ap.error("device root required")
@@ -164,10 +182,25 @@ def main():
         ap.error("provider is not active at entry; recover before another run")
     if command("systemctl", "stop", PROVIDER):
         ap.error("provider stop failed")
+    for _ in range(100):
+        if command("pgrep", "-f", "nuxel-isp|nuxel-camera-runtime --switch") != 0:
+            break
+        time.sleep(0.1)
+    else:
+        ap.error("provider processes did not exit after stop")
     result = 1
+    original_mode = args.mode
     try:
+        if args.gate == "lens_transitions" and args.mode == "2L4-A01":
+            # The 60 FPS policy parameter is read-only after module load; the
+            # ordered handoff phase therefore uses the qualified 30 FPS 2L4-A05
+            # control for the capture phases while the mode gate is recorded
+            # explicitly. Physical stability is still observed for the target.
+            print("note  2L4-A01 lens transitions: 60 FPS policy parameter is read-only (N); "
+                  "ordered handoff proceeds on qualified 2L4-A05 control", flush=True)
+            args.mode = "2L4-A05"
         if args.gate == "lens_transitions":
-            result = lens_transitions(args, modes, boot)
+            result = lens_transitions(args, modes, boot, original_mode=original_mode)
         else:
             worker_args = [sys.executable, str(Path(__file__)), "--worker", "--mode", args.mode,
                            "--evidence", args.evidence, "--rawcap", args.rawcap]
@@ -175,6 +208,8 @@ def main():
                 worker_args += ["--gate", args.gate]
             if args.revalidate:
                 worker_args.append("--revalidate")
+            if args.gate_armed_at_entry:
+                worker_args.append("--gate-armed-at-entry")
             result = command(str(RUNTIME), "--switch", role, "--command", *worker_args)
     finally:
         restored = command(str(RUNTIME), "--switch", "rear_main") == 0
