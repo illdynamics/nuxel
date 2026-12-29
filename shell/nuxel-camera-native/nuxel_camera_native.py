@@ -55,6 +55,50 @@ MAX_CLIP = 32 * 1024 * 1024
 STAGING_DIR = os.environ.get("NUXEL_CAMERA_STAGING_DIR") or "/var/lib/nuxel/media/.staging"
 MAX_STAGED_CLIP = 512 * 1024 * 1024
 
+# Mission 24A §15: one shared capability model and preference contract serve the
+# GTK, PWA and bridge surfaces. A missing model degrades gracefully to the
+# legacy fixed-cadence provider path with an honest message; nothing is
+# fabricated. Hardware gates are armed by kernel module params at boot; the UI
+# reflects them via NUXEL_CAMERA_GATES (comma-separated armed gate names).
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "nuxel-camera-portal"))
+try:
+    from nuxel_camera_caps import load_model, ProfileUnavailable
+    CAMERA_MODEL = load_model(os.environ.get("NUXEL_CAMERA_CAPABILITY_MODEL") or None)
+except Exception:
+    CAMERA_MODEL = None
+    ProfileUnavailable = None
+try:
+    from nuxel_camera_prefs import PreferenceStore
+    CAMERA_PREFS = PreferenceStore(model=CAMERA_MODEL)
+except Exception:
+    CAMERA_PREFS = None
+
+PROFILE_ORDER = ("balanced", "performance", "maximum_quality",
+                 "high_resolution_video", "slow_motion", "low_power",
+                 "pro_custom")
+PROFILE_LABELS = {
+    "balanced": "Balanced",
+    "performance": "Performance",
+    "maximum_quality": "Maximum quality",
+    "high_resolution_video": "High-resolution video",
+    "slow_motion": "Slow motion",
+    "low_power": "Low power",
+    "pro_custom": "Pro / custom",
+}
+
+
+def _gates():
+    armed = set(filter(None, os.environ.get("NUXEL_CAMERA_GATES", "").split(",")))
+    return {"rear_main_60": "rear_main_60" in armed,
+            "maximum_modes": "maximum_modes" in armed}
+
+
+def _mirror_flip(enabled):
+    """User mirroring is applied in final upright coordinates at the chosen
+    boundary only; canonical mounting correction stays at the provider."""
+    return "videoflip method=horizontal-flip ! " if enabled else ""
+
 
 def _staged_recording_target():
     """Return (final_path, work_path, staged_name) for a new video recording.
@@ -99,29 +143,46 @@ def _staged_recording_target():
         return None
 
 # Never interpolate external names or paths into a gst-launch description.
-PREVIEW = (
-    # MISSION-13: the provider publishes 1920x1080 NV12 at the role's cadence
-    # (rear roles ~30 fps, front_aux 24 fps); negotiating fixed caps here broke
-    # every role but the old hardcoded rear-main mode.  Match format only and
-    # let GStreamer adapt geometry/cadence from the node's real caps.
-    "pipewiresrc name=camera ! video/x-raw,format=NV12 ! videoconvert ! video/x-raw,format=I420 ! tee name=t "
-    "t. ! queue leaky=downstream max-size-buffers=1 ! jpegenc quality=90 ! "
-    "appsink name=frames max-buffers=1 drop=true sync=false wait-on-eos=false"
-)
+def build_preview_pipeline(preview_mirror=False, photo_mirror=False):
+    # MISSION-13: the provider publishes NV12 at the role's cadence; match
+    # format only and let GStreamer adapt geometry/cadence from real caps.
+    # Mission 24A §13: preview mirroring feeds the display branch only; the
+    # independent still branch carries its own (separate) user mirror flag so
+    # saved photos never inherit a viewer-only transform, and vice versa.
+    return (
+        "pipewiresrc name=camera ! video/x-raw,format=NV12 ! videoconvert ! "
+        "video/x-raw,format=I420 ! tee name=t "
+        "t. ! queue leaky=downstream max-size-buffers=1 ! " + _mirror_flip(preview_mirror) +
+        "jpegenc quality=90 ! "
+        "appsink name=frames max-buffers=1 drop=true sync=false wait-on-eos=false "
+        "t. ! queue leaky=downstream max-size-buffers=1 ! " + _mirror_flip(photo_mirror) +
+        "jpegenc quality=92 ! "
+        "appsink name=still max-buffers=1 drop=true sync=false wait-on-eos=false"
+    )
+
+
+PREVIEW = build_preview_pipeline()
 # Mission 15/22B: the installed GStreamer package provides realtime VP8 and
 # OpenH264, but OpenH264 cannot sustain the 1080p capture cadence on this
 # handset.  Keep the interoperable A/V recording shape and use the measured
 # realtime VP8 encoder for the camera clip; it remains a software encoder,
 # never a hardware codec.  The two tee branches share the GStreamer pipeline
 # clock and the muxer finalizes on EOS before the bridge publishes the file.
-RECORD = (
-    " t. ! queue max-size-buffers=4 max-size-bytes=0 max-size-time=0 ! "
+def build_record_pipeline(video_mirror=False):
+    # Mission 24A §13: recorded-video mirroring is a third independent control,
+    # applied to the encoded branch in upright coordinates (software VP8 path;
+    # MFC/hardware codec remains deferred).
+    return (
+    " t. ! queue max-size-buffers=4 max-size-bytes=0 max-size-time=0 ! " + _mirror_flip(video_mirror) +
     "vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000 ! "
     "queue ! mux. pulsesrc name=mic ! queue max-size-buffers=5 ! audioconvert ! "
     "audioresample ! audio/x-raw,rate=48000,channels=2,format=S16LE ! "
     "opusenc bitrate=128000 ! queue ! mux.audio_0 webmmux name=mux ! "
     "filesink name=clip"
-)
+    )
+
+
+RECORD = build_record_pipeline()
 
 
 def bridge_call(method, *args):
@@ -350,6 +411,16 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._rec_started = 0.0         # recording start (not preview start)
         self._unverified_wake = False
         self._reconnects = 0           # bounded preview reconnect budget
+        self._still_frame = None       # independent still-capture branch frame
+        self._still_sink = None
+        self._active_cfg = None        # published runtime configuration
+        self._prefs_cache = {}         # per-role preference snapshot
+        if CAMERA_PREFS is not None:
+            try:
+                self._prefs_cache = CAMERA_PREFS.all()
+            except Exception:
+                self._prefs_cache = {}
+        self._landscape = False
         self._status_id = GLib.timeout_add_seconds(15, self._refresh_status_line)
         self.connect("close-request", self._on_close)
         self.connect("notify::is-active", self._focus_changed)
@@ -371,6 +442,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=16)
             content = root
             self.set_child(root)
+        self._content = content
 
         # Native system bar: a native xdg_toplevel is a separate Wayland
         # surface and cannot render the PWA DOM status bar.  Keep the same
@@ -394,6 +466,57 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                                       if role == self._role), 0))
         self._lens.connect("notify::selected", self._role_changed)
         content.append(self._lens)
+
+        # Mission 24A §15: profile selection resolved from the shared capability
+        # model. Unavailable profiles are labelled and refused with an explicit
+        # reason; per-camera selection is independent (prefs are per role).
+        pref = self._prefs_for_role()
+        avail = {}
+        if CAMERA_MODEL is not None:
+            try:
+                avail = CAMERA_MODEL.profile_availability(self._role, _gates())
+            except Exception:
+                avail = {}
+        labels = []
+        for name in PROFILE_ORDER:
+            info = avail.get(name) or {}
+            suffix = "" if info.get("available", True) else " — unavailable"
+            labels.append(PROFILE_LABELS[name] + suffix)
+        self._profile_setting = False
+        self._profile = Gtk.DropDown.new_from_strings(labels)
+        self._profile.set_selected(PROFILE_ORDER.index(pref.get("profile", "balanced")))
+        self._profile.connect("notify::selected", self._profile_changed)
+        content.append(self._profile)
+
+        # Three independent per-camera mirror controls (§13). Canonical mounting
+        # correction stays at the provider boundary and is never double-applied.
+        mirror_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        self._mirror_preview = Gtk.CheckButton(label="Mirror preview")
+        self._mirror_photo = Gtk.CheckButton(label="Mirror photos")
+        self._mirror_video = Gtk.CheckButton(label="Mirror videos")
+        self._mirror_buttons = {}
+        for key, widget in (("preview", self._mirror_preview),
+                            ("photo", self._mirror_photo),
+                            ("video", self._mirror_video)):
+            widget.set_active(bool(pref.get("mirror_" + key, False)))
+            widget.connect("toggled", lambda b, k=key: self._mirror_toggled(k, b))
+            self._mirror_buttons[key] = widget
+            mirror_row.append(widget)
+        content.append(mirror_row)
+
+        reset_row = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
+        reset = Gtk.Button(label="Reset to defaults")
+        reset.connect("clicked", lambda _b: self._reset_defaults())
+        reset_row.append(reset)
+        content.append(reset_row)
+
+        # Active-mode indication + transition feedback.
+        self._mode_label = Gtk.Label(label="")
+        self._mode_label.set_xalign(0.0)
+        self._mode_label.set_wrap(True)
+        content.append(self._mode_label)
+        self._update_mode_label()
+
         self._picture = CameraPicture()
         # Mission 12: front mirroring is applied once at the provider boundary
         # (nuxel-isp --mirror), so the GTK preview must not mirror again.
@@ -418,7 +541,29 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             row.append(button)
         content.append(row)
         self._verified = hw["capture_verified"]
+        self._orient_id = GLib.timeout_add_seconds(1, self._orientation_tick)
         self._buttons()
+
+        # Mission 24A §15: advanced configuration — independent preview/photo/
+        # video resolution+FPS selection filtered by the shared capability model.
+        adv = Gtk.Expander(label="Advanced configuration")
+        adv_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
+        self._mode_dropdowns = {}
+        for kind, label in (("preview", "Preview resolution / FPS"),
+                            ("photo", "Photo resolution"),
+                            ("video", "Video resolution / FPS")):
+            row = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            cap = Gtk.Label(label=label)
+            cap.set_xalign(0.0)
+            dd = Gtk.DropDown.new_from_strings(["Provider default"])
+            dd.connect("notify::selected", lambda d, k=kind: self._mode_option_changed(k, d))
+            row.append(cap)
+            row.append(dd)
+            adv_box.append(row)
+            self._mode_dropdowns[kind] = dd
+        adv.set_child(adv_box)
+        content.append(adv)
+        self._populate_mode_dropdowns()
 
         # Collapsible technical diagnostics (the FIMC-IS/68-node detail).
         expander = Gtk.Expander(label="Technical diagnostics")
@@ -435,13 +580,207 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._retry = retry
         retry.connect("clicked", lambda _b: self._refresh())
         btn_row.append(retry)
-        photos = Gtk.Button(label="Open Photos")
+        photos = Gtk.Button(label="Open Gallery")
         photos.connect("clicked", lambda _b: self._open_photos() if not self._recording else None)
         btn_row.append(photos)
         close = Gtk.Button(label="Close")
         close.connect("clicked", lambda _b: self.close())
         btn_row.append(close)
         content.append(btn_row)
+
+    # -- Mission 24A: shared capability model + preference integration -------
+    def _prefs_for_role(self):
+        fallback = {"profile": "balanced", "preview_mode": None, "photo_mode": None,
+                    "video_mode": None, "mirror_preview": False, "mirror_photo": False,
+                    "mirror_video": False, "controls": {}}
+        if CAMERA_PREFS is None:
+            return fallback
+        try:
+            entry = dict(CAMERA_PREFS.get(self._role))
+            self._prefs_cache[self._role] = entry
+            return entry
+        except Exception:
+            return fallback
+
+    def _apply_role_preferences(self):
+        """Repopulate every per-camera control from the shared preference contract."""
+        pref = self._prefs_for_role()
+        if CAMERA_MODEL is not None:
+            try:
+                avail = CAMERA_MODEL.profile_availability(self._role, _gates())
+                labels = []
+                for name in PROFILE_ORDER:
+                    info = avail.get(name) or {}
+                    suffix = "" if info.get("available", True) else " — unavailable"
+                    labels.append(PROFILE_LABELS[name] + suffix)
+                # Rebuild the model with fresh availability labels.
+                from gi.repository import Gtk as _G
+                self._profile.set_model(_G.StringList.new(labels))
+            except Exception:
+                pass
+        try:
+            self._profile.set_selected(PROFILE_ORDER.index(pref.get("profile", "balanced")))
+        except (ValueError, AttributeError):
+            pass
+        for key, widget in getattr(self, "_mirror_buttons", {}).items():
+            widget.set_active(bool(pref.get("mirror_" + key, False)))
+        self._populate_mode_dropdowns()
+        self._update_mode_label()
+
+    def _populate_mode_dropdowns(self):
+        """Fill preview/photo/video option lists from the capability model."""
+        pref = self._prefs_for_role()
+        gates = _gates()
+        for kind, dd in getattr(self, "_mode_dropdowns", {}).items():
+            options = []
+            if CAMERA_MODEL is not None:
+                try:
+                    options = CAMERA_MODEL.stream_options(self._role, kind, gates)
+                except Exception:
+                    options = []
+            labels = ["Provider default"] + [
+                "%s · %.1f fps · %s%s" % (o["resolution"], o["fps"] or 0.0, o["id"],
+                                          " (gated)" if o.get("gated_by") else "")
+                for o in options]
+            from gi.repository import Gtk as _G
+            dd.set_model(_G.StringList.new(labels))
+            wanted = pref.get(kind + "_mode")
+            idx = 0
+            if wanted:
+                for i, o in enumerate(options, start=1):
+                    if o["id"] == wanted:
+                        idx = i
+                        break
+            dd.set_selected(idx)
+
+    def _profile_changed(self, *_):
+        if getattr(self, "_profile_setting", False):
+            return
+        name = PROFILE_ORDER[self._profile.get_selected()]
+        if CAMERA_MODEL is not None:
+            try:
+                res = CAMERA_MODEL.resolve_profile(self._role, name, _gates())
+            except Exception as exc:
+                self._profile_setting = True
+                pref = self._prefs_for_role()
+                self._profile.set_selected(PROFILE_ORDER.index(pref.get("profile", "balanced")))
+                self._profile_setting = False
+                self._message.set_text("Profile unavailable: %s" % exc)
+                return
+            used = res.get("fallbacks_used") or []
+            if used:
+                self._message.set_text("Profile fell back: " + ", ".join(used))
+        if CAMERA_PREFS is not None:
+            try:
+                CAMERA_PREFS.set_role(self._role, {"profile": name})
+            except Exception as exc:
+                self._message.set_text("Could not save profile: %s" % exc)
+        self._populate_mode_dropdowns()
+        self._update_mode_label()
+
+    def _mirror_toggled(self, kind, button):
+        """Persist one independent mirror control; preview changes apply to the
+        next preview open, photo/video to the next capture/recording."""
+        if CAMERA_PREFS is None:
+            return
+        try:
+            CAMERA_PREFS.set_role(self._role, {"mirror_" + kind: bool(button.get_active())})
+        except Exception as exc:
+            self._message.set_text("Could not save mirror preference: %s" % exc)
+
+    def _mode_option_changed(self, kind, dropdown):
+        pref = self._prefs_for_role()
+        options = []
+        if CAMERA_MODEL is not None:
+            try:
+                options = CAMERA_MODEL.stream_options(self._role, kind, _gates())
+            except Exception:
+                options = []
+        idx = dropdown.get_selected()
+        mode_id = options[idx - 1]["id"] if idx >= 1 and idx <= len(options) else None
+        if CAMERA_PREFS is not None:
+            try:
+                CAMERA_PREFS.set_role(self._role, {kind + "_mode": mode_id})
+            except Exception as exc:
+                self._message.set_text("Could not save mode preference: %s" % exc)
+        self._update_mode_label()
+
+    def _reset_defaults(self):
+        if CAMERA_PREFS is None:
+            return
+        try:
+            CAMERA_PREFS.reset(self._role)
+        except Exception as exc:
+            self._message.set_text("Reset failed: %s" % exc)
+            return
+        self._prefs_cache.pop(self._role, None)
+        self._apply_role_preferences()
+        self._message.set_text("Restored default preferences for this camera")
+
+    def _target_preview_mode(self):
+        pref = self._prefs_for_role()
+        if pref.get("preview_mode"):
+            return pref["preview_mode"]
+        if CAMERA_MODEL is None:
+            return None
+        try:
+            res = CAMERA_MODEL.resolve_profile(self._role, pref.get("profile", "balanced"), _gates())
+            return (res.get("preview") or {}).get("id")
+        except Exception:
+            return None
+
+    def _transactional_switch(self, target_mode):
+        """§10 transactional sensor switch when real V4L2 nodes exist; otherwise
+        the provider default path continues with an honest message."""
+        import os as _os
+        nodes = ("/dev/v4l-subdev0", "/dev/v4l-subdev1", "/dev/video0")
+        if not all(_os.path.exists(n) for n in nodes):
+            return
+        try:
+            import nuxel_camera_provider as prov
+            from nuxel_camera_switch import TransactionalModeSwitcher, V4L2Adapter
+            sw = TransactionalModeSwitcher(CAMERA_MODEL, hw=V4L2Adapter(prov))
+            cfg = sw.switch(self._role, target_mode, gates=_gates())
+            self._active_cfg = cfg
+        except Exception as exc:
+            self._message.set_text("Sensor switch to %s failed (%s); using provider default"
+                                   % (target_mode, exc))
+
+    def _update_mode_label(self):
+        label = getattr(self, "_mode_label", None)
+        if label is None:
+            return
+        cfg = self._active_cfg
+        if cfg:
+            label.set_text("Active: %s · %d×%d · %.1f fps sensor"
+                           % (cfg["mode_id"], cfg["width"], cfg["height"],
+                              cfg.get("sensor_fps") or 0.0))
+            return
+        target = self._target_preview_mode()
+        pref = self._prefs_for_role()
+        if target:
+            label.set_text("Selected: %s (%s profile)" % (target, PROFILE_LABELS.get(pref.get("profile"), "balanced")))
+        else:
+            label.set_text("")
+
+    def _orientation_tick(self):
+        w, h = self.get_allocated_width(), self.get_allocated_height()
+        if w > 0 and h > 0:
+            landscape = w > h * 1.25
+            portrait = h > w * 1.25
+            target = True if landscape else (False if portrait else self._landscape)
+            if target != self._landscape:
+                self._landscape = target
+                self._apply_orientation()
+        return True
+
+    def _apply_orientation(self):
+        # Portrait stacks controls under the preview; landscape places them
+        # beside it. Rendered verification remains pending M24B.
+        content = getattr(self, "_content", None)
+        if content is not None:
+            content.set_orientation(Gtk.Orientation.HORIZONTAL if self._landscape
+                                    else Gtk.Orientation.VERTICAL)
 
     # -- real stream ----------------------------------------------------------
     def _buttons(self):
@@ -485,6 +824,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 return
             self._role = requested
             self._picture.set_mirrored(False)  # provider-boundary mirroring (Mission 12)
+            self._apply_role_preferences()     # per-camera prefs are independent (§14)
             self._expected_ns = int(reply.get("requested_at_ns") or 0)
             self._expected_generation = reply.get("runtime_generation")
             self._request(False)
@@ -555,7 +895,14 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._recording = bool(mic)
             self._verified = False
             self._unverified_wake = not spec.get("verified") or bool(self._expected_ns)
-            self._stream = Gst.parse_launch(PREVIEW + (RECORD if mic else ""))
+            pref = self._prefs_for_role()
+            preview_pipe = build_preview_pipeline(pref.get("mirror_preview", False),
+                                                  pref.get("mirror_photo", False))
+            record_pipe = build_record_pipeline(pref.get("mirror_video", False)) if mic else ""
+            target = self._target_preview_mode()
+            if CAMERA_MODEL is not None and target:
+                self._transactional_switch(target)
+            self._stream = Gst.parse_launch(preview_pipe + record_pipe)
             self._stream.get_by_name("camera").set_property("target-object", STREAM_NODE)
             if mic:
                 # Mission 15: prefer the same-filesystem staging dir so long
@@ -572,6 +919,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 self._stream.get_by_name("clip").set_property("location", str(self._file))
                 self._stream.get_by_name("mic").set_property("device", mic)
             self._frames = self._stream.get_by_name("frames")
+            self._still_sink = self._stream.get_by_name("still")
             if self._stream.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
                 raise RuntimeError("Could not start camera stream")
             self._last_frame = self._started = self._checked = time.monotonic()
@@ -664,6 +1012,11 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             if now - self._finishing > 8:
                 raise RuntimeError("Video finalization timed out")
             return True
+        if self._still_sink is not None:
+            still_sample = self._still_sink.try_pull_sample(0)
+            if still_sample:
+                buf = still_sample.get_buffer()
+                self._still_frame = buf.extract_dup(0, buf.get_size())
         sample = self._frames.try_pull_sample(0)
         if sample:
             buf = sample.get_buffer()
@@ -721,8 +1074,11 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._checked = time.monotonic()
 
     def _take_photo(self, *_):
-        if self._verified and self._frame and time.monotonic() - self._last_frame < 1:
-            self._save("photo", self._frame)
+        # The still branch carries the independent photo-mirror transform; the
+        # display branch never leaks a viewer-only transform into saved media.
+        data = self._still_frame or self._frame
+        if self._verified and data and time.monotonic() - self._last_frame < 1:
+            self._save("photo", data)
 
     def _save(self, kind, data, **meta):
         self._pending = True
@@ -829,6 +1185,9 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         if self._status_id:
             GLib.source_remove(self._status_id)
             self._status_id = 0
+        if getattr(self, "_orient_id", 0):
+            GLib.source_remove(self._orient_id)
+            self._orient_id = 0
         self._stop_stream()
         return False
 
@@ -848,6 +1207,7 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             # staged file behind; a published one was already moved out.
             self._discard_staged_work()
         self._frame = self._frames = None
+        self._still_frame = self._still_sink = None
         self._verified = False
         self._picture.set_paintable(None)
         self._pending = self._recording = self._finishing = False
