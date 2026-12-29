@@ -30,6 +30,7 @@ import math
 import re
 import uuid
 import os
+import stat
 try:
     import dbus
     import dbus.service
@@ -43,7 +44,14 @@ except ImportError:
 import threading
 import time
 import subprocess
-import media_store
+try:
+    import media_store
+except ModuleNotFoundError:  # direct spec loading in tests
+    import importlib.util as _ilu
+    _ms = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'media_store.py')
+    _spec = _ilu.spec_from_file_location('media_store', _ms)
+    media_store = _ilu.module_from_spec(_spec)
+    _spec.loader.exec_module(media_store)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -121,10 +129,23 @@ def read_battery_status():
 # PWA<->host protocol pin (briq-04c). Same env names as the systemd units and the
 # HTTP layer, so `systemctl show -p Environment` shows exactly what is enforced.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.73-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.90-beta')
 OBJECT_PATH = '/org/nuxel/Bridge'
 PORTAL_BUS_NAME = 'org.nuxel.Portal'
 PORTAL_OBJECT_PATH = '/org/nuxel/Portal'
+# The qualified native rear-main provider writes a fresh attestation marker of a
+# genuine decoded frame; the bridge only reports capture_verified while that
+# marker is fresh (never on a stale marker after teardown).
+VERIFIED_TTL_NS = 20 * 1_000_000_000   # 20 s, comfortably exceeds provider teardown
+CAMERA_ROLES = {
+    'rear_main': ('Rear main', 'S5K2L4'),
+    'rear_wide': ('Rear ultrawide', 'S5K3P9'),
+    'rear_tele': ('Rear telephoto', 'S5K3M3'),
+    'front_main': ('Front main', 'S5K3J1'),
+    'front_aux': ('Front auxiliary', 'S5K4HA'),
+}
+CAMERA_APP_IDS = ('nuxel-camera', 'org.nuxel.CameraPWA')
+
 # D-Bus reply timeout (seconds) for bridge -> nuxel-portal calls. Must exceed
 # NUXEL_PORTAL_TIMEOUT_SECONDS so a pending consent dialog resolves via the
 # portal's own timeout (auto-deny) instead of a 25s dbus default NoReply that
@@ -213,6 +234,8 @@ CAPABILITY_ALIASES = {
     'display:screenshot': 'screen_capture',
     'display:screencast': 'screen_capture',
     'system:power': 'system_power',
+    'fingerprint:enroll': 'fingerprint_enroll',
+    'biometric:enroll': 'fingerprint_enroll',
 }
 
 
@@ -1194,6 +1217,77 @@ class GeoClueConnector:
     def service_installed(cls):
         return os.path.exists(cls.SERVICE_FILE)
 
+    def _policy_doc(self):
+        try:
+            with open(os.environ.get("NUXEL_LOCATION_POLICY",
+                                     "/var/lib/nuxel/permissions/location-policy.json")) as fh:
+                doc = json.load(fh)
+            if isinstance(doc, dict):
+                return doc
+        except (OSError, ValueError):
+            pass
+        return {}
+
+    def _apply_source_config(self):
+        """Ask the root reconciliation boundary to enforce source switches.
+
+        The installed GeoClue config is root-owned and the bridge is
+        unprivileged, so this method never writes /etc itself.  It invokes
+        the bounded root helper (and, for live policy changes, systemd's
+        path unit triggers the same helper as root).  Success is only
+        reported when the effective on-disk GeoClue config matches the
+        persisted policy -- read back, not assumed.
+        """
+        doc = self._policy_doc()
+        path = os.environ.get("NUXEL_GEOCLUE_CONF", "/etc/geoclue/geoclue.conf")
+        helper = os.environ.get("NUXEL_GEOCLUE_SOURCE_HELPER",
+                                "/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config")
+        want_network = (doc.get("enabled") is True and
+                        doc.get("network_enabled", doc.get("internet_location", doc.get("enabled"))) is True)
+        if not os.path.exists(path):
+            return False, "geoclue.conf absent"
+        # Read-only check; systemd path unit is the only runtime writer.
+        # Never try to modify /etc or restart GeoClue from the bridge.
+        try:
+            r = subprocess.run([helper, "--check"], capture_output=True, text=True, timeout=2)
+            detail = (r.stdout or r.stderr or "").strip()[:300]
+            helper_ok = (r.returncode == 0)
+        except (OSError, subprocess.SubprocessError) as exc:
+            detail = str(exc)[:300]
+            helper_ok = False
+        # Both independent on-disk readback and the check-only helper must
+        # agree. This is CONFIGURATION confirmation, not evidence that a
+        # running daemon has reloaded or that direct clients were revoked.
+        effective = self._geoclue_network_effective(path)
+        enforced = (helper_ok and effective is not None and effective == want_network)
+        return enforced, ("network=%s effective=%s helper_ok=%s %s" %
+                          ("on" if want_network else "off", effective,
+                           helper_ok, detail)).strip()[:400]
+
+    @staticmethod
+    def _geoclue_network_effective(path):
+        """Read [ip]/[wifi] enable from geoclue.conf without modifying it."""
+        try:
+            with open(path, encoding="utf-8") as fh:
+                lines = fh.readlines()
+        except (OSError, UnicodeError):
+            return None
+        seen, section = {}, None
+        for line in lines:
+            stripped = line.strip()
+            if stripped.startswith("[") and stripped.endswith("]"):
+                section = stripped[1:-1].strip().lower()
+            elif section in ("ip", "wifi") and "=" in line and not stripped.startswith("#"):
+                key, value = line.split("=", 1)
+                if key.strip().lower() == "enable":
+                    normalized = value.strip().lower()
+                    if section in seen or normalized not in ("true", "false"):
+                        return None
+                    seen[section] = normalized == "true"
+        if set(seen) != {"ip", "wifi"} or seen["ip"] != seen["wifi"]:
+            return None
+        return seen["ip"]
+
     def _call(self, iface, method, *args, timeout=None):
         return getattr(iface, method)(*args, timeout=timeout or self.DBUS_TIMEOUT)
 
@@ -1239,6 +1333,10 @@ class GeoClueConnector:
 
     def start_acquisition(self):
         """Ask GeoClue to start locating.  Returns (ok, error), never a fix."""
+        policy_doc = self._policy_doc()
+        if policy_doc.get("enabled") and policy_doc.get("gnss_enabled") is False \
+                and policy_doc.get("network_enabled") is False:
+            return False, "NO_ENABLED_LOCATION_SOURCE"
         if not self.connected and not self.connect(force=True):
             return False, self.last_error or 'GeoClue not connected'
         try:
@@ -1312,12 +1410,18 @@ class GeoClueConnector:
         ``geoclue_unknown`` instead of being promoted to satellite GPS.
         """
         text = str(description or '').strip().lower()
-        if any(k in text for k in ('gps', 'gnss', 'satellite')):
-            return 'gnss', 'satellite'
+        # A mixed/ambiguous description must not promote a network fix to GNSS.
         if any(k in text for k in ('wifi', 'wi-fi', 'wlan', 'access point')):
             return 'network_wifi', 'network'
-        if any(k in text for k in ('geoip', 'geo-ip', 'ip address', 'ichnaea', 'ip')):
+        if any(k in text for k in ('geoip', 'geo-ip', 'ip address', 'ichnaea')) or text == 'ip':
             return 'network_ip', 'network'
+        if any(k in text for k in ('network', 'cellular', 'cell tower', 'mobile tower')):
+            return 'network_unknown', 'network'
+        # GeoClue free text is not trusted proof of receiver origin. The
+        # production configuration currently enables only network sources.
+        # A future native provider must supply explicit, validated provenance.
+        if any(k in text for k in ('gps', 'gnss', 'satellite')):
+            return 'geoclue_unknown', 'unknown'
         if text:
             return 'geoclue_unknown', 'unknown'
         return 'geoclue_unknown', 'unknown'
@@ -1743,24 +1847,128 @@ class LocationConnector:
         # lease expires or releases.
         self._leases = {}
 
-    def _read_policy(self):
+    @staticmethod
+    def _policy_defaults():
+        """Return a privacy-safe policy document.
+
+        ``enabled`` is the existing master switch.  The three source controls
+        are independent and default to OFF for GNSS/assistance; internet
+        location preserves the historical network-location default only when
+        explicitly enabled in an existing document.
+        """
+        return {
+            'enabled': False,
+            'gnss_enabled': False,
+            'network_enabled': False,
+            'assistance_enabled': False,
+        }
+
+    def _read_policy_doc(self):
         try:
             with open(self.POLICY_PATH) as f:
-                doc = json.load(f)
-            return bool(doc.get('enabled', False))
+                raw = json.load(f)
+        except (OSError, ValueError):
+            raw = {}
+        doc = self._policy_defaults()
+        if isinstance(raw, dict):
+            doc['enabled'] = raw.get('enabled', False) is True
+            # Older documents had only the master switch and implicitly used
+            # GeoClue's network sources.  Preserve that user's network setting
+            # on migration while keeping GNSS explicitly opt-in and fail-closed.
+            doc['network_enabled'] = raw.get(
+                'network_enabled', raw.get('internet_location', doc['enabled'])) is True
+            doc['gnss_enabled'] = raw.get('gnss_enabled', False) is True
+            doc['assistance_enabled'] = raw.get('assistance_enabled', False) is True
+            doc['updated'] = raw.get('updated', 0)
+        elif raw is True:
+            doc['enabled'] = True
+            doc['network_enabled'] = True
+        return doc
+
+    def _read_policy(self):
+        return bool(self._read_policy_doc().get('enabled', False))
+
+    def _raw_policy_has_source_keys(self):
+        """True when the persisted document declares any independent source.
+
+        Documents written before the independent source controls only contain
+        ``enabled`` (the historical master switch).  A legacy master-on means
+        "internet location" (GeoClue IP/Wi-Fi), so only that legacy shape may
+        gain ``network_enabled`` when the master switch is turned on.  Once a
+        document carries explicit source keys, changing the master never
+        rewrites a source preference.
+        """
+        try:
+            with open(self.POLICY_PATH) as f:
+                raw = json.load(f)
         except (OSError, ValueError):
             return False
+        if not isinstance(raw, dict):
+            return False
+        return any(k in raw for k in (
+            'gnss_enabled', 'network_enabled', 'internet_location',
+            'assistance_enabled'))
 
     def _write_policy(self, enabled):
+        legacy_master = not self._raw_policy_has_source_keys()
+        doc = self._read_policy_doc()
+        doc['enabled'] = bool(enabled)
+        if enabled and legacy_master:
+            # Historical master-only toggle: the master switch implied the
+            # internet (GeoClue) source.  Keep that user's network location
+            # working and leave GNSS/assistance explicitly opt-in.
+            doc['network_enabled'] = True
+        return self._write_policy_doc(doc)
+
+    def _write_policy_doc(self, doc):
         os.makedirs(os.path.dirname(self.POLICY_PATH), exist_ok=True)
+        out = self._policy_defaults()
+        if isinstance(doc, dict):
+            for key in out:
+                if key in doc:
+                    out[key] = bool(doc[key])
+            if 'updated' in doc:
+                out['updated'] = doc['updated']
+        out['updated'] = time.time()
         tmp = self.POLICY_PATH + '.tmp'
-        doc = {'enabled': bool(enabled), 'updated': time.time()}
         with open(tmp, 'w') as f:
-            json.dump(doc, f)
+            json.dump(out, f, sort_keys=True)
             f.flush()
             os.fsync(f.fileno())
         os.replace(tmp, self.POLICY_PATH)
-        return bool(enabled)
+        return out
+
+    def _source_mode(self, doc=None):
+        doc = self._read_policy_doc() if doc is None else doc
+        if not doc.get('enabled'):
+            return 'disabled'
+        gnss = bool(doc.get('gnss_enabled'))
+        network = bool(doc.get('network_enabled'))
+        if gnss and network:
+            return 'gnss_network'
+        if gnss:
+            return 'gnss_only'
+        if network:
+            return 'network_only'
+        return 'no_source'
+
+    def _source_allowed(self, source, kind, doc=None):
+        """Enforce independent source switches before a provider result is used."""
+        doc = self._read_policy_doc() if doc is None else doc
+        src = str(source or '').lower()
+        knd = str(kind or '').lower()
+        is_network = (knd == 'network' or src.startswith('network') or
+                      any(token in src for token in ('wifi', 'wi-fi', 'geoip', 'ichnaea', 'cell')))
+        if is_network:
+            return bool(doc.get('enabled')) and bool(doc.get('network_enabled'))
+        is_gnss = (knd == 'satellite' or src == 'gnss' or
+                   any(token in src for token in ('gps', 'gnss', 'satellite')))
+        if is_gnss:
+            return bool(doc.get('enabled')) and bool(doc.get('gnss_enabled'))
+        # Legacy/unknown provider labels only exist when both switches are off
+        # in old documents; they are accepted as approximate network location
+        # under the migration default, never as satellite provenance.
+        return bool(doc.get('enabled')) and bool(doc.get('network_enabled'))
 
     def _provider_ready(self):
         if self.geoclue is None:
@@ -1884,6 +2092,10 @@ class LocationConnector:
             if not (math.isfinite(lat) and math.isfinite(lon)) or not (-90 <= lat <= 90) or not (-180 <= lon <= 180):
                 raise ValueError('coordinates out of range')
             loc = dict(loc, latitude=lat, longitude=lon)
+            policy_doc = self._read_policy_doc()
+            if not self._source_allowed(loc.get('source'), loc.get('kind'), policy_doc):
+                self._last_error = None
+                return None
             return self._remember_fix(loc)
         except (KeyError, TypeError, ValueError) as exc:
             self._last_error = 'invalid provider fix: %s' % exc
@@ -2025,6 +2237,7 @@ class LocationConnector:
             self._current_fix()
         fix = self._fix_view(now)
         state = self._state(enabled, provider_ready, provider_installed, fix, now)
+        policy_doc = self._read_policy_doc()
         gnss = self._gnss_hardware()
         detail = None
         if state == 'unavailable':
@@ -2057,6 +2270,10 @@ class LocationConnector:
             'state': state,
             'enabled': enabled,
             'permission_enabled': enabled,
+            'gnss_enabled': bool(policy_doc.get('gnss_enabled')),
+            'network_enabled': bool(policy_doc.get('network_enabled')),
+            'assistance_enabled': bool(policy_doc.get('assistance_enabled')),
+            'source_mode': self._source_mode(policy_doc),
             'provider': 'geoclue2',
             'provider_available': bool(provider_installed),
             'provider_ready': bool(provider_ready),
@@ -2134,6 +2351,63 @@ class LocationConnector:
         st['success'] = (st['enabled'] == enabled)
         return st
 
+    def set_source_policy(self, *, enabled=None, gnss_enabled=None, network_enabled=None,
+                          assistance_enabled=None):
+        """Persist independent source controls and invalidate on any change."""
+        doc = self._read_policy_doc()
+        before = (doc.get('enabled'), doc.get('gnss_enabled'), doc.get('network_enabled'),
+                  doc.get('assistance_enabled'))
+        if enabled is not None:
+            doc['enabled'] = enabled
+        if gnss_enabled is not None:
+            doc['gnss_enabled'] = bool(gnss_enabled)
+        if network_enabled is not None:
+            doc['network_enabled'] = bool(network_enabled)
+        if assistance_enabled is not None:
+            doc['assistance_enabled'] = bool(assistance_enabled)
+        after = (doc.get('enabled'), doc.get('gnss_enabled'), doc.get('network_enabled'),
+                 doc.get('assistance_enabled'))
+        if before != after or not doc.get('enabled'):
+            # A source switch is a privacy boundary: revoke existing leases and
+            # force a fresh provider answer instead of reusing a cached fix.
+            if self.geoclue is not None and getattr(self.geoclue, 'connected', False):
+                try:
+                    self.geoclue.stop_acquisition()
+                except Exception:
+                    pass
+                try:
+                    self.geoclue.disconnect()
+                except Exception:
+                    pass
+            self._leases.clear()
+            self._last_fix = None
+            self._last_error = None
+            self._acquisition_started_at = None
+        self._write_policy_doc(doc)
+        geo_cfg = None
+        if self.geoclue is not None and hasattr(self.geoclue, '_apply_source_config'):
+            ok, detail = self.geoclue._apply_source_config()
+            # The root path unit reconciles /etc/geoclue right after the
+            # policy file is replaced; a write via the unprivileged bridge may
+            # therefore not have taken effect on the first read.  Wait a
+            # short, bounded window for the effective config to converge.
+            # Never invent success: if it does not converge we report False.
+            deadline = time.monotonic() + 1.5
+            while not ok and time.monotonic() < deadline:
+                time.sleep(0.1)
+                ok, detail = self.geoclue._apply_source_config()
+            geo_cfg = {'applied': bool(ok), 'detail': detail}
+        st = self.get_status(include_coordinates=False)
+        st['provider_source_config'] = geo_cfg
+        st['source_policy_enforced'] = bool(geo_cfg and geo_cfg.get('applied'))
+        st['requested'] = {
+            'gnss_enabled': bool(doc.get('gnss_enabled')),
+            'network_enabled': bool(doc.get('network_enabled')),
+            'assistance_enabled': bool(doc.get('assistance_enabled')),
+        }
+        st['success'] = True
+        return st
+
 
 class OrientationConnector:
     """Proxy to the ONE orientation policy implementation (nuxel-orientationd).
@@ -2176,6 +2450,14 @@ class OrientationConnector:
         # persisted enum.  The daemon owns the transaction, 60-90 second
         # watchdog and rollback; this proxy must not hide a failed transform.
         return self._run("set", mode.strip(), "--apply")
+
+    def toggle_auto(self):
+        """Quick Settings binary toggle: AUTO <-> LOCKED on the effective pose."""
+        return self._run("toggle-auto")
+
+    def lock_current(self):
+        """Lock the current effective orientation through the single owner."""
+        return self._run("lock-current")
 
 # ============================================================
 # Nuxel Portal Interface
@@ -2507,16 +2789,21 @@ class NuxelBridgeService(dbus.service.Object):
         except OSError as exc:
             logger.warning('Could not set shared grant permissions for %s: %s', path, exc)
         os.replace(tmp, path)
-        # nuxel-nfcd (uid nuxel) enforces the nfc grant from this same store;
-        # give the service users read access on top of the group ownership.
-        if os.geteuid() == 0:
-            for user in ('nuxel-bridge', 'nuxel'):
-                try:
-                    subprocess.run(['setfacl', '-m', 'u:%s:r--' % user, path],
-                                   stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, timeout=5)
-                except (OSError, subprocess.SubprocessError):
-                    pass
+        # The atomic replace makes the file owned by this service (the bridge
+        # runs as nuxel-bridge and cannot chown).  The permission owner is the
+        # unprivileged session user: portal.py runs as nuxel and writes the
+        # store (grants/revokes); nuxel-nfcd enforces the nfc grant.  Without
+        # an ACL for them the next portal read/revoke fails with EACCES
+        # ("Failed to read permissions for ...: Permission denied"), so the
+        # portal and the bridge disagree about the decision.  The bridge owns
+        # the file, so it can grant both identities access via setfacl.
+        for user in ('nuxel', 'nuxel-bridge'):
+            try:
+                subprocess.run(['setfacl', '-m', 'u:%s:rw-' % user, path],
+                               stdout=subprocess.DEVNULL,
+                               stderr=subprocess.DEVNULL, timeout=5)
+            except (OSError, subprocess.SubprocessError):
+                pass
 
         # Update in-memory cache.  Session grants are tagged with the daemon
         # session that granted them and a monotonic start; they are never
@@ -2679,6 +2966,14 @@ class NuxelBridgeService(dbus.service.Object):
         info = caps.get(key)
         if info == 'deny':
             return False
+        if isinstance(info, dict):
+            duration = info.get('duration')
+            if duration in NuxelBridgeService.SESSION_GRANT_DURATIONS:
+                return NuxelBridgeService._session_grant_live(
+                    self, app_id, capability, info)
+            # The loader stores reusable grants as strings. Unknown metadata
+            # must never turn into permission just because it is truthy.
+            return False
         if info in NuxelBridgeService.REUSABLE_GRANT_DURATIONS:
             return True
         if info in NuxelBridgeService.SESSION_GRANT_DURATIONS:
@@ -2727,14 +3022,21 @@ class NuxelBridgeService(dbus.service.Object):
             upgraded to a persistent grant;
           * unknown/malformed durations are denied.
         """
-        # The shared store is authoritative for grants written after startup.
-        # In-process grants (used by embedded tests and by a caller that just
-        # received a portal verdict) are merged in, never erased, by a reload;
-        # an explicit revoke is the only way to remove one.
+        # The shared store is authoritative.  The permission authority (the
+        # portal, Settings, permD) writes/revokes the files; the bridge reloads
+        # them before every check.  A stale in-memory copy must NOT be merged
+        # back over the reloaded store: a portal-side revoke (RevokePermission)
+        # removes the record from disk and the old merge resurrected it, so a
+        # live-revoked microphone/camera stayed "granted".  In-memory grants
+        # are only kept for apps with no permission file at all (embedded
+        # tests / a store-less caller).
         in_memory = {app: dict(caps) for app, caps in
                      getattr(self, 'capability_grants', {}).items()}
         self.reload_grants()
         for app, caps in in_memory.items():
+            safe_id = str(app).replace('/', '_').replace('..', '_')
+            if os.path.exists(os.path.join(PERMISSIONS_DIR, safe_id + '.json')):
+                continue  # the on-disk store for this app is authoritative
             merged = self.capability_grants.setdefault(app, {})
             for cap, value in caps.items():
                 if cap not in merged and value != 'deny':
@@ -2820,6 +3122,8 @@ class NuxelBridgeService(dbus.service.Object):
         # Request through portal
         granted = self._request_capability_via_portal(app_id, capability)
         if granted:
+            if capability in ('camera:capture', 'camera:preview'):
+                self._camera_provider_control(True)
             return json.dumps({'success': True, 'state': 'granted', 'capability': capability})
         else:
             return json.dumps({'success': False, 'state': 'denied', 'capability': capability})
@@ -2834,6 +3138,37 @@ class NuxelBridgeService(dbus.service.Object):
         """Check if an app has a specific capability (non-interactive)."""
         granted = self._check_capability(app_id, capability)
         return json.dumps({'app_id': app_id, 'capability': capability, 'granted': granted})
+
+    @staticmethod
+    def _camera_provider_control(start: bool) -> bool:
+        """Best-effort start/stop of the qualified native camera provider unit.
+
+        The provider is the single root producer of the genuine rear-main node;
+        starting it here (on the first camera capability grant) keeps the sensor
+        runtime-suspended until an authorized app actually opens the camera.  A
+        scoped polkit rule grants only nuxel-bridge/nuxel this exact unit, so
+        this never escalates into arbitrary service management.  Any failure is
+        non-fatal to the permission flow (the app polls CameraStatus and will
+        still report the honest unverified state).
+        """
+        import subprocess
+        try:
+            cmd = ["/usr/bin/systemctl", "--no-block",
+                   "start" if start else "stop",
+                   "nuxel-camera-provider.service"]
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=10, check=False)
+            return True
+        except (OSError, subprocess.TimeoutExpired):
+            return False
+
+    def _camera_grants(self, app_id):
+        """True when an app holds camera:capture or camera:preview."""
+        try:
+            return (self._check_capability(app_id, 'camera:capture') or
+                    self._check_capability(app_id, 'camera:preview'))
+        except Exception:
+            return False
     
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
@@ -2845,9 +3180,25 @@ class NuxelBridgeService(dbus.service.Object):
         ``system_inspect`` record (or vice versa) behind.
         """
         canonical = resolve_capability(capability)
+        is_delegate = isinstance(capability, str) and capability != canonical
+        # A delegate token (e.g. ``location:read``) is an independent per-app
+        # switch that permD and the bridge gate evaluate on its own record.
+        # Revoking one delegate must NOT collateral-delete its sibling
+        # delegates (``location:manage``) or an unrelated canonical resource.
+        # Only the canonical revoke (capability == canonical) clears the whole
+        # capability family (resource + all its delegates).
         if app_id in self.capability_grants:
-            for key in (capability, canonical):
-                self.capability_grants[app_id].pop(key, None)
+            grants_mem = self.capability_grants[app_id]
+            grants_mem.pop(capability, None)
+            if is_delegate:
+                resource = grants_mem.get(canonical)
+                if isinstance(resource, dict) and resource.get('delegate') == capability:
+                    grants_mem.pop(canonical, None)
+            else:
+                grants_mem.pop(canonical, None)
+                for key in list(grants_mem):
+                    if isinstance(key, str) and resolve_capability(key) == canonical:
+                        grants_mem.pop(key, None)
         # Remove from disk
         safe_id = app_id.replace('/', '_').replace('..', '_')
         path = os.path.join(PERMISSIONS_DIR, f"{safe_id}.json")
@@ -2856,18 +3207,45 @@ class NuxelBridgeService(dbus.service.Object):
                 with open(path) as f:
                     grants = json.load(f)
                 changed = False
-                for key in list(grants):
-                    if key in (capability, canonical) or resolve_capability(key) == canonical:
-                        del grants[key]
+                if capability in grants:
+                    del grants[capability]
+                    changed = True
+                resource = grants.get(canonical)
+                if is_delegate:
+                    # Drop the resource record only when this delegate owned
+                    # it; a sibling delegate's record stays untouched.
+                    if isinstance(resource, dict) and resource.get('delegate') == capability:
+                        del grants[canonical]
                         changed = True
+                else:
+                    if canonical in grants:
+                        del grants[canonical]
+                        changed = True
+                    for key in list(grants):
+                        if key == capability:
+                            continue
+                        if isinstance(key, str) and resolve_capability(key) == canonical:
+                            del grants[key]
+                            changed = True
                 if changed:
-                    with open(path, 'w') as f:
+                    tmp = path + '.tmp'
+                    with open(tmp, 'w') as f:
                         json.dump(grants, f, indent=2)
+                        f.flush()
+                        os.fsync(f.fileno())
+                    try:
+                        os.chmod(tmp, 0o640)
+                    except OSError:
+                        pass
+                    os.replace(tmp, path)
             except (json.JSONDecodeError, OSError):
                 pass
         self.PermissionChanged(json.dumps({
             'app_id': app_id, 'capability': capability, 'state': 'revoked'
         }))
+        if capability in ('location', 'location:read'):
+            self.location.end_acquisition(app_id)
+            self.location.clear_cached_fix()
         return json.dumps({'success': True})
     
     # ---------- D-Bus: Telephony ----------
@@ -3138,6 +3516,28 @@ class NuxelBridgeService(dbus.service.Object):
                                'error_code': 'CAPABILITY_DENIED'})
         return json.dumps(self.location.set_enabled(bool(enabled)))
 
+    @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
+    def LocationSetSourcePolicy(self, app_id, policy_json):
+        if not self._check_capability(app_id, 'location:manage'):
+            return json.dumps({'success': False,
+                               'error': 'Capability not granted: location:manage',
+                               'error_code': 'CAPABILITY_DENIED'})
+        try:
+            p = json.loads(policy_json or '{}')
+            if not isinstance(p, dict):
+                raise ValueError('policy must be a JSON object')
+            if any(k not in ('enabled', 'gnss_enabled', 'network_enabled', 'assistance_enabled')
+                   or type(v) is not bool for k, v in p.items()):
+                raise ValueError('source policy values must be JSON booleans with recognized keys')
+        except (TypeError, ValueError) as exc:
+            return json.dumps({'success': False, 'error': 'invalid policy: %s' % exc})
+        return json.dumps(self.location.set_source_policy(
+            enabled=p.get('enabled'),
+            gnss_enabled=p.get('gnss_enabled') if 'gnss_enabled' in p else None,
+            network_enabled=p.get('network_enabled') if 'network_enabled' in p else None,
+            assistance_enabled=p.get('assistance_enabled') if 'assistance_enabled' in p else None,
+        ))
+
     @staticmethod
     def _location_delegate_grants(grants, capability):
         """Resolve location:read/control from the shared permD resource.
@@ -3217,10 +3617,9 @@ class NuxelBridgeService(dbus.service.Object):
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def LocationStop(self, app_id):
         """Release this client's acquisition lease (e.g. after clearWatch)."""
-        if not self._check_capability(app_id, 'location:read'):
-            return json.dumps({'success': False,
-                               'error': 'Capability not granted: location:read',
-                               'error_code': 'CAPABILITY_DENIED'})
+        # A caller may lose location:read while an acquisition is in flight.
+        # Releasing its own lease conveys no position and must still work after
+        # revocation so the last client can stop the provider immediately.
         result = self.location.end_acquisition(app_id)
         result['state'] = self.location.get_status(include_coordinates=False).get('state')
         return json.dumps(result)
@@ -3305,18 +3704,36 @@ class NuxelBridgeService(dbus.service.Object):
         """Validate and persist a mode; reject malformed values."""
         return json.dumps(self.orientation.set_mode(mode))
 
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def OrientationToggle(self, app_id):
+        """Binary Quick Settings toggle: AUTO <-> LOCKED (lock the effective pose)."""
+        return json.dumps(self.orientation.toggle_auto())
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def OrientationLockCurrent(self, app_id):
+        """Lock the exact current effective orientation through the owner."""
+        return json.dumps(self.orientation.lock_current())
+
 
     # ---------- D-Bus: Camera / media (A52 file-backed store) ----------
 
     def _camera_status_payload(self):
-        """Honest camera hardware status. A /dev/video* node existing is NOT a
-        claim that a frame can be captured (the S10+ FIMC-IS vendor interface is
-        blocked). The bridge reports the enumerated state truthfully.
+        """Honest camera hardware status.
 
-        The bridge runs with DevicePolicy=closed, so it cannot enumerate the
-        host /dev.  An authoritative system snapshot is therefore read from
-        /var/lib/nuxel/camera-topology.json (generated by root at deploy time);
-        /dev enumeration is only the fallback when that snapshot is absent.
+        Rule: ``capture_verified`` is True ONLY when the qualified native
+        rear-main provider (``nuxel_camera_provider.py``) has genuinely DQBUF'd a
+        full-size RAW10 frame from the physical S5K2L4, pushed it through the
+        software-ISP demosaic, and written a fresh verification marker under
+        ``/run/nuxel-camera/provider-verified.json``.  The marker carries a
+        SHA-256 of that real frame, so a fabricated or stale status can never
+        masquerade as a verified preview.  A privacy block always forces
+        ``capture_verified=False`` regardless of the marker.
+
+        The bridge runs with DevicePolicy=closed and cannot open /dev directly;
+        the marker is the root provider's honest, bounded attestation of a real
+        decoded frame (the provider itself fails closed on any bad frame size or
+        error flag).  Node enumeration remains a separate "present" signal and
+        is never conflated with a verified frame.
         """
         nodes = []
         source = "snapshot"
@@ -3331,30 +3748,149 @@ class NuxelBridgeService(dbus.service.Object):
                 nodes = sorted(n for n in os.listdir("/dev") if n.startswith("video"))
             except OSError:
                 nodes = []
-        # capture_verified is NEVER claimed without a real decoded frame.
-        private = False
+
+        # Fresh provider attestation of a genuine decoded frame.
+        verified = None
+        marker_sha = None
+        marker_ns = None
+        try:
+            with open("/run/nuxel-camera/provider-verified.json") as f:
+                marker = json.load(f)
+            if marker.get("verified") is True:
+                age_ns = time.monotonic_ns() - int(marker.get("monotonic_ns") or 0)
+                if 0 <= age_ns <= VERIFIED_TTL_NS and len(marker.get("sha256") or "") == 64 \
+                        and int(marker.get("framesize") or 0) > 0:
+                    verified = marker.get("node")
+                    marker_sha = marker.get("sha256")
+                    marker_ns = int(marker.get("monotonic_ns"))
+        except (OSError, ValueError, TypeError):
+            verified = None
+        capture_verified = verified is not None
+
+        # A missing or unreadable privacy policy must not advertise access,
+        # and a privacy block always overrides a live marker.
+        private = True
         try:
             if privacy_provider is not None:
-                private = bool(privacy_provider.get_provider().camera_status().get("blocked"))
+                private = privacy_provider.camera_capture_blocked()
         except Exception:
-            private = False
+            logger.exception("Camera privacy policy unavailable")
+        if private:
+            capture_verified = False
+            marker_sha = None
+            marker_ns = None
+
+        # The runtime writes its physical sensor lease atomically.  This is
+        # role metadata; a fresh RAW marker remains the separate frame proof.
+        role = None
+        runtime_generation = None
+        try:
+            with open('/run/nuxel-camera/owner.json') as fh:
+                owner = json.load(fh)
+            if owner.get('sensor') in CAMERA_ROLES:
+                role = owner['sensor']
+                runtime_generation = int(owner['pid'])
+        except (OSError, ValueError, TypeError, KeyError):
+            pass
+
+        if capture_verified:
+            detail = ("Verified native rear-main preview: node=%s frame sha256=%s"
+                      % (verified, marker_sha))
+        elif nodes:
+            detail = ("V4L2 nodes enumerated (%d). Waiting for a verified native "
+                      "camera stream." % len(nodes))
+        else:
+            detail = "No video node visible to the bridge"
         return {
             "success": True,
             "camera_present": len(nodes) > 0,
             "privacy_blocked": private,
-            "capture_verified": False,
+            "capture_verified": capture_verified,
             "error": None if nodes else "NO_CAMERA",
             "source": source,
             "video_node_count": len(nodes),
-            "detail": ("V4L2 nodes enumerated (%d); the Exynos FIMC-IS vendor "
-                       "interface does not expose standard capture (see "
-                       "docs/a52-camera/MEDIA-PIPELINE-ANALYSIS.md)" % len(nodes))
-                       if nodes else "no /dev/video* node visible to the bridge",
+            "detail": detail,
+            "verified_node": verified,
+            "verified_frame_sha256": marker_sha,
+            "verified_frame_monotonic_ns": marker_ns,
+            "role": role,
+            "runtime_generation": runtime_generation,
         }
 
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def CameraStatus(self, app_id):
         return json.dumps(self._camera_status_payload())
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CameraRoles(self, app_id):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        status = self._camera_status_payload()
+        return json.dumps({'success': True, 'roles': [
+            {'id': key, 'name': label, 'sensor': sensor}
+            for key, (label, sensor) in CAMERA_ROLES.items()],
+            'role': status['role'], 'runtime_generation': status['runtime_generation']})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
+    def CameraSelectRole(self, app_id, role):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        if role not in CAMERA_ROLES:
+            return json.dumps({'success': False, 'error_code': 'INVALID_ROLE'})
+        if self._camera_status_payload()['privacy_blocked'] is not False:
+            return json.dumps({'success': False, 'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+        requested_at_ns = time.monotonic_ns()
+        unit = 'nuxel-camera-switch@%s.service' % role
+        try:
+            # Mission 14: WebKitGTK does not abort an in-flight multipart <img>
+            # load when the PWA clears its src, so a "released" preview can still
+            # hold a PipeWire consumer link and make the guarded switch refuse.
+            # The ephemeral root-owned MJPEG viewfinder pumps are released by the
+            # root-side nuxel-camera-switch-role unit on every attempt (this
+            # mediator runs unprivileged and cannot signal them); it also waits
+            # out link teardown there.  Modern systemctl start fails silently with
+            # empty stderr, so the refusal reason only exists in the journal;
+            # retry the bounded start on any failure.  A consumer that never
+            # releases is still refused after retries.
+            time.sleep(0.8)
+            result = None
+            for _attempt in range(6):
+                result = subprocess.run(['/usr/bin/systemctl', 'start', unit],
+                                        capture_output=True, text=True, timeout=32)
+                if not result.returncode:
+                    break
+                time.sleep(1.5)
+            if result.returncode:
+                return json.dumps({'success': False, 'error_code': 'SWITCH_FAILED',
+                                   'error': (result.stderr or result.stdout).strip()[:300]
+                                             or ('switch unit rc=%d' % result.returncode)})
+            with open('/run/nuxel-camera/role-switch.json') as fh:
+                switch = json.load(fh)
+            status = self._camera_status_payload()
+            if switch.get('role') != role or status['role'] != role:
+                raise RuntimeError('provider did not claim requested physical role')
+            return json.dumps({'success': True, 'role': role,
+                               'runtime_generation': status['runtime_generation'],
+                               'node_serial': switch.get('node_serial'),
+                               'requested_at_ns': requested_at_ns})
+        except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
+            return json.dumps({'success': False, 'error_code': 'SWITCH_FAILED',
+                               'error': str(exc)[:300]})
+
+    def _camera_recording_source(self, app_id):
+        if not privacy_provider or not self._check_capability(app_id, 'microphone'):
+            return None
+        try:
+            if not privacy_provider.camera_capture_blocked():
+                return privacy_provider.get_provider().recording_source()
+        except Exception:
+            logger.exception("Camera recording input unavailable")
+        return None
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CameraRecordingSource(self, app_id):
+        device = self._camera_recording_source(app_id)
+        return json.dumps({'success': bool(device), 'device': device})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CameraListCaptures(self, app_id, kind):
@@ -3384,15 +3920,25 @@ class NuxelBridgeService(dbus.service.Object):
         # PWNAGE-52000: the camera privacy gate is enforced before a new
         # capture can be stored.  Existing captures remain readable.
         try:
-            if privacy_provider is not None and privacy_provider.camera_capture_blocked():
-                return json.dumps({'success': False,
-                                   'error': 'Camera privacy gate is blocking capture',
-                                   'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+            blocked = privacy_provider is None or privacy_provider.camera_capture_blocked()
         except Exception:
-            pass
+            logger.exception("Camera privacy policy unavailable")
+            blocked = True
+        if blocked:
+            return json.dumps({'success': False,
+                               'error': 'Camera privacy gate is blocking capture',
+                               'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+        if kind == 'video' and not self._camera_recording_source(app_id):
+            return json.dumps({'success': False, 'error': 'Microphone unavailable or blocked',
+                               'error_code': 'MICROPHONE_BLOCKED'})
+        mime = str(mime or '').split(';', 1)[0].strip().lower()
+        if (kind not in ('photo', 'video') or
+                (kind == 'video' and mime not in ('video/mp4', 'video/webm')) or
+                (kind == 'photo' and mime not in ('image/jpeg', 'image/png', 'image/webp'))):
+            return json.dumps({'success': False, 'error': 'Unsupported capture type'})
         try:
             import base64
-            data = base64.b64decode(data_b64)
+            data = base64.b64decode(data_b64, validate=True)
         except Exception as exc:
             return json.dumps({'success': False, 'error': 'invalid payload encoding: %s' % exc})
         cap = media_store.MAX_PHOTO_BYTES if kind == 'photo' else media_store.MAX_VIDEO_BYTES
@@ -3407,6 +3953,96 @@ class NuxelBridgeService(dbus.service.Object):
             'id': rec['id'], 'kind': rec['kind'], 'name': rec['name'], 'path': rec['path'],
             'size': rec['size'], 'taken': rec['taken'], 'mime': rec['mime'],
         }})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='ssss', out_signature='s')
+    def CameraCaptureFile(self, app_id, kind, mime, staged_name):
+        """Publish a finalized large capture (video) staged on disk.
+
+        Mission 15: the native GTK camera finalizes its MP4 in the shared
+        same-filesystem staging directory (root:nuxel 1770).  Sending the
+        whole clip in a D-Bus message exceeded the system bus
+        max_message_size (10 MB) beyond ~28 s of recording and killed the
+        client connection at save time.  This method carries only the staged
+        file NAME; the bridge validates the caller's app-bound capability,
+        the live camera/microphone privacy gates, the bare-name contract and
+        the file (regular, no symlink, bounded size) and then atomically
+        moves it into the canonical media store.
+        """
+        if not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: camera:capture',
+                               'error_code': 'PERMISSION_DENIED'})
+        try:
+            blocked = privacy_provider is None or privacy_provider.camera_capture_blocked()
+        except Exception:
+            logger.exception("Camera privacy policy unavailable")
+            blocked = True
+        if blocked:
+            return json.dumps({'success': False,
+                               'error': 'Camera privacy gate is blocking capture',
+                               'error_code': 'CAMERA_PRIVACY_BLOCKED'})
+        if kind != 'video':
+            return json.dumps({'success': False, 'error': 'Unsupported capture type'})
+        if not self._camera_recording_source(app_id):
+            return json.dumps({'success': False, 'error': 'Microphone unavailable or blocked',
+                               'error_code': 'MICROPHONE_BLOCKED'})
+        mime = str(mime or '').split(';', 1)[0].strip().lower()
+        if mime not in ('video/mp4', 'video/webm'):
+            return json.dumps({'success': False, 'error': 'Unsupported capture type'})
+        try:
+            path = self.media.staging_path(str(staged_name or ''))
+        except media_store.MediaStoreError as exc:
+            return json.dumps({'success': False, 'error': str(exc),
+                               'error_code': 'INVALID_STAGED_NAME'})
+        # The staged file must be authored by the unprivileged session user
+        # (the camera app's launch uid) and must not be a symlink: refuse a
+        # file planted by another local identity.
+        try:
+            st = os.lstat(path)
+        except OSError:
+            return json.dumps({'success': False, 'error': 'staged capture not found',
+                               'error_code': 'NOT_FOUND'})
+        if not stat.S_ISREG(st.st_mode):
+            return json.dumps({'success': False, 'error': 'staged capture is not a regular file',
+                               'error_code': 'INVALID_STAGED_FILE'})
+        if st.st_uid not in self._camera_staging_uids():
+            return json.dumps({'success': False, 'error': 'staged capture owner not permitted',
+                               'error_code': 'PERMISSION_DENIED'})
+        try:
+            rec = self.media.save_staged(kind, str(staged_name or ''), mime=mime)
+        except media_store.MediaStoreError as exc:
+            return json.dumps({'success': False, 'error': str(exc), 'error_code': 'SAVE_FAILED'})
+        except Exception as exc:
+            logger.exception("CameraCaptureFile failed")
+            return json.dumps({'success': False, 'error': 'publish failed: %s' % str(exc)[:160]})
+        return json.dumps({'success': True, 'capture': {
+            'id': rec['id'], 'kind': rec['kind'], 'name': rec['name'], 'path': rec['path'],
+            'size': rec['size'], 'taken': rec['taken'], 'mime': rec['mime'],
+        }})
+
+    @staticmethod
+    def _camera_staging_uids():
+        """uids allowed to author a staged capture: the session user (nuxel)."""
+        uids = set()
+        for name in ('nuxel',):
+            try:
+                import pwd
+                uids.add(pwd.getpwnam(name).pw_uid)
+            except (KeyError, ImportError):
+                pass
+        return uids
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='sssssss', out_signature='s')
+    def CameraCaptureMeta(self, app_id, capture_id, width, height, orientation, camera, duration=''):
+        if not self._check_capability(app_id, 'camera:preview'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: camera:preview',
+                               'error_code': 'PERMISSION_DENIED'})
+        try:
+            rec = self.media.update_meta(capture_id, width=width, height=height,
+                                         orientation=orientation, camera=camera,
+                                         duration=duration)
+        except Exception as exc:
+            return json.dumps({'success': False, 'error': 'metadata update failed: %s' % exc})
+        return json.dumps({'success': bool(rec), 'capture': rec})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CameraOpen(self, app_id, capture_id):
@@ -3471,6 +4107,24 @@ def main():
         sys.exit(1)
     
     service = NuxelBridgeService(bus, OBJECT_PATH)
+    try:
+        # Mission 15: the root camera provider provisions the staging dir
+        # (root:nuxel 0770).  As a fallback (bridge started before any camera
+        # open) create it here; the bridge owns it then, and CameraCaptureFile
+        # still enforces that a staged file is a regular file authored by the
+        # session user.
+        try:
+            os.makedirs(service.media.staging_dir, mode=0o777, exist_ok=True)
+        except OSError:
+            pass
+        # Mission 15: bounded startup sweep of orphaned staged recordings left
+        # by a crashed/terminated camera app (regular files older than 1 h in
+        # the shared staging dir only; the canonical media store is untouched).
+        swept = service.media.sweep_staging()
+        if swept:
+            logger.info("camera staging sweep removed %d stale file(s)", swept)
+    except Exception:
+        logger.exception("camera staging sweep failed")
     logger.info("Nuxel Bridge running with portal integration...")
     
     loop = GLib.MainLoop()

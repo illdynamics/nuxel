@@ -749,6 +749,29 @@
       "limitation": "Userspace gate at the mirror/compositor output boundary. The handset's local panel is never blanked; denial blanks only the external mirror.",
       "verdict": "IMPLEMENTED_NOT_DEPLOYED",
       "test": "shell/nuxel-shell/nuxel-permissions/tests/test-permissions.py"
+    },
+    {
+      "id": "fingerprint_enroll",
+      "aliases": [
+        "fingerprint:enroll",
+        "biometric:enroll"
+      ],
+      "portal_type": "fingerprint",
+      "title": "Fingerprint enrollment",
+      "description": "Allow the authenticated Settings surface to initiate the owner-facing Gatekeeper-authorized fingerprint enrollment flow.",
+      "risk": "high",
+      "group": "hardware",
+      "mechanisms": [
+        "file-mode",
+        "portal",
+        "sandbox-profile"
+      ],
+      "enforceable": "partial",
+      "enforces_against": "unprivileged-app",
+      "grant_required": true,
+      "limitation": "Only nuxel-settings can invoke the bridge enrollment verb, and the bridge requires both a launcher-minted nuxel-settings token and this persisted grant. The owner Gatekeeper credential is verified in the TEE before any fingerprint writes; production unlock remains separate and disabled until genuine enrollment and matching are qualified.",
+      "verdict": "IMPLEMENTED_NOT_DEPLOYED",
+      "test": "pytest tests/pwn-finger/test_fail_closed.py; live bridge positive/negative Settings identity checks"
     }
   ],
   "unsupported_manifest_tokens": [
@@ -797,6 +820,8 @@
     "storage:read": "storage",
     "storage:scratch": "storage",
     "storage:write": "storage",
-    "system:inspect": "system_inspect"
+    "system:inspect": "system_inspect",
+    "fingerprint:enroll": "fingerprint_enroll",
+    "biometric:enroll": "fingerprint_enroll"
   }
 }

@@ -64,7 +64,7 @@ check("daemon restores the captured mode (not portrait)",
       and '_daemon_scope_ipc("scope_cleanup", mode,' in daemon)
 check("scope cleanup applies the captured orientation (not a chosen guess)",
       'want = doc.get("target_orientation")' in daemon
-      and 'self._apply(want, "scope-cleanup")' in daemon)
+      and 'target_orientation=want' in daemon)
 check("daemon scope transitions run as itself (fork-aware)",
       "int(fields[1]) == daemon" in daemon)
 check("daemon reconcile is bridge-driven (no private listing guess)",

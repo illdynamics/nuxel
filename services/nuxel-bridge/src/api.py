@@ -16,6 +16,7 @@ import json
 import mimetypes
 import re
 import uuid
+import tempfile
 import hmac
 import hashlib
 import time
@@ -55,6 +56,229 @@ _FLATPAK_LIST_TTL_S = float(os.environ.get('NUXEL_FLATPAK_LIST_TTL_S', '20'))
 _LAUNCH_PLAN_CACHE = {}
 _LAUNCH_PLAN_TTL_S = float(os.environ.get('NUXEL_LAUNCH_PLAN_TTL_S', '30'))
 _LAUNCH_PLAN_LOCK = threading.Lock()
+
+
+
+_DEVMGMT_GFX_LOCK = threading.Lock()
+_DEVMGMT_GFX_CACHE = (0.0, None)
+
+
+def devmgmt_graphics_snapshot():
+    """Only the existing passive layered collector; never legacy/deep probes."""
+    global _DEVMGMT_GFX_CACHE
+    with _DEVMGMT_GFX_LOCK:
+        stamp, cached = _DEVMGMT_GFX_CACHE
+        if cached is not None and time.monotonic() - stamp < 5:
+            return cached
+        tool = "/usr/lib/nuxel/nuxel-gpu-status"
+        try:
+            proc = subprocess.run([tool, "--json", "--no-probe"],
+                                  capture_output=True, text=True, timeout=3)
+            layers = json.loads(proc.stdout) if proc.returncode == 0 else None
+            if not isinstance(layers, dict) or layers.get("schema") != "nuxel.gpu-status/2":
+                return {"success": False, "error": "layer_provider_unavailable"}
+            doc = {"success": True, "schema": "nuxel.graphics-status/2",
+                   "source": "nuxel-bridge:devmgmt-passive-layers",
+                   "layers": layers}
+            _DEVMGMT_GFX_CACHE = (time.monotonic(), doc)
+            return doc
+        except (OSError, ValueError, subprocess.TimeoutExpired):
+            return {"success": False, "error": "layer_provider_unavailable"}
+
+
+def devmgmt_hardware_snapshot(section):
+    """Fixed, bounded, read-only hardware inventory. No caller-supplied paths.
+
+    Every path below is a fixed kernel/vendor-exported attribute verified on the
+    live handset (kbase r26p0 custom sysfs, ION debugfs, cpufreq policies).  The
+    collector never opens a device node, never mounts debugfs, never writes a
+    sysfs attribute and never returns pointer/PID context records.
+    """
+    import glob
+    if section not in ("cpu", "gpu"):
+        return {"success": False, "error": "invalid_section"}
+    fields = {}
+
+    def read(path, limit=65536):
+        try:
+            # Only fixed kernel-exported attributes below; never open /dev nodes.
+            with open(path, "rb") as handle:
+                raw = handle.read(limit + 1)
+            if len(raw) > limit:
+                fields[path] = {"state": "truncated", "text": None}
+            else:
+                value = raw.decode("utf-8", errors="replace").replace("\x00", " ").strip()
+                fields[path] = {"state": "live" if value else "empty", "text": value or None}
+        except PermissionError:
+            fields[path] = {"state": "denied", "text": None}
+        except FileNotFoundError:
+            fields[path] = {"state": "unavailable", "text": None}
+        except OSError:
+            fields[path] = {"state": "error", "text": None}
+
+    def attrs(directory, names, limit=4096):
+        for name in names:
+            read(os.path.join(directory, name), limit)
+
+    if section == "cpu":
+        for path in ("/proc/cpuinfo", "/proc/stat", "/proc/meminfo",
+                     "/proc/swaps", "/proc/loadavg", "/proc/uptime",
+                     "/sys/devices/system/cpu/online",
+                     "/sys/devices/system/cpu/present", "/sys/devices/system/cpu/possible",
+                     "/sys/firmware/devicetree/base/model",
+                     "/sys/firmware/devicetree/base/compatible",
+                     "/sys/devices/soc0/soc_id", "/sys/devices/soc0/family",
+                     "/sys/devices/soc0/revision", "/sys/devices/soc0/machine",
+                     "/sys/devices/system/cpu/cpufreq/boost"):
+            read(path)
+        cores = [p for p in glob.glob("/sys/devices/system/cpu/cpu[0-9]*")
+                 if re.fullmatch(r"cpu[0-9]+", os.path.basename(p))]
+        for core in sorted(cores, key=lambda p: int(os.path.basename(p)[3:]))[:32]:
+            attrs(core, ("online", "cpu_capacity", "cpuidle/current_driver"))
+            attrs(core + "/topology", ("core_id", "physical_package_id",
+                                       "cluster_id", "thread_siblings_list"))
+            attrs(core + "/cpufreq", ("scaling_cur_freq", "cpuinfo_cur_freq",
+                                     "scaling_min_freq", "scaling_max_freq",
+                                     "cpuinfo_min_freq", "cpuinfo_max_freq",
+                                     "scaling_governor", "scaling_driver"))
+            for idle in sorted(glob.glob(core + "/cpuidle/state[0-9]*"))[:6]:
+                attrs(idle, ("name", "usage", "time"))
+            caches = [p for p in glob.glob(core + "/cache/index[0-9]*")
+                      if re.fullmatch(r"index[0-9]+", os.path.basename(p))]
+            for cache in sorted(caches)[:8]:
+                attrs(cache, ("level", "type", "size", "coherency_line_size",
+                              "ways_of_associativity", "shared_cpu_list"))
+        # This 4.14 Exynos kernel exposes per-cluster policies, not per-CPU
+        # cpufreq dirs.  The policy is the source of truth for clocks.
+        for policy in sorted(glob.glob("/sys/devices/system/cpu/cpufreq/policy[0-9]*"))[:8]:
+            attrs(policy, ("affected_cpus", "related_cpus", "cpuinfo_min_freq",
+                           "cpuinfo_max_freq", "scaling_min_freq", "scaling_max_freq",
+                           "scaling_cur_freq", "scaling_available_frequencies",
+                           "scaling_available_governors", "scaling_driver",
+                           "scaling_governor", "stats/time_in_state"), 8192)
+        for zone in sorted(glob.glob("/sys/class/thermal/thermal_zone[0-9]*"))[:32]:
+            attrs(zone, ("type", "temp", "trip_point_0_type", "trip_point_0_temp"))
+        for zram in sorted(glob.glob("/sys/block/zram[0-9]*"))[:8]:
+            attrs(zram, ("disksize", "mm_stat", "comp_algorithm"))
+    else:
+        mali = "/sys/class/misc/mali0/device"
+        for path in ("/sys/module/mali/version", "/sys/module/mali_kbase/version",
+                     mali + "/gpuinfo", mali + "/version", mali + "/clock",
+                     mali + "/dvfs", mali + "/dvfs_governor", mali + "/dvfs_table",
+                     mali + "/dvfs_max_lock", mali + "/dvfs_min_lock",
+                     mali + "/utilization", mali + "/power_state", mali + "/vol",
+                     mali + "/core_mask", mali + "/time_in_state",
+                     mali + "/mem_pool_size", mali + "/mem_pool_max_size",
+                     mali + "/lp_mem_pool_size", mali + "/lp_mem_pool_max_size",
+                     mali + "/gpu_status"):
+            read(path, 8192)
+        # kbase r26p0 debugfs gpu_memory reports pages (mali_N  <pages> per the
+        # driver's seq_file); it is optional and never mounted by us.
+        for path in ("/sys/kernel/debug/mali0/gpu_memory",
+                     "/sys/kernel/debug/mali/gpu_memory"):
+            try:
+                with open(path, "rb") as handle:
+                    first = handle.readline(256).decode("utf-8", errors="replace").strip()
+                m = re.fullmatch(r"mali[0-9]*\s+([0-9]+)", first)
+                fields[path] = {"state": "live" if m else "unavailable",
+                                "text": first if m else None}
+            except PermissionError:
+                fields[path] = {"state": "denied", "text": None}
+            except FileNotFoundError:
+                fields[path] = {"state": "unavailable", "text": None}
+            except OSError:
+                fields[path] = {"state": "error", "text": None}
+        # ION heaps: aggregate lines only (no per-PID allocation lists beyond
+        # the kernel's own totals).  Bounded to the first 8 KiB per heap.
+        for heap in sorted(glob.glob("/sys/kernel/debug/ion/heaps/*"))[:16]:
+            try:
+                with open(heap, "rb") as handle:
+                    raw = handle.read(8192).decode("utf-8", errors="replace")
+                total = peak = None
+                for line in raw.splitlines():
+                    mm = re.match(r"\s*(TOTAL|PEAK)\s*:\s*([0-9]+)\s*kb", line)
+                    if mm:
+                        if mm.group(1) == "TOTAL":
+                            total = int(mm.group(2))
+                        else:
+                            peak = int(mm.group(2))
+                fields[heap] = {"state": "live", "text": raw.strip()[:8192],
+                                "total_kb": total, "peak_kb": peak}
+            except (PermissionError, FileNotFoundError, OSError):
+                fields[heap] = {"state": "unavailable", "text": None}
+        # DMA-BUF accounting: sizes + exporter names + attached device names.
+        try:
+            with open("/sys/kernel/debug/dma_buf/bufinfo", "rb") as handle:
+                raw = handle.read(262144).decode("utf-8", errors="replace")
+            bufs = []
+            attach = None
+            for line in raw.splitlines():
+                m = re.match(r"^([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+([0-9a-fA-F]+)\s+(\S+)$", line)
+                if m:
+                    attach = None
+                    bufs.append({"size": int(m.group(1), 16),
+                                 "exporter": m.group(5), "attached": []})
+                elif bufs and line.strip().startswith("Total") and "attached" in line:
+                    pass
+                elif bufs and line.strip() and not line.startswith("Dma-buf"):
+                    dev = line.strip()
+                    if re.fullmatch(r"[0-9a-fA-F:.\-]+[A-Za-z0-9_.\-]*", dev):
+                        bufs[-1]["attached"].append(dev)
+            total = sum(b["size"] for b in bufs)
+            by_exp = {}
+            for b in bufs:
+                by_exp.setdefault(b["exporter"], [0, 0])
+                by_exp[b["exporter"]][0] += 1
+                by_exp[b["exporter"]][1] += b["size"]
+            mali_imported = sum(b["size"] for b in bufs
+                                if any(d.endswith(".mali") for d in b["attached"]))
+            fields["/sys/kernel/debug/dma_buf/bufinfo"] = {
+                "state": "live", "text": None,
+                "objects": len(bufs), "total_bytes": total,
+                "imported_by_mali_bytes": mali_imported,
+                "by_exporter": {k: {"objects": v[0], "bytes": v[1]} for k, v in by_exp.items()},
+            }
+        except (PermissionError, FileNotFoundError, OSError):
+            fields["/sys/kernel/debug/dma_buf/bufinfo"] = {"state": "unavailable", "text": None}
+        for card in sorted(glob.glob("/sys/class/drm/card[0-9]*"))[:16]:
+            if not re.fullmatch(r"card[0-9]+", os.path.basename(card)):
+                continue
+            attrs(card + "/device", ("vendor", "device", "uevent",
+                                     "mem_info_vram_total", "mem_info_vram_used",
+                                     "mem_info_gtt_total", "mem_info_gtt_used",
+                                     "gpu_busy_percent"))
+        # MFC / V4L2 inventory: names only.  /dev/video* is NEVER opened (the
+        # firmware/driver path has been guarded against blocking init before).
+        v4l = []
+        for name in sorted(os.listdir("/sys/class/video4linux"))[:64]:
+            base = "/sys/class/video4linux/" + name
+            try:
+                with open(base + "/name", "r", encoding="utf-8") as handle:
+                    v4l.append({"node": name, "name": handle.read(256).strip()})
+            except (OSError, ValueError):
+                continue
+        fields["/sys/class/video4linux"] = {"state": "live" if v4l else "empty",
+                                            "entries": v4l}
+        mfc = {"available": False, "driver": None, "firmware": False}
+        if os.path.isdir("/proc/mfc"):
+            mfc["available"] = True
+        for blob in ("/lib/firmware/mfc_fw.bin", "/lib/firmware/exynos/mfc_fw.bin"):
+            if os.path.exists(blob):
+                mfc["firmware"] = True
+                mfc["firmware_path"] = blob
+        try:
+            with open("/proc/devices", "r", encoding="utf-8") as handle:
+                mfc["driver"] = "mfc" if "mfc" in handle.read() else None
+        except OSError:
+            pass
+        fields["/proc/mfc"] = {"state": "live" if mfc["available"] else "unavailable",
+                               "detail": mfc}
+        # The native presenter telemetry (own metrics only) and the provider
+        # output are folded in for the graphics dashboard.
+        read("/run/nuxel-zc-present.json", 8192)
+    return {"success": True, "schema": "nuxel.devmgmt-hardware/2",
+            "source": "nuxel-bridge:fixed-kernel-reads", "section": section,
+            "timestamp": time.time(), "fields": fields}
 
 
 def _norm_app_key(value):
@@ -258,7 +482,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.73-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.90-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -457,8 +681,12 @@ ACTIVATION_REJECTED = {"count": 0, "last": None}
 APP_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$")
 # Per-app default orientation (a launch preference, not a permission).
 APP_ORIENTATION_DEFAULTS = "/etc/nuxel/orientation/app-defaults.json"
-APP_ORIENTATION_DEFAULT_MODE = "portrait"
+# The fresh-install default policy is full Auto (v0.9.80-beta).  ``APP_ORIENTATION_MODES``
+# are the fixed per-app override poses; ``ALL_ORIENTATION_MODES`` adds every
+# auto variant so the global policy can be described honestly.
+APP_ORIENTATION_DEFAULT_MODE = "auto"
 APP_ORIENTATION_MODES = ("portrait", "reverse-portrait", "landscape", "reverse-landscape")
+ALL_ORIENTATION_MODES = APP_ORIENTATION_MODES + ("auto", "auto-portrait", "auto-landscape")
 
 # The launcher, Settings and the focus watcher all read the same document.
 # These helpers are module-level so a background watcher can use them without
@@ -481,9 +709,15 @@ def load_app_orientation_defaults():
 
 
 def global_default_orientation_mode():
+    """The global orientation policy for apps without an override.
+
+    Accepts the auto variants too: a fresh install defaults to full Auto, and
+    an app without a forced pose must inherit that policy instead of being
+    pinned to portrait.
+    """
     doc = load_app_orientation_defaults()
     mode = doc.get("default", APP_ORIENTATION_DEFAULT_MODE)
-    return mode if mode in APP_ORIENTATION_MODES else APP_ORIENTATION_DEFAULT_MODE
+    return mode if mode in ALL_ORIENTATION_MODES else APP_ORIENTATION_DEFAULT_MODE
 
 
 def explicit_orientation_for_app(app_id):
@@ -557,7 +791,7 @@ def current_orientation_mode():
         with open("/run/nuxel-orientation/status.json", "r") as fh:
             doc = json.load(fh)
         mode = doc.get("mode")
-        if mode in APP_ORIENTATION_MODES:
+        if mode in ALL_ORIENTATION_MODES:
             return mode
     except (OSError, ValueError):
         pass
@@ -566,7 +800,7 @@ def current_orientation_mode():
 
 def set_orientation_mode(mode):
     """Ask the single orientation owner to apply ``mode``."""
-    if mode not in APP_ORIENTATION_MODES:
+    if mode not in ALL_ORIENTATION_MODES:
         return False
     try:
         proc = subprocess.run(
@@ -796,7 +1030,10 @@ def _orientation_scope_watch_worker():
                         top_active = bool(top_present and top_present in activated)
                         if top_active:
                             wanted = app_scope_pose(top) or orientation_mode_for_surface(top_present)
-                            if wanted and current_orientation_mode() != wanted:
+                            # Only a fixed app pose is a scope claim to re-assert.
+                            # Global Auto (v0.9.80-beta default) is the owner's
+                            # policy, never a app-scope re-assertion.
+                            if wanted in APP_ORIENTATION_MODES and current_orientation_mode() != wanted:
                                 ok = set_orientation_mode(wanted)
                                 logger.info(
                                     "orientation scope REASSERT app=%s pose=%s applied=%s",
@@ -827,6 +1064,7 @@ KNOWN_FLATPAK_IDS = {
     "org.signal.Signal", "com.stremio.Stremio",
 }
 FLATPAK_CATEGORY = {
+    "org.gnome.Snapshot": "media",
     "org.mozilla.firefox": "tools",
     "org.videolan.VLC": "media",
     "org.signal.Signal": "communication",
@@ -895,11 +1133,65 @@ AUTHORITY_RPC_VERBS = {'requestcapability', 'revokeall', 'grant', 'decideapprova
                        'rollbackaction', 'setenabled', 'setmode'}
 
 
+SOFTWARE_ID = 'org.gnome.Software'
+SOFTWARE_ROUTES = frozenset('/api/v1/' + suffix for suffix in (
+    'flatpak/install', 'flatpak/uninstall', 'flatpak/job', 'apps/exec'))
+FLATPAK_MUTATIONS = ('install', 'update', 'uninstall')
+FLATPAK_MANAGERS = ('org.nuxel.Nuxtore', 'org.nuxel.NuxTore', 'org.nuxel.Home',
+                   'nuxel-settings', SOFTWARE_ID)
+
+
+def _start_software(cmd, runtime='/run/nuxel'):
+    """Only for the fixed, native Software binary. PID 1 copies the credential
+    before exec. The launcher secret and bearer never enter argv or environment.
+    """
+    if not any(arg.startswith('--uid=') and arg[6:] not in ('', '0', 'root') for arg in cmd):
+        raise OSError('Software requires a session user')
+    token = str(uuid.uuid4())
+    now = time.time()
+    for old, session in list(SESSION_TOKENS.items()):
+        if session.get('expires', 0) < now:
+            SESSION_TOKENS.pop(old, None)
+    with tempfile.NamedTemporaryFile(mode='w', dir=runtime) as credential:
+        credential.write(token)
+        credential.flush()
+        SESSION_TOKENS[token] = dict(app_id=SOFTWARE_ID, created=now,
+                                     expires=now + SESSION_TTL_SECONDS,
+                                     issuer='native-software')
+        # --no-block would race unlink of the one-shot credential source.
+        args = [cmd[0], '--service-type=exec',
+                '--property=LoadCredential=nuxel-software.token:' + credential.name]
+        args.extend(arg for arg in cmd[1:] if arg != '--no-block')
+        try:
+            proc = subprocess.run(args, capture_output=True, timeout=15)
+        except (OSError, subprocess.TimeoutExpired):
+            SESSION_TOKENS.pop(token, None)
+            raise
+        if proc.returncode:
+            SESSION_TOKENS.pop(token, None)
+        return proc
+
+
+def _flatpak_result(verb, params):
+    result = flatpak_provider.handle(verb, params)
+    # A queued job may outlive multiple Home refreshes. Invalidate again
+    # after verification, including the cached argv of a removed app.
+    if isinstance(result, dict) and result.get('success') and (
+            verb in FLATPAK_MUTATIONS or
+            (verb == 'job' and result.get('state') in ('completed', 'removed', 'done'))):
+        _FLATPAK_LIST_CACHE.update(installed=None, at=0.0)
+        with _LAUNCH_PLAN_LOCK:
+            _LAUNCH_PLAN_CACHE.clear()
+    return result
+
+
 def _is_authority_rpc(body):
     if not isinstance(body, dict):
         return True
     ns = str(body.get('namespace') or '').lower()
     verb = str(body.get('verb') or '').lower()
+    if ns == 'flatpak' and verb in FLATPAK_MUTATIONS:
+        return True
     return ns in AUTHORITY_RPC_NAMESPACES or verb in AUTHORITY_RPC_VERBS
 
 
@@ -1019,6 +1311,9 @@ def _nfc_store_grants(app_id, verb):
     except Exception:  # noqa: BLE001 - fail closed
         return False
     return bool(isinstance(verdict, dict) and verdict.get("allowed"))
+
+
+CAMERA_RECORDINGS = {}
 
 
 class _ThreadingHTTPServer(ThreadingHTTPServer):
@@ -1185,6 +1480,60 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             return False
         return True
 
+    def _stream_media_file(self, target_path, mime):
+        """Send a media file with HTTP Range support (bounded streaming read)."""
+        if not target_path:
+            self._send_json({'success': False, 'error': 'capture not found'}, 404)
+            return
+        try:
+            size = os.path.getsize(target_path)
+            start, end = 0, size - 1
+            status = 200
+            rng = self.headers.get('Range') if hasattr(self, 'headers') else None
+            if rng and rng.startswith('bytes='):
+                spec = rng[6:].split(',', 1)[0].strip()
+                a, _, b = spec.partition('-')
+                try:
+                    if a:
+                        start = int(a)
+                        end = int(b) if b else size - 1
+                    elif b:
+                        start = max(0, size - int(b))
+                    if start < 0 or end < start or start >= size:
+                        raise ValueError
+                    end = min(end, size - 1)
+                    status = 206
+                except ValueError:
+                    self.send_response(416)
+                    self.send_header('Content-Range', 'bytes */%d' % size)
+                    self.end_headers()
+                    return
+            length = end - start + 1
+            self.send_response(status)
+            self.send_header('Content-Type', mime)
+            self.send_header('Content-Length', str(length))
+            self.send_header('Accept-Ranges', 'bytes')
+            self.send_header('Cache-Control', 'no-store')
+            origin = self.headers.get('Origin', '')
+            cors_origin = _get_cors_origin(origin if origin else None)
+            if cors_origin:
+                self.send_header('Access-Control-Allow-Origin', cors_origin)
+            if status == 206:
+                self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
+            self.end_headers()
+            with open(target_path, 'rb') as fh:
+                fh.seek(start)
+                remaining = length
+                while remaining > 0:
+                    chunk = fh.read(min(262144, remaining))
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+                    remaining -= len(chunk)
+        except OSError as exc:
+            logger.warning('camera media read failed for %r: %s', target_path, exc)
+            self._send_json({'success': False, 'error': 'capture not found'}, 404)
+
     def _send_storage_thumbnail(self, path):
         """Serve a bounded, cached JPEG still for Gallery video cells.
 
@@ -1277,6 +1626,32 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
 
         auth = self.headers.get('Authorization', '')
         if not auth.startswith('Bearer '):
+            # Mission 14: the Camera Web preview renders the MJPEG stream in a
+            # plain <img>, which cannot carry an Authorization header. Accept
+            # the very same per-session app-bound bearer via a one-purpose ?t=
+            # query param on the live route only — still authenticated and
+            # app-bound, never anonymous, never static. Expired tokens are
+            # dropped from the registry here so re-minting stays self-healing.
+            if urlparse(self.path).path in ('/api/v1/camera/live', '/api/v1/camera/record/start',
+                                            '/api/v1/camera/record/stop',
+                                            '/api/v1/camera/record/status',
+                                            '/api/v1/camera/record/stream',
+                                            # Gallery media bytes for <video>/<img> (WebKitGTK
+                                            # stalls blob: videos; the viewer streams the
+                                            # app-bound ?t= page token; _authorize_gallery_media
+                                            # still proves the Photos identity + storage role)
+                                            '/api/v1/gallery/camera-media',
+                                            '/api/v1/gallery/camera-thumbnail',
+                                            '/api/v1/storage/file',
+                                            '/api/v1/storage/thumbnail'):
+                qt = (parse_qs(urlparse(self.path).query).get('t') or [''])[0]
+                if qt:
+                    session = SESSION_TOKENS.get(qt)
+                    if session is not None:
+                        if session.get('expires', 0) < time.time():
+                            SESSION_TOKENS.pop(qt, None)
+                            return False
+                        return True
             return False
 
         token = auth[7:]
@@ -1286,6 +1661,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # Per-session token registry
         session = SESSION_TOKENS.get(token)
         if session is not None:
+            if session.get('issuer') == 'native-software' and (
+                    self.command != 'POST' or
+                    urlparse(self.path).path.rstrip('/') not in SOFTWARE_ROUTES):
+                return False
             if session.get("expires", 0) < time.time():
                 # Expired — drop it
                 SESSION_TOKENS.pop(token, None)
@@ -1495,10 +1874,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         kept = []
         for app in static:
             aid = app.get("id")
-            if aid in dynamic:
+            if aid == 'org.gnome.Calls' or aid in dynamic:
                 continue
             kept.append(app)
         for aid, entry in dynamic.items():
+            if aid == 'org.gnome.Calls':
+                continue
             prev = next((a for a in static if a.get("id") == aid), {})
             merged = dict(prev)
             merged.update(entry)
@@ -1726,9 +2107,6 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.nuxel.CameraNative": [
             "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py",
         ],
-        "org.gnome.Snapshot": [
-            "/usr/sbin/snapshot",
-        ],
         # Core communication apps (PWNAGE-30000).  These were previously only
         # resolved through the registry fallback, so a missing/not-yet-installed
         # binary surfaced as a generic launch failure in the launcher.
@@ -1765,6 +2143,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     # registry id).
     NATIVE_SURFACE_ID = {
         "org.gnome.Software": "nuxel-software",
+        "nuxel-camera": "org.nuxel.CameraNative",
         "org.mozilla.firefox": "org.mozilla.firefox",
         "org.videolan.VLC": "mpv",
         "org.nuxel.MediaPlayer": "mpv",
@@ -1779,7 +2158,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     }
 
     # Apps that must write user-owned data (contacts, call log, message store)
-    # are launched as the real session user.  Browser/camera need root-owned
+    # are launched as the real session user.  Browser tools need root-owned
     # /run state/FIFOs and keep the session's existing root launch context.
     NATIVE_AS_SESSION_USER = {
         "nuxel-contacts", "nuxel-messages", "nuxel-dialer",
@@ -1792,7 +2171,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "org.gnome.FileRoller", "org.gnome.Loupe",
         "org.gnome.Papers", "org.gnome.SystemMonitor",
         "org.nuxel.PerformanceCenter",
-        "org.gnome.Software",
+        "org.gnome.Software", "org.nuxel.CameraNative", "nuxel-camera",
         "org.nuxel.Doom.Chocolate",
         # Native media players: user data (library DB, settings, playlists),
         # the per-user session bus (MPRIS) and PipeWire live under nuxel.
@@ -1903,11 +2282,22 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         """Return Home to its configured default ONLY when no app scope owns
         the device.  An app that is merely backgrounded keeps its scope and is
         re-asserted when it returns to the foreground; releasing its scope here
-        would lose the previous-state restoration."""
+        would lose the previous-state restoration.
+
+        v0.9.80-beta: the fresh-install policy is Auto, so the app-defaults
+        ``default`` no longer names a fixed pose to force on Home.  The
+        authoritative owner policy lives in nuxel-orientationd and is restored
+        exactly by the scope release/capture mechanism; forcing the document
+        default here would overwrite an owner's Locked selection on every
+        return to Home.  Only an explicitly fixed per-Home default is applied.
+        """
         scope = current_app_scope()
         if scope.get("stack"):
             return False
-        return self._apply_orientation_if_needed(global_default_orientation_mode())
+        mode = global_default_orientation_mode()
+        if mode not in APP_ORIENTATION_MODES:
+            return False  # auto/global policy: the owner daemon already owns it
+        return self._apply_orientation_if_needed(mode)
 
     def _reconcile_app_scopes_after_home(self):
         """Release scopes whose app toplevel no longer exists AND Home is now
@@ -1920,13 +2310,17 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         if not home_active:
             return
         stack = (current_app_scope().get("stack") or [])
-        for frame in stack:
+        for frame in reversed(stack):
             app = frame.get("app_id")
             if not app:
                 continue
-            if _resolve_scope_identity(app, present) is None:
+            # The user is explicitly on Home: backgrounding a PWA/native app
+            # does not retain an orientation claim.  Release the newest scope
+            # now; further frames are handled by the watcher/release path.
+            if _resolve_scope_identity(app, present) is None or home_active:
                 release_app_orientation(app)
                 logger.info("orientation scope RELEASE (home) app=%s", app)
+                break
 
     def _toplevel_listing(self):
         """Return the trusted compositor toplevel listing (read-only)."""
@@ -2144,7 +2538,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 logger.warning("flatpak launch probe failed for %s: %s", target_id, exc)
         # PWNAGE-96000: never bypass the Firefox wrapper.  It selects Flatpak
         # only when the render-health gate says Flatpak paints on this device.
-        if target_id == "org.mozilla.firefox":
+        if target_id in ("org.mozilla.firefox", SOFTWARE_ID):
             flatpak_argv = None
         is_flatpak = bool(flatpak_argv)
         # Resolve the registry entry ONCE.  The previous path loaded the
@@ -2228,7 +2622,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # Session-user apps use the standard per-user runtime so dconf and
         # other $XDG_RUNTIME_DIR consumers work; the session script creates it
         # and symlinks the Phoc socket from /run/nuxel-wayland.  Root-owned
-        # native tools (browser/camera) keep the compositor runtime directly.
+        # native tools (browser) keep the compositor runtime directly.
         runtime = "/run/user/1000" if as_user else "/run/nuxel-wayland"
         # Flatpak apps get the per-user portal bus.  Legacy native apps keep the
         # root session bus they have always used, avoiding a regression in the
@@ -2265,10 +2659,34 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                ("--setenv=PULSE_SERVER=unix:/run/user/0/pulse/native"
                 if is_flatpak else
                 "--setenv=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native"),
-               "--setenv=PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland",
+               # MISSION-13: PipeWire clients resolve the core socket through
+               # PIPEWIRE_RUNTIME_DIR.  Flatpak sandboxes only mount the user's
+               # /run/user/1000 tree (and the session script links pipewire-0
+               # there), so flatpak apps must use that path; native apps keep
+               # the real compositor runtime directory directly.
+               ("--setenv=PIPEWIRE_RUNTIME_DIR=/run/user/1000" if is_flatpak
+                else "--setenv=PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland"),
                "--setenv=PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
                "--setenv=HOME=%s" % home,
                "--setenv=XDG_DATA_HOME=%s/.local/share" % home]
+        # MISSION-16: Flatpak derives the sandbox's XDG user-directory
+        # environment (XDG_PICTURES_DIR / XDG_VIDEOS_DIR ...) from the launcher
+        # environment.  Without them an xdg-pictures-enabled app such as
+        # org.gnome.Snapshot computes an EMPTY save directory (GStreamer
+        # "No file name specified for writing") and cannot save photos or
+        # videos even though the sandbox bind-mount is present.  Export the
+        # session user's standard home-relative XDG dirs for the launch so
+        # Flatpak and native apps see the same directories the user owns.
+        for _xdg_name, _xdg_rel in (
+                ("XDG_DESKTOP_DIR", "Desktop"),
+                ("XDG_DOWNLOAD_DIR", "Downloads"),
+                ("XDG_DOCUMENTS_DIR", "Documents"),
+                ("XDG_MUSIC_DIR", "Music"),
+                ("XDG_PICTURES_DIR", "Pictures"),
+                ("XDG_VIDEOS_DIR", "Videos")):
+            _xdg_path = os.path.join(home, _xdg_rel)
+            if os.path.isdir(_xdg_path):
+                cmd.append("--setenv=%s=%s" % (_xdg_name, _xdg_path))
         # The host's custom Mali/kbase EGL stack is NOT assumed to exist inside
         # a Flatpak runtime.  Let the runtime choose its own Mesa/llvmpipe path
         # and report GPU acceleration separately from sandbox success.
@@ -2303,7 +2721,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         self._apply_app_default_orientation(target_id)
         t_exec_request = time.monotonic()
         try:
-            proc = subprocess.run(cmd, capture_output=True, timeout=15)
+            if target_id == SOFTWARE_ID and argv == ["/usr/lib/nuxel/nuxel-software"]:
+                proc = _start_software(cmd)
+            else:
+                proc = subprocess.run(cmd, capture_output=True, timeout=15)
         except (OSError, subprocess.TimeoutExpired) as exc:
             logger.error("native launch failed for %s: %s", target_id, exc)
             return ({"success": False, "error": "launch_failed",
@@ -3461,7 +3882,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self._send_json(result)
 
         elif path == '/api/v1/storage/file':
-            self._send_storage_file(parse_qs(parsed.query).get('path', [''])[0])
+            if self._authorize_gallery_media():
+                self._send_storage_file(parse_qs(parsed.query).get('path', [''])[0])
 
         elif path == '/api/v1/recorder/file':
             media_path = parse_qs(parsed.query).get('path', [''])[0]
@@ -3471,7 +3893,28 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                     mime_hint=parse_qs(parsed.query).get('mime', [''])[0])
 
         elif path == '/api/v1/storage/thumbnail':
-            self._send_storage_thumbnail(parse_qs(parsed.query).get('path', [''])[0])
+            if self._authorize_gallery_media():
+                self._send_storage_thumbnail(parse_qs(parsed.query).get('path', [''])[0])
+        elif path == '/api/v1/gallery/camera-list':
+            if self._authorize_gallery_media(require_launcher=True):
+                self._send_gallery_camera_list()
+        elif path == '/api/v1/gallery/camera-media':
+            if self._authorize_gallery_media(require_launcher=True):
+                self._send_gallery_camera_media(parse_qs(parsed.query).get('id', [''])[0])
+        elif path == '/api/v1/gallery/camera-thumbnail':
+            if self._authorize_gallery_media(require_launcher=True):
+                self._send_gallery_camera_thumbnail(parse_qs(parsed.query).get('id', [''])[0])
+        elif path == '/api/v1/camera/live':
+            # Mission 14: live processed-frame preview for the Camera Web PWA.
+            self._send_camera_live_stream()
+        elif path == '/api/v1/camera/record/start':
+            self._camera_record_start()
+        elif path == '/api/v1/camera/record/stop':
+            self._camera_record_stop()
+        elif path == '/api/v1/camera/record/status':
+            self._camera_record_status()
+        elif path == '/api/v1/camera/record/stream':
+            self._camera_record_stream(parse_qs(parsed.query).get('recording_id', [''])[0])
         elif path == '/api/v1/storage/waveform':
             try:
                 result = self._app_store().storage_waveform(
@@ -3771,6 +4214,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("location", "request"): "GetLocation",
         ("location", "get-status"): "LocationGetStatus",
         ("location", "set-enabled"): "LocationSetEnabled",
+        ("location", "set-source-policy"): "LocationSetSourcePolicy",
         ("location", "acquire"): "LocationAcquire",
         ("location", "stop"): "LocationStop",
         ("bluetooth", "status"): "BluetoothGetStatus",
@@ -3783,6 +4227,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("camera", "list-captures"): "CameraListCaptures",
         ("camera", "capture"): "CameraCapture",
         ("camera", "status"): "CameraStatus",
+        ("camera", "roles"): "CameraRoles",
+        ("camera", "select-role"): "CameraSelectRole",
         ("camera", "open"): "CameraOpen",
         ("camera", "delete"): "CameraDelete",
         ("caldav", "list"): "CaldavList",
@@ -3795,6 +4241,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("orientation", "get"): "OrientationGet",
         ("orientation", "modes"): "OrientationModes",
         ("orientation", "set"): "OrientationSet",
+        ("orientation", "toggle"): "OrientationToggle",
+        ("orientation", "lock-current"): "OrientationLockCurrent",
     }
 
     # Map an RPC method to the D-Bus positional args it needs. The bridge's
@@ -3818,6 +4266,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "GetLocation": lambda app_id, params: [app_id],
         "LocationGetStatus": lambda app_id, params: [app_id],
         "LocationSetEnabled": lambda app_id, params: [app_id, bool((params or {}).get("enabled", False))],
+        "LocationSetSourcePolicy": lambda app_id, params: [app_id, json.dumps({k: params[k] for k in ("enabled", "gnss_enabled", "network_enabled", "assistance_enabled") if k in params} if isinstance(params, dict) else {})],
         "LocationAcquire": lambda app_id, params: [app_id],
         "LocationStop": lambda app_id, params: [app_id],
         "BluetoothGetStatus": lambda app_id, params: [app_id],
@@ -3836,6 +4285,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "SmsSend": lambda app_id, params: [app_id, params.get("number", ""), params.get("text", "")],
         "SendNotification": lambda app_id, params: [app_id, params.get("title", ""), params.get("body", "")],
         "CameraStatus": lambda app_id, params: [app_id],
+        "CameraRoles": lambda app_id, params: [app_id],
+        "CameraSelectRole": lambda app_id, params: [app_id, (params.get("role") or "") if isinstance(params, dict) else ""],
         "CameraListCaptures": lambda app_id, params: [app_id, (params.get("kind") or "") if isinstance(params, dict) else ""],
         "CameraCapture": lambda app_id, params: [app_id, (params.get("kind") or "photo") if isinstance(params, dict) else "photo", (params.get("mime") or "") if isinstance(params, dict) else "", (params.get("data_b64") or "") if isinstance(params, dict) else ""],
         "CameraOpen": lambda app_id, params: [app_id, (params.get("id") or "") if isinstance(params, dict) else ""],
@@ -3843,6 +4294,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "OrientationGet": lambda app_id, params: [app_id],
         "OrientationModes": lambda app_id, params: [app_id],
         "OrientationSet": lambda app_id, params: [app_id, params.get("mode", "")],
+        "OrientationToggle": lambda app_id, params: [app_id],
+        "OrientationLockCurrent": lambda app_id, params: [app_id],
     }
 
     def _graphics_diagnostics(self):
@@ -5366,7 +5819,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     ))
 
     @staticmethod
-    def _forget_location_fix_if_needed(capability):
+    def _forget_location_fix_if_needed(capability, app_id=None):
         """Invalidate the cached position only when read/policy was revoked."""
         if capability not in ('location', 'location:read', 'location:manage'):
             return
@@ -5377,6 +5830,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             bus = dbus.SystemBus()
             bridge = bus.get_object('org.nuxel.Bridge', '/org/nuxel/Bridge', introspect=False)
             iface = dbus.Interface(bridge, 'org.nuxel.Bridge')
+            if app_id and capability in ('location', 'location:read'):
+                # The per-app lease must end as soon as its read grant is
+                # denied or revoked, even if the app never calls stop again.
+                iface.LocationStop(app_id, timeout=BRIDGE_DBUS_TIMEOUT_SECONDS)
             iface.ForgetLocationFix(timeout=BRIDGE_DBUS_TIMEOUT_SECONDS)
         except Exception as exc:  # noqa: BLE001
             logger.warning("could not clear cached location after revoke: %s", exc)
@@ -5464,9 +5921,17 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             # policy for every app and stay owner-only.  Without this boundary a
             # third-party app could request a control token and hand itself the
             # ability to switch the privacy policy off.
-            if is_self and not is_owner and cap in SELF_REQUEST_FORBIDDEN:
+            if is_self and not is_owner and cap in self.SELF_REQUEST_FORBIDDEN:
                 return _denied("capability_denied",
                                "device-wide control is granted only by the owner permission manager")
+            if verb == "request" and is_self and not is_owner:
+                # The consent surface is owner-only, but an app must be able to
+                # use a grant the owner has already issued.  Check the live
+                # permission store; never grant on behalf of the caller.
+                existing = self._permd(["check", target, cap])
+                if existing.get("success"):
+                    return {"success": True, "state": "granted", "app_id": target,
+                            "capability": cap}
             if not is_owner:
                 # This handset has no interactive PhoshAgent consent surface.
                 # Fail closed rather than silently auto-approving an app request.
@@ -5488,7 +5953,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             res = self._permd(["deny", target, cap])
             out = _envelope(res)
             if out.get("success"):
-                self._forget_location_fix_if_needed(cap)
+                self._forget_location_fix_if_needed(cap, target)
             out["app_id"] = target
             out["capability"] = cap
             self._invalidate_capability_cache()
@@ -5501,7 +5966,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             res = self._permd(["revoke", target, cap])
             out = _envelope(res)
             if out.get("success"):
-                self._forget_location_fix_if_needed(cap)
+                self._forget_location_fix_if_needed(cap, target)
             out["app_id"] = target
             out["capability"] = cap
             self._invalidate_capability_cache()
@@ -5509,7 +5974,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         if verb == "revoke-all":
             if not is_owner:
                 return _denied("capability_denied", "only the owner may revoke permissions")
-            return _envelope(self._permd(["revoke-all", target]))
+            out = _envelope(self._permd(["revoke-all", target]))
+            if out.get("success"):
+                self._forget_location_fix_if_needed('location', target)
+            self._invalidate_capability_cache()
+            return out
         # ---- in-app consent surface (nuxel-consentd) ---------------------
         # The Home notification shade forwards the four consent buttons here.
         # Only the Home/Settings/Permission Manager surfaces may resolve a
@@ -5547,6 +6016,24 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     def _nfc_granted_for(self, app_id, verb):
         """Read the shared permD store for an ``nfc`` grant (fail closed)."""
         return _nfc_store_grants(app_id, verb)
+
+    def _fingerprint_enroll_granted(self, app_id):
+        """Require the narrow persisted fingerprint_enroll grant.
+
+        The allowlist above proves the *surface* is Settings.  This second
+        check proves the owner has not revoked the capability in the canonical
+        Nuxel permission store.  Both must hold before any credential-bearing
+        enrollment RPC reaches the native provider.
+        """
+        if app_id not in ("nuxel-settings", "org.nuxel.Settings"):
+            return False
+        # Read-only query through the same persisted nuxel-permd store the
+        # Settings permission panel mutates.  ``check`` exits 0 only for an
+        # allowed decision; any missing store/unknown capability/malformed
+        # response stays denied.
+        res = self._permd(["check", app_id, "fingerprint_enroll"])
+        return bool(isinstance(res, dict) and res.get("success") is True
+                    and res.get("denied") is False)
 
     def _consent_rpc(self, verb, params):
         """List/answer a pending consent prompt on the shared system bus.
@@ -6608,6 +7095,17 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # read-only allowlisted tools; the bridge never accepts a path or a
         # command from the caller.  JSON status is passed through verbatim so
         # the UI can show the real first failing stage.
+        if namespace == 'devmgmt':
+            if app_id != 'org.nuxel.DevMgmt':
+                return {'success': False, 'error': 'capability_denied'}
+            check = self._call_bridge('CheckPermission', app_id, 'system:inspect')
+            if not isinstance(check, dict) or not check.get('granted'):
+                return {'success': False, 'error': 'capability_denied'}
+            if verb == 'graphics' and params == {}:
+                return devmgmt_graphics_snapshot()
+            if verb == 'hardware' and isinstance(params, dict) and set(params) == {'section'}:
+                return devmgmt_hardware_snapshot(params['section'])
+            return {'success': False, 'error': 'invalid_parameters'}
         if namespace == 'graphics' and verb in ('status', 'get'):
             return self._graphics_status()
         if namespace == 'graphics' and verb == 'test':
@@ -6861,16 +7359,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             if flatpak_provider is None:
                 return {'success': False, 'error': 'flatpak provider unavailable',
                         'error_code': 'PROVIDER_UNAVAILABLE'}
-            # NuxTore and Home are the only local surfaces allowed to mutate
-            # Flatpak installations. Launch/list/status stay readable.
-            _owner_ok = app_id in ("org.nuxel.Nuxtore", "org.nuxel.NuxTore",
-                                   "org.nuxel.Home", "nuxel-settings",
-                                   "org.gnome.Software")
-            if verb in ('install', 'update', 'uninstall') and not _owner_ok:
+            if verb in FLATPAK_MUTATIONS and app_id not in FLATPAK_MANAGERS:
                 return {'success': False, 'error': 'capability_denied',
                         'detail': 'only Software, NuxTore or Home may change Flatpak installations'}
             try:
-                return flatpak_provider.handle(verb, params if isinstance(params, dict) else {})
+                return _flatpak_result(verb, params if isinstance(params, dict) else {})
             except Exception as exc:  # noqa: BLE001
                 logger.warning('flatpak RPC %s failed: %s', verb, exc)
                 return {'success': False, 'error': str(exc),
@@ -6908,6 +7401,26 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 if verb in ("unregister", "remove") and str(params.get("app_id")) not in ("nuxel-edge-fx", "org.nuxel.EdgeFX"):
                     return {"success": False, "error": "capability_denied"}
                 _owner_ok = True
+            # Biometric RPC has its own narrow allowlist, independent of app-store privileges.
+            if namespace == "security" and verb == "unlock-biometric":
+                return {"success": False, "error": "internal_biometric_operation"}
+            if namespace in ("fingerprint", "biometrics"):
+                if verb not in ("status", "get"):
+                    allowed = (app_id == "org.nuxel.Home" and verb in ("authenticate", "cancel")) or (
+                        app_id in ("org.nuxel.Settings", "nuxel-settings") and verb in (
+                            "vault-status", "enroll", "delete", "remove", "test", "verify", "cancel",
+                            "authorize-enrollment", "start-enrollment", "enrollment-start",
+                            "enrollment-status", "enrollment-progress", "recognition-status", "test", "verify"))
+                    if verb in ("authorize-enrollment", "start-enrollment", "enrollment-start",
+                                "enrollment-status", "enrollment-progress", "recognition-status", "test", "verify"):
+                        if not allowed or not self._fingerprint_enroll_granted(app_id):
+                            logger.warning("fingerprint enrollment denied app=%s reason=capability_or_identity", app_id)
+                            return {"success": False, "error": "capability_denied",
+                                    "detail": "authenticated Settings with fingerprint_enroll is required"}
+                    elif not allowed:
+                        return {"success": False, "error": "capability_denied"}
+            if namespace == "security" and verb in ("set-biometric-unlock", "biometric-set") and app_id not in ("org.nuxel.Settings", "nuxel-settings"):
+                return {"success": False, "error": "capability_denied"}
             if not _owner_ok and ((namespace == "apps" and verb in ("register", "unregister", "install", "remove")) or
                                   (namespace == "security" and verb in (
                                       "set-mode", "set-credential", "set-pin", "set-pattern", "lock",
@@ -6915,7 +7428,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                                       "set-attempt-policy", "set-biometric-unlock", "biometric-set",
                                       "unlock-biometric")) or
                                   (namespace in ("fingerprint", "biometrics") and verb in (
-                                      "enroll", "delete", "remove", "test", "verify", "cancel")) or
+                                      "enroll", "delete", "remove", "test", "verify", "cancel",
+                                      "authorize-enrollment", "start-enrollment", "enrollment-start",
+                                      "enrollment-status", "enrollment-progress", "recognition-status", "test", "verify")) or
                                   (namespace == "nfc" and verb in ("set-enabled", "toggle"))):
                 return {"success": False, "error": "capability_denied",
                         "detail": "this app may not mutate the app registry, device lock or NFC reader"}
@@ -6929,21 +7444,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                             "capability": "nfc", "app_id": app_id,
                             "detail": "grant NFC to this app in Settings → Permissions"}
             try:
-                if namespace in ('fingerprint', 'biometrics') and \
-                        verb in ('test', 'verify', 'authenticate') and \
-                        params.get('unlock') is True and \
-                        app_id in ('org.nuxel.Home', 'org.nuxel.Settings', 'nuxel-settings'):
-                    # Lockscreen path: the trusted provider performs the real
-                    # scan; a verified match is consumed by the security
-                    # provider and a fresh result is never accepted without
-                    # the broker's authenticated flag.
-                    fresh = mod.handle(verb, dict(params, unlock=False))
-                    if not (isinstance(fresh, dict) and fresh.get('success')):
-                        result = fresh
-                    else:
-                        result = security_provider.handle('unlock-biometric',
-                                                          {'biometric_result': fresh})
-                        result = dict(result, biometric=fresh)
+                if namespace in ('fingerprint', 'biometrics') and params.get('unlock') is True:
+                    # Production fingerprint unlock is still disabled; never
+                    # translate a provider result into an authenticated unlock.
+                    result = {"success": False, "authenticated": False,
+                              "error": "secure_provider_unavailable",
+                              "blocker": "fingerprint unlock remains disabled pending security acceptance"}
                 elif namespace == 'firewall':
                     result = mod.handle(verb, params, caller_app_id=app_id)
                 elif namespace == 'nfc':
@@ -7487,6 +7993,23 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self._send_json(mismatch, 409)
             return
 
+        # Mission 15: the Camera Web recording control API.  The app identity
+        # comes from the bearer session record (never from a JSON body field),
+        # so these POST routes dispatch before the generic body/app_id identity
+        # binding.  _camera_rec_identity refuses any non-camera app session.
+        if path == '/api/v1/camera/live/retire-home':
+            self._retire_home_camera_preview()
+            return
+        if path in ('/api/v1/camera/record/start', '/api/v1/camera/record/stop',
+                    '/api/v1/camera/record/status'):
+            if path.endswith('/start'):
+                self._camera_record_start()
+            elif path.endswith('/stop'):
+                self._camera_record_stop()
+            else:
+                self._camera_record_status()
+            return
+
         body = self._get_json_body()
         if body is None:
             return  # Error already sent by _get_json_body
@@ -7574,6 +8097,24 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                     self._send_json(result, 200 if result.get('success') else 409)
 
         elif path == '/api/v1/rpc':
+            # Enrollment is a credential-bearing owner operation.  Require the
+            # exact launcher-minted Settings identity here, before dispatch,
+            # independent of any other broad app allowlist.
+            if (str(body.get('namespace') or '') in ('fingerprint', 'biometrics')
+                    and str(body.get('verb') or '') in (
+                        'authorize-enrollment', 'start-enrollment', 'enrollment-start',
+                        'enrollment-status', 'enrollment-progress', 'recognition-status', 'test', 'verify')):
+                session = self._session_token() or {}
+                if (app_id not in ('nuxel-settings', 'org.nuxel.Settings')
+                        or session.get('issuer') != 'nuxel-launcher'
+                        or session.get('app_id') != app_id
+                        or not self._fingerprint_enroll_granted(app_id)):
+                    logger.warning('fingerprint enrollment refused at route app=%s issuer=%s',
+                                   app_id, session.get('issuer'))
+                    self._send_json({'result': {
+                        'success': False, 'error': 'capability_denied',
+                        'detail': 'authenticated Settings with fingerprint_enroll is required'}})
+                    return
             result = self._handle_rpc(app_id, body)
             self._send_json({'result': result})
             return
@@ -7642,20 +8183,18 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 self._send_json({'success': False, 'error': 'unknown flatpak verb',
                                  'verb': verb}, 404)
                 return
-            payload = body if isinstance(body, dict) else {}
-            if verb in ('install', 'update', 'uninstall'):
-                _owner = payload.get('caller') or app_id
-                if _owner not in ('org.nuxel.Nuxtore', 'org.nuxel.NuxTore',
-                                  'org.nuxel.Home', 'nuxel-settings',
-                                  'org.gnome.Software'):
-                    self._send_json({'success': False, 'error': 'capability_denied',
-                                     'detail': 'only Software, NuxTore or Home may change Flatpak installations'}, 403)
+            # app_id has already been bound to the session. A package
+            # target is never a caller, and a caller field grants no authority.
+            if verb in FLATPAK_MUTATIONS:
+                issuer = (self._session_token() or {}).get('issuer')
+                if (app_id not in FLATPAK_MANAGERS or
+                        issuer not in ('native-software', 'nuxel-launcher')):
+                    self._send_json({'success': False, 'error': 'capability_denied'}, 403)
                     return
-            _result = flatpak_provider.handle(verb, payload)
-            if verb in ('install', 'update', 'uninstall') and isinstance(_result, dict) and _result.get('success'):
-                _FLATPAK_LIST_CACHE['installed'] = None
-                _FLATPAK_LIST_CACHE['at'] = 0.0
-            self._send_json(_result)
+            payload = dict(body)
+            payload.pop('caller', None)
+            payload['app_id'] = payload.pop('target', None)
+            self._send_json(_flatpak_result(verb, payload))
 
         elif path == '/api/v1/file-handlers/open':
             target = str(body.get('app_id') or '')
@@ -7693,6 +8232,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         elif path == '/api/v1/apps/exec':
             # Launch a native app from the fixed allowlist / canonical registry.
             target = body.get('target') or body.get('app_target')
+            if (self._session_token() or {}).get('issuer') == 'native-software':
+                if (flatpak_provider is None or not isinstance(target, str) or
+                        not flatpak_provider.get_provider().is_installed(target)):
+                    self._send_json({'success': False, 'error': 'not_installed'}, 403)
+                    return
             result, code = self._exec_native_app(target)
             self._send_json(result, code)
 

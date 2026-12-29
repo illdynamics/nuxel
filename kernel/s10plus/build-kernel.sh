@@ -21,7 +21,7 @@
 #
 # Usage:
 #   NUXEL_DEVICE=s10plus bash kernel/s10plus/build-kernel.sh [--clone] [--clean]
-#       [--jobs N] [--cross <prefix>] [--fragment FILE] [--no-fragment] [--help]
+#       [--jobs N] [--cross <prefix>] [--fragment FILE] [--no-fragment] [--camera] [--help]
 #
 # Outputs (under kernel/s10plus/.build/out/):
 #   arch/arm64/boot/Image.gz
@@ -77,6 +77,7 @@ JOBS="${JOBS:-$( (command -v nproc >/dev/null && nproc) || echo 4)}"
 # Apply it by default so a CI build reproduces the kernel the phone runs.
 FRAGMENT="${NUXEL_KERNEL_FRAGMENT:-${NUXEL_ROOT}/kernel/s10plus/configs/nuxel-drm-kbase.fragment}"
 USE_FRAGMENT=1
+ENABLE_CAMERA=0
 
 while [[ $# -gt 0 ]]; do
     case "$1" in
@@ -87,10 +88,16 @@ while [[ $# -gt 0 ]]; do
         --cross) CROSS_COMPILE="$2"; shift 2 ;;
         --fragment) FRAGMENT="$2"; shift 2 ;;
         --no-fragment) USE_FRAGMENT=0; shift ;;
+        --camera) ENABLE_CAMERA=1; shift ;;
         --device) export NUXEL_DEVICE="$2"; shift 2 ;;
         *) echo "Unknown: $1"; exit 1 ;;
     esac
 done
+
+if [[ "$ENABLE_CAMERA" = 1 && "$USE_FRAGMENT" != 1 ]]; then
+    echo "[kernel] --camera requires the baseline capability fragment" >&2
+    exit 1
+fi
 
 # shellcheck source=tools/nuxel-device-select.sh
 source "${NUXEL_ROOT}/tools/nuxel-device-select.sh"
@@ -99,8 +106,8 @@ source "${NUXEL_ROOT}/tools/nuxel-device-select.sh"
     exit 1
 }
 
-KSRC="${NUXEL_ROOT}/kernel/s10plus/.build/src"
-KOUT="${NUXEL_ROOT}/kernel/s10plus/.build/out"
+KSRC="${NUXEL_KERNEL_SRC_DIR:-${NUXEL_ROOT}/kernel/s10plus/.build/src}"
+KOUT="${NUXEL_KERNEL_OUT_DIR:-${NUXEL_ROOT}/kernel/s10plus/.build/out}"
 
 # --- GNU host tools + macOS host-tool include fix (ported from kernel/build-kernel.sh)
 # The S10+ (Exynos 9820) downstream tree also builds *host* tools on macOS that
@@ -183,20 +190,6 @@ patch_targets_present() {
     [ "${added}" = 1 ]
 }
 
-# Patch order across the series is not strictly sequential: some patches touch
-# the same files as an earlier one (0007 nfc transport / 0007 class name).
-# "git apply --check --cached" sees the staged tree, which the full wrapper
-# keeps in the post-series state, so a patch whose content is already staged is
-# reported as applied instead of conflicting.
-patch_already_in_tree() {
-    local patch="$1"
-    git -C "${KSRC}" apply --check --cached "${patch}" >/dev/null 2>&1 || return 1
-    # A patch that creates files cannot be checked while the file exists on
-    # disk, and reverse-checking a modified file fails; the staged check
-    # above is the authority for the build tree.
-    ! git -C "${KSRC}" apply --check "${patch}" >/dev/null 2>&1 || return 0
-}
-
 apply_kernel_patches() {
     local patch_dir="${NUXEL_ROOT}/kernel/s10plus/patches"
     local patch log required
@@ -243,9 +236,6 @@ apply_kernel_patches() {
                 continue
             fi
             echo "[kernel-patches] ERROR: apply did not verify: $(basename "${patch}")" | tee -a "${log}"
-        elif patch_already_in_tree "${patch}"; then
-            echo "[kernel-patches] ALREADY_APPLIED (staged tree): $(basename "${patch}")" | tee -a "${log}"
-            continue
         else
             # Distinguish a malformed patch file from a real overlap: git says
             # "corrupt patch at <file>:<line>" for the former, which used to be
@@ -329,6 +319,12 @@ if [ "$(uname -s)" = "Darwin" ] && [ -x "${NUXEL_ROOT}/tools/kernel-case-collisi
     bash "${NUXEL_ROOT}/tools/kernel-case-collision-fix.sh" "${KSRC}"
 fi
 
+# --- opt-in native camera source staging (no device/flash operations) ---
+if [[ "$ENABLE_CAMERA" = 1 ]]; then
+    python3 "${NUXEL_ROOT}/tools/s10plus/camera-stage-kernel.py" \
+        --tree "${KSRC}" --drivers "${NUXEL_ROOT}/drivers/s10-camera-v4l2"
+fi
+
 # --- configure ---
 cd "${KSRC}"
 # CONFIG_LOCALVERSION_AUTO appends "-dirty-<sha>" to the release.  The build
@@ -369,6 +365,29 @@ if [[ "${USE_FRAGMENT}" = "1" ]]; then
     echo "[nuxel-s10plus-kernel] capability fragment applied + olddefconfig"
 fi
 
+if [[ "$ENABLE_CAMERA" = 1 ]]; then
+    cp "${KOUT}/.config" "${KOUT}/.config.pre-camera"
+    # The verified rev26 five-camera kernel uses the runtime DT overlay and
+    # leaves vendor FIMC-IS2 unbound.  Enabling both drivers makes them race
+    # for the same sensor clients and breaks the native camera handoff.
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --disable VIDEO_EXYNOS_FIMC_IS2
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --enable OF_OVERLAY
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --disable SND_EXYNOS_USB_AUDIO
+    for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MUX_GPIO=m; do
+        # Preserve already built-in dependencies; the config delta gate rejects downgrades.
+        if [[ "${pair#*=}" = m && "${pair%%=*}" != VIDEO_S10_CAMERA ]] && \
+           grep -qx "CONFIG_${pair%%=*}=y" "${KOUT}/.config.pre-camera"; then
+            continue
+        fi
+        "${KSRC}/scripts/config" --file "${KOUT}/.config" \
+            --set-val "${pair%%=*}" "${pair#*=}"
+    done
+    "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
+        HOSTCFLAGS="${HOSTCFLAGS}" KCFLAGS="${KCFLAGS}" olddefconfig >/dev/null
+    python3 "${NUXEL_ROOT}/tools/s10plus/camera-stage-kernel.py" \
+        --verify-config "${KOUT}/.config" --baseline "${KOUT}/.config.pre-camera"
+fi
+
 # --- isolated USB-C native transfer experiment (opt-in only) ---
 # Preserve the normal capability fragment and all existing parity gates.
 if [[ "${NUXEL_USBC_NATIVE:-0}" = "1" ]]; then
@@ -385,6 +404,20 @@ if [[ "${NUXEL_USBC_NATIVE:-0}" = "1" ]]; then
     if grep -Eq '^CONFIG_SND_EXYNOS_USB_AUDIO=[ym]$' "${KOUT}/.config"; then
         echo '[kernel] Samsung USB audio offload remains enabled' >&2; exit 1
     fi
+fi
+
+# --- optional forced kernel release suffix (M22B handset ABI matching) ---
+if [[ -n "${NUXEL_LOCALVERSION:-}" ]]; then
+    sed -i.bak "s/^CONFIG_LOCALVERSION=\".*\"/CONFIG_LOCALVERSION=\"${NUXEL_LOCALVERSION}\"/" "${KOUT}/.config"
+    sed -i.bak 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "${KOUT}/.config"
+    rm -f "${KOUT}/.config.bak"
+    "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
+        HOSTCFLAGS="${HOSTCFLAGS}" KCFLAGS="${KCFLAGS}" olddefconfig >/dev/null
+    grep -q "^CONFIG_LOCALVERSION=\"${NUXEL_LOCALVERSION}\"" "${KOUT}/.config" || {
+        echo "[kernel] ERROR: forced LOCALVERSION did not stick" >&2; exit 1; }
+    export LOCALVERSION=""
+    rm -f "${KOUT}/include/config/kernel.release"
+    echo "[kernel] forced release suffix: ${NUXEL_LOCALVERSION} (LOCALVERSION= exported, no trailing +)"
 fi
 
 # --- build ---
@@ -412,6 +445,10 @@ echo "[kernel] Building Image.gz + dtbs (jobs=${JOBS})..."
 "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
     HOSTCFLAGS="${HOSTCFLAGS}" -j"${JOBS}" KCFLAGS="${KCFLAGS}" Image.gz dtbs
 
+if [[ "$ENABLE_CAMERA" = 1 ]]; then
+    "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" \
+        HOSTCFLAGS="${HOSTCFLAGS}" -j"${JOBS}" KCFLAGS="${KCFLAGS}" Image modules
+fi
 echo "[kernel] Done."
 if [[ "${USE_FRAGMENT}" = "1" ]]; then
     echo "[kernel] capability parity:"

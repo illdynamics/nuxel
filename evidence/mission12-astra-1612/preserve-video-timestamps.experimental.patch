@@ -1,0 +1,12 @@
+--- a/src/gst/gstpipewiresink.c
++++ b/src/gst/gstpipewiresink.c
+@@ -1079,6 +1079,9 @@
+         }
+ 
+         copied = gst_video_frame_copy (&dst, &src);
++        /* Preserve source timing when copying pixels into the pool. */
++        gst_buffer_copy_into (b, buffer,
++            GST_BUFFER_COPY_FLAGS | GST_BUFFER_COPY_TIMESTAMPS, 0, -1);
+ 
+         gst_video_frame_unmap (&src);
+         gst_video_frame_unmap (&dst);

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "comment": "GNSS/GPS policy for the S10+ (beyond2lte), Exynos 9820. The BCM4773 receiver is reached through the Broadcom BBD/LHD RPC stack: /dev/ttyBCM is the BBD packet transport, NOT an NMEA serial port; /dev/bbd_patch is the sensor-hub patch firmware loader used by the vendor lhd daemon; the vendor gpsd/lhd pair is Android/Bionic + HIDL. Stages are device node -> driver binding -> compatible firmware -> BBD/LHD userspace -> protocol exchange -> position fix. A readable node, a bound SPI driver or an SPI register response is never a fix. No coordinate is ever fabricated; an outdoor owner test is required for GNSS PASS.",
+  "comment": "GNSS/GPS policy for the S10+ (beyond2lte), Exynos 9820. The BCM47752 receiver (DT compatible ssp,BCM4773) is reached through the Broadcom BBD/LHD RPC stack: /dev/ttyBCM is the BBD packet transport, NOT an NMEA serial port; /dev/bbd_patch is the sensor-hub patch firmware loader used by the vendor lhd daemon; the vendor gpsd/lhd pair is Android/Bionic + HIDL. Stages are device node -> driver binding -> compatible firmware -> BBD/LHD userspace -> protocol exchange -> position fix. A readable node, a bound SPI driver or an SPI register response is never a fix. No coordinate is ever fabricated; an outdoor owner test is required for GNSS PASS.",
   "device": {
     "model": "Samsung Galaxy S10+ SM-G975F",
     "codename": "beyond2lte",
@@ -127,12 +127,12 @@
   "verdicts": {
     "READY_FOR_SKY": "compatible protocol provider is running and protocol-valid position data was observed; an owner outdoors may wait for a fix (still NEEDS_OWNER_TEST)",
     "BLOCKED_KERNEL": "no GNSS device node and no GNSS driver module bound",
-    "BLOCKED_FIRMWARE": "driver/node path exists but no compatible BCM4773 BBD sensor-hub patch firmware is present",
+    "BLOCKED_FIRMWARE": "driver/node path exists but no compatible BCM47752 BBD sensor-hub patch firmware is present",
     "BLOCKED_EXTERNAL_RESOURCE": "kernel GNSS up but no compatible userspace consumer/reader is installed",
     "NO_FIX": "a valid protocol stream exists but no fresh position has been decoded",
     "PARTIAL": "some stages present, some missing - read the per-stage lines",
     "BLOCKED_VENDOR_RUNTIME": "firmware/provider prerequisites exist but the Android/Bionic lhd+gpsd+HIDL runtime is missing",
-    "BLOCKED_PROTOCOL": "BCM4773 BBD/LHD transport exists but no compatible protocol implementation is available; NMEA/gpsd is not a substitute"
+    "BLOCKED_PROTOCOL": "BCM47752 BBD/LHD transport exists but no compatible protocol implementation is available; NMEA/gpsd is not a substitute"
   },
   "fix_test": {
     "comment": "Owner procedure only. The repository scripts the monitor and protocol diagnostics; it never prints a coordinate it did not read, never treats BBD bytes or SPI responses as a fix, and never claims a fix indoors.",
@@ -175,7 +175,7 @@
   "expected_artefacts": [
     {
       "component": "bcm_sensorhub_a1.patch",
-      "description": "BCM4773 BBD sensor-hub patch firmware loaded by the vendor lhd daemon",
+      "description": "BCM47752 (DT compatible ssp,BCM4773) BBD sensor-hub patch firmware loaded by the vendor lhd daemon",
       "roles": [
         "firmware"
       ],
@@ -189,7 +189,7 @@
       ],
       "target_model": "Samsung Galaxy S10+ SM-G975F",
       "target_codename": "beyond2lte",
-      "chip_family": "BCM4773 (Exynos 9820 integrated GNSS)",
+      "chip_family": "BCM47752 (AsicVersion 0x004775B0; DT compatible ssp,BCM4773; Exynos 9820 integrated GNSS)",
       "firmware_build_revision": null,
       "sha256": null,
       "size_bytes": null,

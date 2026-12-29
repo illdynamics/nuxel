@@ -1,0 +1,5 @@
+Dec 15 23:05:16 WIN-CLIENT systemd[1]: Started nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session.
+Dec 15 23:05:25 WIN-CLIENT nuxel-audio-session.sh[5659]: 2026-12-15T22:05:25Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 15 23:05:25 WIN-CLIENT nuxel-audio-session.sh[5659]: 2026-12-15T22:05:25Z nuxel-audio-session: pipewire core ready pid=8258
+Dec 15 23:05:25 WIN-CLIENT nuxel-audio-session.sh[8310]: 2026-12-15T22:05:25Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 15 23:07:46 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Failed to get CPU usage: No such file or directory

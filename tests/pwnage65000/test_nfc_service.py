@@ -313,3 +313,183 @@ def test_daemon_uses_kernel_nci_path(tmp_path):
     assert out["success"] is True and fake.calls[:2] == ["open", "start_poll"]
     out = d.disable()
     assert out["state"] == "OFF" and "close" in fake.calls
+
+
+def test_final_pending_and_once_grants_fail_closed(tmp_path, monkeypatch):
+    from nuxel_nfc import policy
+    monkeypatch.setattr(policy, "PERMISSIONS_DIR", str(tmp_path))
+    path = tmp_path / "org.nuxel.Test.json"
+    for record in ({"decision": "ask", "granted": None}, {},
+                   {"granted": True, "duration": "once"}):
+        path.write_text(json.dumps({"nfc": record}))
+        assert not policy.authorize("org.nuxel.Test", "scan")["allowed"]
+    path.write_text(json.dumps({"nfc": {"granted_at": "2026-12-13T00:00:00Z",
+                                       "duration": "always", "portal_type": "nfc"}}))
+    assert policy.authorize("org.nuxel.Test", "scan")["allowed"]
+    assert not policy.authorize("../org.nuxel.Test", "scan")["allowed"]
+
+
+def test_final_netlink_ack_and_errno(monkeypatch):
+    import struct
+    from nuxel_nfc import kernel_nci as kn
+    class Sock:
+        def __init__(self, number):
+            self.number = number
+        def recvfrom(self, size):
+            return struct.pack("=IHHIIi", 20, 2, 0, 3, 0, self.number), (0, 0)
+    monkeypatch.setattr(kn.select, "select", lambda *args: ([args[0][0]], [], []))
+    assert kn._recv(Sock(0), 1, seq=3, ack=True)[0]["ack"]
+    with pytest.raises(kn.KernelNciError) as exc:
+        kn._recv(Sock(-1), 1, seq=3, ack=True)
+    assert exc.value.code == "EPERM"
+
+
+def test_final_kernel_target_and_clear(tmp_path):
+    class Fake:
+        fd = 9
+        def targets(self, timeout_s):
+            return [{"target_index": 7, "protocols": 4, "uid": "04:11:22:33"}]
+        def set_target(self, idx, proto, uid):
+            self.selected = (idx, proto, uid)
+    fake = Fake()
+    d = NfcDaemon(kernel=fake, root=str(tmp_path), state_path=str(tmp_path / "state.json"))
+    d.state = "READY"
+    result = d.scan(timeout_s=1, read_ndef=False)
+    assert result["success"] and fake.selected[0] == 7
+    assert d.status()["last_tag"] is None
+    assert d.clear()["state"] == "READY"
+
+
+def test_kernel_nfc_wake_and_reinit_patch_present():
+    """Regression for the live NCI bring-up fix (patch 0033).
+
+    The S3NRN82 answers nothing until the FIRM/wake line is driven high after
+    the rail power-up (mainline s3fwrn5_nci_open + Samsung SEC_NFC_WAKEUP), and
+    post_setup must re-power the part before its CORE_RESET instead of
+    sending it to an unpowered rail (measured CORE_RESET -110 before the fix).
+    """
+    patch = os.path.join(ROOT, "kernel/s10plus/patches/"
+                         "0033-nuxel-s3nrn82-nci-wake-and-reinit.patch")
+    assert os.path.isfile(patch), "NFC wake/reinit kernel patch missing"
+    assert os.path.isfile(patch + ".required"), "patch must be a required gate"
+    text = open(patch).read()
+    # set_wake must not skip board_pins anymore
+    assert "-	if (phy->board_pins)\n-		return;\n" in text
+    assert "gpio_set_value(phy->gpio_fw_wake, wake);" in text
+    # post_setup no-firmware path power-cycles into NCI before CORE_RESET
+    assert "s3fwrn5_set_mode(info, S3FWRN5_MODE_COLD);" in text
+    assert "s3fwrn5_set_mode(info, S3FWRN5_MODE_NCI);" in text
+    assert "s3fwrn5_set_wake(info, true);" in text
+    # firmware download stays off by default and is gated on force_fw_update
+    assert "if (info->force_fw_update)" in text
+    assert "s3fwrn5_firmware_update(info)" in text
+
+
+def test_kernel_targets_clears_polling_flag_after_target_found(monkeypatch):
+    """After a target is found the kernel poll is over (dev->polling=false).
+
+    Re-arming START_POLL for the next scan must not be skipped because our
+    user-side flag still says polling."""
+    import struct
+    from nuxel_nfc import kernel_nci as kn
+    ctrl = kn.KernelNci()
+    ctrl.dev_idx = 0
+    ctrl.polling = True
+    # one target message in a dump (attrs: TARGET_INDEX, PROTOCOLS, NFCID1)
+    attrs = (kn._attr(kn.NFC_ATTR_TARGET_INDEX, struct.pack("=I", 3)) +
+             kn._attr(kn.NFC_ATTR_PROTOCOLS, struct.pack("=I", kn.NFC_PROTO_MIFARE_MASK)) +
+             kn._attr(kn.NFC_ATTR_TARGET_NFCID1, bytes.fromhex("04112233")))
+    monkeypatch.setattr(ctrl, "_command", lambda *a, **k: [
+        {"attrs": kn._parse_attrs(attrs)}])
+    got = ctrl.targets(timeout_s=1.0)
+    assert got and got[0]["target_index"] == 3 and got[0]["uid"] == "04:11:22:33"
+    assert ctrl.polling is False
+
+
+def test_start_poll_tolerates_dev_up_ealready_after_daemon_restart(monkeypatch):
+    """A restarted daemon inherits a still-up kernel device (dev->dev_up).
+
+    nfc_genl's socket-release notifier stops the poll but leaves dev_up set,
+    so DEV_UP answers EALREADY; start_poll must treat that as 'already up'."""
+    import struct
+    from nuxel_nfc import kernel_nci as kn
+    ctrl = kn.KernelNci()
+    ctrl.dev_idx = 0
+    ctrl.dev_name = "nfc0"
+    ctrl.protocols = kn.POLL_PROTOCOLS
+    calls = []
+    def fake_cmd(cmd, seq, extra=b"", **kw):
+        calls.append(cmd)
+        if cmd == kn.NFC_CMD_DEV_UP:
+            raise kn.KernelNciError("netlink errno 114: Operation already in progress", "EALREADY")
+        return []
+    monkeypatch.setattr(ctrl, "_command", fake_cmd)
+    out = ctrl.start_poll(timeout_s=1.0)
+    assert calls[0] == kn.NFC_CMD_DEV_UP and kn.NFC_CMD_START_POLL in calls
+    assert out["polling"] is True and ctrl.polling is True
+
+
+def test_final_policy_rejects_expired_consumed_and_allows_once_only_when_consuming(tmp_path, monkeypatch):
+    from nuxel_nfc import policy
+    monkeypatch.setattr(policy, "PERMISSIONS_DIR", str(tmp_path))
+    path = tmp_path / "org.nuxel.Test.json"
+    path.write_text(json.dumps({"nfc": {"granted_at": 1, "duration": "always",
+                                        "portal_type": "nfc", "expires_at": 1}}))
+    assert not policy.authorize("org.nuxel.Test", "scan")["allowed"]
+    path.write_text(json.dumps({"nfc": {"granted_at": 1, "duration": "once",
+                                        "portal_type": "nfc"}}))
+    assert not policy.authorize("org.nuxel.Test", "scan")["allowed"]
+    v = policy.authorize("org.nuxel.Test", "scan", consume_once=True)
+    assert v["allowed"] and v["source"] == "one-shot"
+    path.write_text(json.dumps({"nfc": {"granted_at": 1, "duration": "always",
+                                        "portal_type": "nfc", "consumed": True}}))
+    assert not policy.authorize("org.nuxel.Test", "scan")["allowed"]
+
+
+def test_persistent_type2_session_uses_one_activation_and_dynamic_pages(monkeypatch):
+    from nuxel_nfc import kernel_nci as kn
+    from nuxel_nfc.daemon import NfcDaemon
+    from nuxel_nfc import defs
+    msg = defs.text_record("hi")
+    tlv = bytes([0x03, len(msg)]) + msg + b"\xFE"
+    # One TLV across pages 4..6 (12 bytes). The native AF_NFC READ (0x30) of a
+    # Type-2 page returns a 16-byte window: the requested page first, followed
+    # by the next three pages. Model that faithfully; the daemon keeps one
+    # activation and takes chunk[:4] page-by-page.
+    pages = {}
+    for i, off in enumerate(range(0, len(tlv), 4)):
+        pages[4 + i] = tlv[off:off + 4].ljust(4, b"\x00")
+    class Session:
+        def __init__(self):
+            self.calls = []
+            self.closed = False
+        def call(self, frame):
+            self.calls.append(frame)
+            if frame == b"\x30\x03":
+                # CC: magic 0xE1, version, size=0x06*8=48 bytes (12 pages), access 0.
+                return bytes([0xE1, 0x10, 0x06, 0x00]) + b"\x00" * 12
+            if len(frame) == 2 and frame[0] == 0x30 and frame[1] >= 0x04:
+                page = frame[1]
+                return b"".join(pages.get(page + i, b"\x00" * 4) for i in range(4))
+            raise AssertionError(frame)
+        def close(self):
+            self.closed = True
+    class FakeKernel:
+        def __init__(self):
+            self.session = Session()
+            self.selected = None
+        def targets(self, timeout_s):
+            return [{"target_index": 7, "protocols": kn.NFC_PROTO_MIFARE_MASK,
+                     "uid": "04:11:22:33"}]
+        def set_target(self, idx, proto, uid):
+            self.selected = (idx, proto, uid)
+        def open_session(self, timeout_s=1.5):
+            return self.session
+        def close(self): pass
+    fake = FakeKernel()
+    d = NfcDaemon(kernel=fake, root="/tmp", state_path="/tmp/nfc-persist-test.json")
+    d.state = "READY"
+    out = d.scan(timeout_s=1, read_ndef=True)
+    assert out["success"] and out["tag"]["ndef"]["records"][0]["preview"] == "hi"
+    assert fake.session.calls[:2] == [b"\x30\x03", b"\x30\x04"]
+    assert fake.session.closed is True

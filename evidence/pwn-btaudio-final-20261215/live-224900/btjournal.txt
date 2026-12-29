@@ -1,0 +1,37 @@
+Dec 15 23:41:48 WIN-CLIENT systemd[1]: Started nuxel-bluetooth.service - Nuxel BCM4375 Bluetooth HCI bring-up (patchram + H4 attach).
+Dec 15 23:41:48 WIN-CLIENT systemd[1]: Starting bluetooth.service - Bluetooth service...
+Dec 15 23:41:49 WIN-CLIENT bluetoothd[7239]: Bluetooth daemon 5.87
+Dec 15 23:41:49 WIN-CLIENT systemd[1]: Started bluetooth.service - Bluetooth service.
+Dec 15 23:41:49 WIN-CLIENT bluetoothd[7239]: Starting SDP server
+Dec 15 23:41:49 WIN-CLIENT bluetoothd[7239]: profiles/network/bnep.c:bnep_init() kernel lacks bnep-protocol support
+Dec 15 23:41:49 WIN-CLIENT bluetoothd[7239]: Bluetooth management interface 1.14 initialized
+Dec 15 23:41:51 WIN-CLIENT nuxel-bluetooth-up[7903]: reset 0 00
+Dec 15 23:41:51 WIN-CLIENT nuxel-bluetooth-up[7903]: download_minidrv 0 00
+Dec 15 23:41:54 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 200 ok 200 fail 0
+Dec 15 23:41:57 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 400 ok 400 fail 0
+Dec 15 23:42:00 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 600 ok 600 fail 0
+Dec 15 23:42:02 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 800 ok 800 fail 0
+Dec 15 23:42:05 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 1000 ok 1000 fail 0
+Dec 15 23:42:07 WIN-CLIENT nuxel-bluetooth-up[7903]: progress 1200 ok 1200 fail 0
+Dec 15 23:42:08 WIN-CLIENT nuxel-bluetooth-up[7903]: patchram_done ok 1247 fail 0 elapsed 16.74
+Dec 15 23:42:08 WIN-CLIENT nuxel-bluetooth-up[7903]: final_reset 0 00
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: src/adapter.c:reset_adv_monitors_complete() Failed to reset Adv Monitors: Unknown Command (0x01)
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Battery Provider Manager created
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Ranging Provider Manager created
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: src/profile.c:ext_start_servers() RFCOMM server failed for Hands-Free Voice gateway: socket(STREAM, RFCOMM): Protocol not supported (93)
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: src/profile.c:ext_start_servers() RFCOMM server failed for Hands-Free unit: socket(STREAM, RFCOMM): Protocol not supported (93)
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/ldac
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSink/aac
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/aac
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSink/opus_g
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/opus_g
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSink/sbc
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/sbc
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/faststream
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/faststream_duplex
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSink/opus_05
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/opus_05
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSink/opus_05_duplex
+Dec 15 23:42:08 WIN-CLIENT bluetoothd[7239]: Endpoint registered: sender=:1.28 path=/MediaEndpoint/A2DPSource/opus_05_duplex
+Dec 15 23:49:00 WIN-CLIENT systemd[1]: nuxel-bluetooth.service: Failed to get CPU usage: No such file or directory
+Dec 15 23:49:00 WIN-CLIENT systemd[1]: bluetooth.service: Failed to get CPU usage: No such file or directory

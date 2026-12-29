@@ -1,0 +1,9 @@
+e7927f89cd7960412bfe3148518611572a6a86e33aa5d25787f6accd5380fe9f  /usr/libexec/nuxel/nuxel-isp
+3de682bec2cae389d5e87f584092e415aafaa26577439c084d3f423a3021bb1d  /usr/lib64/libnuxelisp.so
+20be9688a83b2e2c977140ddafa27a1518c09bf7471b7335b36ee336ec749e61  /usr/lib/nuxel/nuxel-camera-runtime
+9bd17bba1cf46f4d28916c066a50af01fa54f7c7ea0d6abb09e6108c5f667e39  /etc/nuxel/camera/runtime-approved.json
+c354d72173e81da7e5245533686b3c3b6db5b6cf4bad7e053a0a791f7a5ef6db  /etc/nuxel/camera/calibration/s5k2l4-rear-main.json
+68d9178e52602167fafee83dded85914926ff765f57e879623f08ad08231cdfe  /etc/nuxel/camera/calibration/s5k3j1-front-main.json
+f788ed6eea5f2501e196fdf7de3291254846ae10bfc66d27fe4ed3ce87d22ad5  /etc/nuxel/camera/calibration/s5k3m3-rear-telephoto.json
+68fe10f23b738ca48f566b52e343b58d7e5d1c7b4d26b579d4ea2b41e1e7a52c  /etc/nuxel/camera/calibration/s5k3p9-rear-ultrawide.json
+705839bc3045e4d5a350f81ed5600f7d9a2bd29096f23acaa63b239236be9908  /etc/nuxel/camera/calibration/s5k4ha-front-aux.json

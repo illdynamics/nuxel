@@ -1,7 +1,6 @@
 # Nuxel Camera Portal backend
 #
-# Minimal org.freedesktop.portal.Camera backend that publishes a PipeWire
-# camera node (synthetic color bars on the VM, real v4l2src on mustang).
+# Private diagnostics. Synthetic sources require the explicit VM test option.
 #
 # Install (VM / Fedora systemd) - this is a USER-manager unit:
 #   install -Dm0644 shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service \
@@ -35,7 +34,7 @@ Type=simple
 # here: in the user manager, User= would require the root template with "%I"
 # (which expands empty in a non-instantiated unit) or an explicit name. Relying
 # on the user manager avoids the empty/root User= trap.
-ExecStart=/usr/bin/python3 /opt/nuxel/camera-portal/nuxel_camera_portal.py
+ExecStart=/usr/bin/python3 /usr/libexec/nuxel/nuxel-camera-portal
 Restart=on-failure
 RestartSec=2
 # The portal should never escape its own slice.

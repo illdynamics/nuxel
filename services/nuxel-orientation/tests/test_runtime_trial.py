@@ -118,8 +118,10 @@ def test_blank_saved_answer_rolls_back(tmp_path, monkeypatch):
     rt = mod.Runtime(mod.load_config())
     rt.set_mode("landscape", arm_trial=True, trial_seconds=75, request_id="T6")
     st = rt.confirm("T6", "")
+    # The fresh default is now Auto, so a rollback returns to the auto policy
+    # (which falls back to its legal initial pose 0 with no sensor).
     assert st["effective_orientation"] == 0
-    assert st["mode"] == "portrait"
+    assert st["mode"] == "auto"
 
 
 def test_watchdog_timeout_rolls_back(tmp_path, monkeypatch):
@@ -203,8 +205,9 @@ def test_auto_sensor_tick_applies_real_change_and_commits(tmp_path, monkeypatch)
                      "auto_capable": True}],
         "available": True, "preferred": "iio-sysfs-accel",
         "unverified": True, "hub": {"raw_live": True}})
+    # R9 measured calibration: display-native gravity -x = landscape (90).
     monkeypatch.setattr(mod, "sensor_reading", lambda config, source: (
-        sensors.SensorReading(9.8, 0.0, 0.0, source=source)))
+        sensors.SensorReading(-9.8, 0.0, 0.0, source=source)))
     rt = mod.Runtime(mod.load_config())
     rt.set_mode("auto", apply_now=True, request_id="AUTO")
     # Feed enough real samples to cross the 450 ms hysteresis window.
@@ -233,3 +236,76 @@ def test_auto_mode_selection_requests_sensor_hub_start(tmp_path, monkeypatch):
     seen.clear()
     rt.set_mode("auto-landscape", apply_now=True, request_id="AUTO-START")
     assert True in seen
+
+
+# ---- v0.9.80-beta Quick Settings binary AUTO <-> LOCKED toggle ---------------
+
+def test_toggle_auto_locks_current_effective_orientation(monkeypatch, tmp_path):
+    """Auto active in landscape -> toggle locks landscape, NOT portrait."""
+    mod = load_daemon(tmp_path, monkeypatch)
+    calls = []
+    fake_apply(monkeypatch, calls)
+    fake_status(monkeypatch, "270")
+    rt = mod.Runtime(mod.load_config())
+    rt.mode = "auto"
+    rt.effective = rt.requested = 90
+    rt.orientator.set_mode("auto", 90)
+    calls.clear()
+    st = rt.toggle_auto(request_id="QS-1")
+    assert st["mode"] == "landscape"
+    assert st["auto"] is False
+    assert st["effective_orientation"] == 90
+    assert calls == [90]  # geometry unchanged, still landscape
+    assert mod.load_state(rt.config)["mode"] == "landscape"
+
+
+def test_toggle_auto_from_locked_returns_to_full_auto(monkeypatch, tmp_path):
+    mod = load_daemon(tmp_path, monkeypatch)
+    calls = []
+    fake_apply(monkeypatch, calls)
+    fake_status(monkeypatch, "270")
+    rt = mod.Runtime(mod.load_config())
+    rt.mode = "landscape"
+    rt.effective = rt.requested = rt.last = 90
+    rt.orientator.set_mode("landscape", 90)
+    calls.clear()
+    st = rt.toggle_auto(request_id="QS-2")
+    assert st["mode"] == "auto"
+    assert st["auto"] is True
+    # Auto resumes from the pose the device is already in (90); a real sensor
+    # then drives it normally.
+    assert st["effective_orientation"] == 90
+    assert calls == [90]
+
+
+def test_toggle_auto_counts_auto_variants_as_automatic(monkeypatch, tmp_path):
+    """auto-portrait/auto-landscape are auto -> toggle locks the current pose."""
+    for variant in ("auto-portrait", "auto-landscape"):
+        mod = load_daemon(tmp_path, monkeypatch)
+        calls = []
+        fake_apply(monkeypatch, calls)
+        fake_status(monkeypatch, "270")
+        rt = mod.Runtime(mod.load_config())
+        rt.mode = variant
+        rt.effective = rt.requested = 90
+        rt.orientator.set_mode(variant, 90)
+        st = rt.toggle_auto()
+        assert st["auto"] is False
+        assert st["mode"] == "landscape"
+        assert st["effective_orientation"] == 90
+
+
+def test_lock_current_does_not_rotate_when_already_fixed(monkeypatch, tmp_path):
+    mod = load_daemon(tmp_path, monkeypatch)
+    calls = []
+    fake_apply(monkeypatch, calls)
+    fake_status(monkeypatch, "normal")
+    rt = mod.Runtime(mod.load_config())
+    rt.mode = "portrait"
+    rt.effective = rt.requested = 0
+    rt.orientator.set_mode("portrait", 0)
+    calls.clear()
+    st = rt.lock_current(request_id="LC-1")
+    assert st["mode"] == "portrait"
+    assert st["effective_orientation"] == 0
+    assert calls == []  # no unnecessary transform churn

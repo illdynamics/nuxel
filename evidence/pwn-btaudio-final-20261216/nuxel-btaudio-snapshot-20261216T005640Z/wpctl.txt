@@ -1,0 +1,42 @@
+PipeWire 'pipewire-0' [1.4.11, root@WIN-CLIENT, cookie:3629415984]
+ └─ Clients:
+        33. WirePlumber (main-systemwide)       [1.4.11, root@WIN-CLIENT, pid:110617]
+        34. pipewire                            [1.4.11, root@WIN-CLIENT, pid:110613]
+        46. WirePlumber (main-systemwide) [export] [1.4.11, root@WIN-CLIENT, pid:110617]
+        50. pactl                               [1.4.11, root@WIN-CLIENT, pid:110673]
+        52. pw-cat                              [1.4.11, root@WIN-CLIENT, pid:138028]
+        57. pactl                               [1.4.11, root@WIN-CLIENT, pid:138453]
+        60. wpctl                               [1.4.11, root@WIN-CLIENT, pid:157566]
+
+Audio
+ ├─ Devices:
+ │      59. JBL Charge 4                        [bluez5]
+ │  
+ ├─ Sinks:
+ │      31. S10+ speaker (RDMA1, 48 kHz)        [vol: 0.80]
+ │  *   58. JBL Charge 4                        [vol: 0.80]
+ │  
+ ├─ Sources:
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+        51. pw-cat                                                      
+             54. output_FL       > JBL Charge 4:playback_FL	[active]
+             56. output_FR       > JBL Charge 4:playback_FR	[active]
+
+Video
+ ├─ Devices:
+ │  
+ ├─ Sinks:
+ │  
+ ├─ Sources:
+ │  
+ ├─ Filters:
+ │  
+ └─ Streams:
+
+Settings
+ └─ Default Configured Devices:
+         0. Audio/Sink    bluez_output.JBL-MAC-underscore.1
+         1. Audio/Source  alsa_input.hw_0_13

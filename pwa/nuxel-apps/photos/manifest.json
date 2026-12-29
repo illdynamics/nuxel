@@ -73,14 +73,10 @@
       "bridge storage",
       "file-backed media store"
     ],
-    "data_source": "file-backed media store via camera.list-captures/camera.open/camera.delete",
+    "data_source": "file-backed media store via authenticated Gallery HTTP read endpoints",
     "facilities": [
       "read-only access to the shared camera-gallery store"
     ],
-    "bridge_verbs": [
-      "camera.list-captures",
-      "camera.open",
-      "camera.delete"
-    ]
+    "bridge_verbs": ["storage.media-list"]
   }
 }

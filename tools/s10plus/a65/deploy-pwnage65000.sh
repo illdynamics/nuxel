@@ -28,11 +28,17 @@ echo "target=$HOST backup=$B"
 "${SCP[@]}" "$ROOT"/services/nuxel-nfc/nuxel_nfc/*.py "$HOST:$R/nuxel_nfc/" >/dev/null
 "${SCP[@]}" "$ROOT/services/nuxel-nfc/nuxel-nfc" "$ROOT/services/nuxel-nfc/systemd/nuxel-nfcd.service" \
            "$ROOT/services/nuxel-nfc/90-nuxel-nfc.rules" "$ROOT/services/nuxel-bridge/src/nfc_provider.py" "$HOST:$R/" >/dev/null
+# The bounded AF_NFC helper is a native Linux static ELF; it is optional on an
+# older userspace deployment, never an Android dependency.
+if [ -x "$ROOT/tools/nuxel-nfc-hce/nuxel-nfc-aid" ]; then
+  "${SCP[@]}" "$ROOT/tools/nuxel-nfc-hce/nuxel-nfc-aid" "$HOST:$R/" >/dev/null
+fi
 
 "${SSH[@]}" "set -euo pipefail
   install -d -m 0755 /usr/lib/nuxel/nuxel-nfc/nuxel_nfc /usr/libexec/nuxel
   install -m 0644 $R/nuxel_nfc/*.py /usr/lib/nuxel/nuxel-nfc/nuxel_nfc/
   install -m 0755 $R/nuxel-nfc /usr/libexec/nuxel/nuxel-nfc
+  [ ! -f $R/nuxel-nfc-aid ] || install -m 0755 $R/nuxel-nfc-aid /usr/libexec/nuxel/nuxel-nfc-aid
   ln -sfn /usr/libexec/nuxel/nuxel-nfc /usr/bin/nuxel-nfc
   install -m 0644 $R/nuxel-nfcd.service /etc/systemd/system/nuxel-nfcd.service
   install -m 0644 $R/90-nuxel-nfc.rules /etc/udev/rules.d/90-nuxel-nfc.rules

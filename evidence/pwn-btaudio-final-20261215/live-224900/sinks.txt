@@ -1,0 +1,44 @@
+Sink #31
+	State: RUNNING
+	Name: alsa_output.hw_0_1
+	Description: S10+ speaker (RDMA1, 48 kHz)
+	Driver: PipeWire
+	Sample Specification: s16le 2ch 48000Hz
+	Channel Map: front-left,front-right
+	Owner Module: 4294967295
+	Mute: no
+	Volume: front-left: 52429 /  80% / -5.81 dB,   front-right: 52429 /  80% / -5.81 dB
+	        balance 0.00
+	Base Volume: 65536 / 100% / 0.00 dB
+	Monitor Source: alsa_output.hw_0_1.monitor
+	Latency: 0 usec, configured 0 usec
+	Flags: HARDWARE DECIBEL_VOLUME LATENCY 
+	Properties:
+		factory.name = "api.alsa.pcm.sink"
+		node.name = "alsa_output.hw_0_1"
+		device.description = "S10+ speaker (RDMA1, 48 kHz)"
+		media.class = "Audio/Sink"
+		priority.session = "1000"
+		api.alsa.path = "hw:0,1"
+		audio.format = "S16LE"
+		audio.rate = "48000"
+		audio.channels = "2"
+		node.suspend-on-idle = "false"
+		node.pause-on-idle = "false"
+		node.always-process = "true"
+		session.suspend-timeout-seconds = "0"
+		factory.id = "18"
+		clock.quantum-limit = "8192"
+		device.api = "alsa"
+		node.driver = "true"
+		port.group = "stream.0"
+		node.loop.name = "data-loop.0"
+		library.name = "audioconvert/libspa-audioconvert"
+		object.id = "30"
+		object.serial = "31"
+		node.max-latency = "16384/48000"
+		api.alsa.period-size = "1024"
+		api.alsa.period-num = "32"
+		api.alsa.headroom = "0"
+	Formats:
+		pcm

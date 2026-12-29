@@ -148,6 +148,10 @@ def parse(data, classes):
     if not finished:
         raise ValueError('FDT_END missing from structure')
     for path, node in tree.nodes.items():
+        modern = node.props.get('phandle')
+        legacy = node.props.get('linux,phandle')
+        if modern is not None and legacy is not None and modern.data != legacy.data:
+            raise ValueError('conflicting phandle and linux,phandle at %s' % path)
         for field in ('phandle', 'linux,phandle'):
             v = node.props.get(field)
             if v:

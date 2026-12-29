@@ -47,3 +47,13 @@ ul.reqs { margin:6px 0 0 18px; font-size:12px; color:var(--text2); line-height:1
 .gfx-stage-status.degraded { color: #241500; background: #ffd166; }
 .gfx-stage-status.untested { color: #dbeafe; background: #334155; }
 .gfx-stage-detail { grid-column: 1 / -1; color: #9fc8e8; font-size: 11px; overflow-wrap: anywhere; }
+
+/* Hardware inspector: CPU-Z/GPU-Z style facts, responsive to phone width. */
+.inspector-group { margin: 12px 0; padding: 10px; border: 1px solid rgba(125,211,252,.22); border-radius: 8px; }
+.inspector-group h4 { font-size: 13px; color: #b6e4ff; margin-bottom: 8px; }
+.inspector-group .kv { grid-template-columns: minmax(0,40%) minmax(0,60%); }
+.inspector-group dd { overflow-wrap: anywhere; }
+.inspector-meter { display: block; width: 100%; height: 7px; margin: 4px 0; accent-color: #3beaa1; }
+.inspector-status { color: var(--text2); font-size: 11px; margin: 6px 0; overflow-wrap: anywhere; }
+.inspector-core { padding: 7px 0; border-top: 1px solid rgba(125,211,252,.15); }
+.inspector-core summary { cursor: pointer; font-size: 12px; color: #b6e4ff; }

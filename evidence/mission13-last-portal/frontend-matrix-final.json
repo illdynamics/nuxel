@@ -1,0 +1,162 @@
+[
+ {
+  "i": 1,
+  "pid_before": 1208428,
+  "pid_gone": true,
+  "present": true,
+  "pid_after": 1244403,
+  "consume": {
+   "frames": 148,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 5.48,
+   "fps": 27.0,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "i": 2,
+  "pid_before": 1244403,
+  "pid_gone": true,
+  "present": true,
+  "pid_after": 1244648,
+  "consume": {
+   "frames": 158,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.0,
+   "fps": 26.35,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "i": 3,
+  "pid_before": 1244648,
+  "pid_gone": true,
+  "present": true,
+  "pid_after": 1244860,
+  "consume": {
+   "frames": 158,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.02,
+   "fps": 26.25,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "i": 4,
+  "pid_before": 1244860,
+  "pid_gone": true,
+  "present": true,
+  "pid_after": 1245145,
+  "consume": {
+   "frames": 158,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.01,
+   "fps": 26.29,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "i": 5,
+  "pid_before": 1245145,
+  "pid_gone": true,
+  "present": true,
+  "pid_after": 1245346,
+  "consume": {
+   "frames": 158,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.01,
+   "fps": 26.29,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "i": 6,
+  "pid_before": 1245346,
+  "pid_gone": true,
+  "present": true,
+  "pid_after": 1245569,
+  "consume": {
+   "frames": 157,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.02,
+   "fps": 26.09,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "i": 7,
+  "pid_before": 1245569,
+  "pid_gone": true,
+  "present": true,
+  "pid_after": 1245804,
+  "consume": {
+   "frames": 158,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 5.99,
+   "fps": 26.37,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "i": 8,
+  "pid_before": 1245804,
+  "pid_gone": true,
+  "present": true,
+  "pid_after": 1246042,
+  "consume": {
+   "frames": 158,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.01,
+   "fps": 26.31,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "i": 9,
+  "pid_before": 1246042,
+  "pid_gone": true,
+  "present": true,
+  "pid_after": 1246283,
+  "consume": {
+   "frames": 158,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 5.99,
+   "fps": 26.38,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ },
+ {
+  "i": 10,
+  "pid_before": 1246283,
+  "pid_gone": true,
+  "present": true,
+  "pid_after": 1246517,
+  "consume": {
+   "frames": 157,
+   "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+   "wall_s": 6.0,
+   "fps": 26.18,
+   "pts_invalid": 0,
+   "pts_dup": 0,
+   "pts_backward": 0
+  }
+ }
+]

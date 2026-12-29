@@ -95,6 +95,8 @@ dnf -y --installroot="$STAGE" --releasever=43 --use-host-config \
     mesa-dri-drivers mesa-libEGL mesa-libgbm libinput \
     gtk3 webkit2gtk4.1 gtk4 libadwaita glib-networking libproxy \
     pipewire wireplumber pipewire-utils alsa-lib mpg123 mpv \
+    pipewire-gstreamer gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good \
+    flatpak pulseaudio-utils \
     polkit nftables upower greetd \
     wlr-randr xrandr \
     iproute procps-ng kmod e2fsprogs acl \
@@ -576,12 +578,38 @@ test -x "$STAGE/usr/libexec/nuxel/nuxel-radio-bridge" || {
 # Bridge uses.  A clean image must never silently omit this feature again.
 install -d "$STAGE/usr/libexec/nuxel/nuxel_orientation"            "$STAGE/etc/nuxel/orientation"            "$STAGE/var/lib/nuxel/orientation"
 install -m 0755 /nuxel/services/nuxel-orientation/nuxel-orientationd     "$STAGE/usr/libexec/nuxel/nuxel-orientationd"
-for _of in __init__.py policy.py sensors.py apply.py; do
+for _of in __init__.py policy.py sensors.py apply.py scopes.py; do
   install -m 0644 "/nuxel/services/nuxel-orientation/nuxel_orientation/$_of"       "$STAGE/usr/libexec/nuxel/nuxel_orientation/$_of"
 done
 install -m 0644 /nuxel/configs/nuxel/orientation/orientation.json     "$STAGE/etc/nuxel/orientation/orientation.json"
 install -m 0644 /nuxel/configs/nuxel/orientation/orientation.schema.json     "$STAGE/etc/nuxel/orientation/orientation.schema.json"
+install -m 0644 /nuxel/configs/nuxel/orientation/app-defaults.json     "$STAGE/etc/nuxel/orientation/app-defaults.json"
 install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-orientationd.service     "$STAGE/etc/systemd/system/nuxel-orientationd.service"
+install -m 0755 /nuxel/services/nuxel-orientation/nuxel_ssp_bridge.py     "$STAGE/usr/libexec/nuxel/nuxel-ssp-bridge"
+install -m 0644 /nuxel/services/nuxel-orientation/nuxel_mcu_owner.py      "$STAGE/usr/libexec/nuxel/nuxel_mcu_owner.py"
+install -m 0755 /nuxel/services/nuxel-orientation/nuxel_mcu_supervisor.py "$STAGE/usr/libexec/nuxel/nuxel-mcu-supervisor"
+install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-ssp-bridge.service     "$STAGE/etc/systemd/system/nuxel-ssp-bridge.service"
+# The SSP bridge is the sole physical ttyBCM owner.  Its native GNSS protocol
+# modules are importable there and by the authorized location consumer; the
+# obsolete standalone nuxel-gnss-lhd unit is deliberately not enabled.
+install -d "$STAGE/usr/lib/nuxel/nuxel-gnss"
+for _gnss_source in /nuxel/services/nuxel-gnss/src/*; do
+  case "$_gnss_source" in
+    *.py|*.json)
+      install -m 0644 "$_gnss_source" "$STAGE/usr/lib/nuxel/nuxel-gnss/$(basename "$_gnss_source")" ;;
+  esac
+done
+# SSP firmware tooling is built from source inside the ARM64 builder.
+# Package only: no firmware trial, service enable, or device access at build time.
+_ssp_build="$(mktemp -d /tmp/nuxel-ssp-tools.XXXXXX)"
+make -C /nuxel/tools/s10plus/ssp-native OUT="$_ssp_build" CC=gcc all
+for _ssp_tool in nuxel_bbd_flash nuxel_bbd_download nuxel_bbd_host; do
+  file "$_ssp_build/$_ssp_tool" | grep -q 'ARM aarch64' || {
+    echo "ERROR: $_ssp_tool is not an ARM64 ELF" >&2; exit 1;
+  }
+  install -m 0755 "$_ssp_build/$_ssp_tool" "$STAGE/usr/libexec/nuxel/$_ssp_tool"
+done
+rm -rf "$_ssp_build"
 install -Dm0644 /nuxel/docs/beta-finalization/live/PWNAGE-46000-TODO.md     "$STAGE/usr/share/doc/nuxel/PWNAGE-46000.md"
 install -m 0755 /nuxel/tools/pwnage46000/rotation-notes.py \
     "$STAGE/usr/local/bin/nuxel-rotation-notes"
@@ -594,6 +622,8 @@ test -x "$STAGE/usr/libexec/nuxel/nuxel-orientationd" || {
   echo "ERROR: orientation daemon missing from rootfs" >&2; exit 1; }
 test -f "$STAGE/etc/nuxel/orientation/orientation.json" || {
   echo "ERROR: orientation config missing from rootfs" >&2; exit 1; }
+test -f "$STAGE/etc/nuxel/orientation/app-defaults.json" || {
+  echo "ERROR: per-app orientation defaults missing from rootfs" >&2; exit 1; }
 test -f "$STAGE/etc/systemd/system/nuxel-orientationd.service" || {
   echo "ERROR: orientation service unit missing from rootfs" >&2; exit 1; }
 # wlr-randr is the actual transform backend used by apply.py.  A rootfs with the
@@ -652,6 +682,19 @@ install -d "$STAGE/usr/lib/nuxel/nuxel-nfc/nuxel_nfc" "$STAGE/usr/libexec/nuxel"
 install -m 0644 /nuxel/services/nuxel-nfc/nuxel_nfc/*.py \
     "$STAGE/usr/lib/nuxel/nuxel-nfc/nuxel_nfc/"
 install -m 0755 /nuxel/services/nuxel-nfc/nuxel-nfc "$STAGE/usr/libexec/nuxel/nuxel-nfc"
+# Build from current source inside the ARM64 Fedora container. A clean
+# checkout has no developer-built helper and NFC data I/O requires it.
+gcc -O2 -Wall -Wextra -Werror -std=c11 \
+    -o "$B/nuxel-nfc-aid" /nuxel/tools/nuxel-nfc-hce/nuxel-nfc-aid.c
+file "$B/nuxel-nfc-aid" | grep -q 'ARM aarch64' || {
+  echo 'ERROR: NFC helper is not an ARM64 ELF' >&2; exit 1; }
+install -m 0755 "$B/nuxel-nfc-aid" "$STAGE/usr/libexec/nuxel/nuxel-nfc-aid"
+install -m 0644 /nuxel/services/nuxel-nfc/nfcd-preflight.py \
+    "$STAGE/usr/lib/nuxel/nuxel-nfc/nfcd-preflight.py"
+install -m 0644 /nuxel/services/nuxel-nfc/nfc_provider.py \
+    "$STAGE/usr/lib/nuxel/nuxel-nfc/nfc_provider.py"
+test -x "$STAGE/usr/libexec/nuxel/nuxel-nfc-aid" || {
+  echo 'ERROR: NFC helper missing from staged rootfs' >&2; exit 1; }
 ln -sfn /usr/libexec/nuxel/nuxel-nfc "$STAGE/usr/bin/nuxel-nfc"
 install -m 0644 /nuxel/services/nuxel-nfc/systemd/nuxel-nfcd.service \
     "$STAGE/etc/systemd/system/nuxel-nfcd.service"
@@ -927,6 +970,18 @@ install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-usb-mode.sh "$STAGE/usr/lib/
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-usb-net-monitor.sh "$STAGE/usr/lib/nuxel/nuxel-usb-net-monitor.sh"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-mtp-server "$STAGE/usr/lib/nuxel/nuxel-mtp-server"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-vlc-fallback "$STAGE/usr/lib/nuxel/nuxel-vlc-fallback"
+install -Dm0755 /nuxel/shell/nuxel-camera-native/nuxel_camera_native.py \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py"
+install -Dm0644 /nuxel/shell/nuxel-camera-native/org.nuxel.CameraNative.desktop \
+    "$STAGE/usr/share/applications/org.nuxel.CameraNative.desktop"
+install -Dm0644 /nuxel/assets/app-icons/128/nuxel-camera-appicon.png \
+    "$STAGE/usr/share/icons/hicolor/128x128/apps/org.nuxel.CameraNative.png"
+install -Dm0644 /nuxel/shell/config/org.gnome.Calls.desktop "$STAGE/usr/share/applications/org.gnome.Calls.desktop"
+# Disabled unless an exact, locally tested rev26 probe has been approved.
+install -Dm0755 /nuxel/services/nuxel-s10/bin/nuxel-camera-runtime "$STAGE/usr/lib/nuxel/nuxel-camera-runtime"
+for unit in nuxel-camera-runtime.service nuxel-camera-runtime.timer; do
+  install -Dm0644 "/nuxel/services/nuxel-s10/systemd/$unit" "$STAGE/usr/lib/systemd/system/$unit"
+done
 install -m 0755 /nuxel/services/nuxel-software/nuxel-software "$STAGE/usr/lib/nuxel/nuxel-software"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-gps-status "$STAGE/usr/local/bin/nuxel-gps-status"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-status "$STAGE/usr/local/bin/nuxel-audio-status"
@@ -949,7 +1004,23 @@ install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-audio-route.timer "$STAG
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-mic-route.service "$STAGE/etc/systemd/system/nuxel-mic-route.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-mic-route.path "$STAGE/etc/systemd/system/nuxel-mic-route.path"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-wifi.service "$STAGE/etc/systemd/system/nuxel-wifi.service"
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-bluetooth-up "$STAGE/usr/lib/nuxel/nuxel-bluetooth-up"
+install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-bcm4375-patchram.py "$STAGE/usr/lib/nuxel/nuxel-bcm4375-patchram.py"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-bluetooth.service "$STAGE/etc/systemd/system/nuxel-bluetooth.service"
+# BlueZ 5.87 reads ONE /etc/bluetooth/main.conf and does not load drop-ins
+# from main.conf.d/ (its only config path is "%*s/main.conf").  Apply the
+# reviewable Nuxel policy (configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf:
+# AutoEnable=false, ControllerMode=dual, Privacy=device, ...) into the real
+# main.conf so it is effective.  Idempotent; unrelated keys are kept.
+test -f "$STAGE/etc/bluetooth/main.conf"
+python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py \
+    "$STAGE/etc/bluetooth/main.conf" \
+    /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf
+python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py --check \
+    "$STAGE/etc/bluetooth/main.conf" \
+    /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf
+install -m 0644 /nuxel/configs/nuxel/bluetooth/bluetooth.json "$STAGE/etc/nuxel/bluetooth/bluetooth.json"
+install -m 0644 /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf "$STAGE/etc/nuxel/bluetooth/main.conf.d/60-nuxel.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-interface-state.service "$STAGE/etc/systemd/system/nuxel-interface-state.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-charger-mode-recovery.service "$STAGE/etc/systemd/system/nuxel-charger-mode-recovery.service"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-device-permissions.service "$STAGE/etc/systemd/system/nuxel-device-permissions.service"
@@ -1147,6 +1218,10 @@ if [ "${NUXEL_ENABLE_LAUNCHER:-1}" = "1" ]; then
   # One explicit symlink per unit (verify-service-graph.py reads these lines).
   ln -sf ../seatd.service                "$STAGE/etc/systemd/system/multi-user.target.wants/seatd.service"
   ln -sf ../nuxel-orientationd.service   "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-orientationd.service"
+  # Shared BCM47752 MCU sensor lifecycle (native SSP bridge supervisor): the
+  # accelerometer/gyroscope stream must come up at boot and own the rail
+  # reference so a GPS power-off cannot cut the shared MCU.
+  ln -sf ../nuxel-ssp-bridge.service     "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-ssp-bridge.service"
   ln -sf ../nuxel-wayland.service        "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-wayland.service"
   # PERF18C: zero-copy is the default; the CPU bridge is installed but only as
   # an explicitly-selected recovery fallback (never auto-enabled).
@@ -1212,6 +1287,22 @@ install -m 0644 /nuxel/configs/nuxel/firewall/policy.json \
     "$STAGE/etc/nuxel/firewall/policy.json"
 install -m 0644 /nuxel/configs/nuxel/firewall/policy.schema.json \
     "$STAGE/etc/nuxel/firewall/policy.schema.json"
+# GNSS source policy: the unprivileged bridge owns the persisted policy; the
+# root-owned helper reconciles ONLY the GeoClue [ip]/[wifi] enable switches.
+# The path unit applies runtime changes; the geoclue.service.d drop-in orders
+# the boot reconciliation before the provider starts.
+install -m 0755 /nuxel/services/nuxel-bridge/bin/nuxel-geoclue-source-config \
+    "$STAGE/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config"
+install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-source-config.service \
+    "$STAGE/etc/systemd/system/nuxel-geoclue-source-config.service"
+install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-source-config.path \
+    "$STAGE/etc/systemd/system/nuxel-geoclue-source-config.path"
+install -m 0644 /nuxel/services/nuxel-s10/systemd/geoclue.service.d/20-nuxel-source-policy.conf \
+    "$STAGE/etc/systemd/system/geoclue.service.d/20-nuxel-source-policy.conf"
+ln -sf ../nuxel-geoclue-source-config.service \
+    "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-geoclue-source-config.service"
+ln -sf ../nuxel-geoclue-source-config.path \
+    "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-geoclue-source-config.path"
 # Units installed explicitly (not by glob) so the canonical set is greppable and
 # verify-service-graph.py can prove install + enablement from the script text.
 install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-bridge.service             "$STAGE/etc/systemd/system/nuxel-bridge.service"

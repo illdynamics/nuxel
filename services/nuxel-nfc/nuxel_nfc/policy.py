@@ -23,6 +23,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import time
 
 PERMISSIONS_DIR = os.environ.get("NUXEL_PERMISSIONS_DIR") or "/var/lib/nuxel/permissions"
 CAPABILITY = "nfc"
@@ -42,6 +44,8 @@ TAG_VERBS = frozenset(("scan", "read", "read-tag", "write", "write-tag", "clear"
                        "test-tag",
                        # abort an in-flight scan (tag data never crosses the bus)
                        "cancel"))
+TAG_READ_VERBS = frozenset(("scan", "read", "read-tag", "test-tag"))
+TAG_WRITE_VERBS = frozenset(("write", "write-tag"))
 
 
 def _safe(app_id):
@@ -49,10 +53,10 @@ def _safe(app_id):
 
 
 def _grants(app_id):
-    if not app_id:
+    if not isinstance(app_id, str) or not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,255}", app_id) or ".." in app_id:
         return {}
     base = PERMISSIONS_DIR
-    for name in (_safe(app_id), app_id):
+    for name in (_safe(app_id),):
         path = os.path.join(base, name + ".json")
         try:
             with open(path, "r", encoding="utf-8") as fh:
@@ -87,10 +91,33 @@ def _records(grants):
     return candidates
 
 
-def authorize(app_id, verb, scope=TAG_VERBS):
+def _expired(rec, now=None):
+    """Check optional absolute expiry metadata without inventing one."""
+    now = time.time() if now is None else now
+    for key in ("expires_at", "expiry", "expires"):
+        value = rec.get(key)
+        if isinstance(value, (int, float)) and value > 0 and value <= now:
+            return True
+        if isinstance(value, str) and value:
+            try:
+                # ISO-8601 UTC emitted by permD/bridge is accepted when present.
+                parsed = time.strptime(value.replace("Z", "+0000"), "%Y-%m-%dT%H:%M:%S%z")
+                import calendar
+                if calendar.timegm(parsed) <= now:
+                    return True
+            except (ValueError, OverflowError):
+                pass
+    return False
+
+
+def authorize(app_id, verb, scope=TAG_VERBS, consume_once=False):
     """Decide whether ``app_id`` may perform ``verb``.
 
-    Returns ``{"allowed": bool, "reason": str, "source": str}``.
+    Returns ``{"allowed": bool, "reason": str, "source": str}``.  Pending,
+    revoked, denied, consumed and expired records all fail closed.  One-shot
+    records are accepted only by an explicit ``consume_once=True`` request
+    (the daemon consumes them through nuxel-permd's atomic CLI before using
+    the answer).
     """
     scope = TAG_VERBS if scope is None else scope
     if verb in POWER_VERBS and (app_id in OWNER_SURFACES or app_id is None):
@@ -107,7 +134,32 @@ def authorize(app_id, verb, scope=TAG_VERBS):
     if any(rec.get("decision") == "deny" or rec.get("granted") is False
            for rec in records):
         return {"allowed": False, "reason": "explicit deny", "source": "explicit-deny"}
-    if not records:
-        return {"allowed": False, "reason": "capability not granted",
-                "source": "not-granted"}
+    # permD grants use granted_at/duration/portal_type; explicit legacy
+    # granted=True and decision=allow are also accepted. A pending/unknown
+    # decision is never an allow.
+    def positive(rec, allow_once=False):
+        if rec.get("decision") not in (None, "allow"):
+            return False
+        if rec.get("consumed") is True:
+            return False
+        if _expired(rec):
+            return False
+        if rec.get("duration") == "once":
+            return bool(allow_once)
+        if rec.get("duration") == "session" and rec.get("state") not in (None, "active"):
+            return False
+        return (rec.get("granted") is True or rec.get("decision") == "allow" or
+                (bool(rec.get("granted_at")) and rec.get("duration") in ("always", "session")
+                 and rec.get("portal_type") == CAPABILITY))
+    if not any(positive(rec, consume_once) for rec in records):
+        reason = "capability not explicitly granted"
+        if any(rec.get("consumed") is True for rec in records):
+            reason = "one-time grant already consumed"
+        elif any(_expired(rec) for rec in records):
+            reason = "grant expired"
+        elif any(rec.get("duration") == "once" for rec in records):
+            reason = "one-time grant requires atomic consumption"
+        return {"allowed": False, "reason": reason, "source": "not-granted"}
+    if any(rec.get("duration") == "once" for rec in records):
+        return {"allowed": True, "reason": "one-time grant", "source": "one-shot"}
     return {"allowed": True, "reason": "grant", "source": "grant"}

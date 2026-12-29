@@ -1,0 +1,160 @@
+486a80:	ldrb     w21, [x19, #6]
+486a84:	tst      w21, #0xff
+486a88:	b.ne     #0x4867b0
+486a8c:	b        #0x486abc
+486a90:	adrp     x8, #0x7c000
+486a94:	adrp     x9, #0xcc000
+486a98:	add      x8, x8, #0x9e6   ; "UNKNOWN_NACK"
+486a9c:	add      x9, x9, #0xd9f   ; "MEIF_NACK_GARBAGE_RECEIVED"
+486aa0:	csel     x4, x9, x8, eq
+486aa4:	adrp     x2, #0x6f000
+486aa8:	add      x2, x2, #0x1be   ; "meif_nack_msg(serial = 0x%0x, %s[%d])"
+486aac:	mov      w1, #0x4f
+486ab0:	bl       #0x2fe5e4
+486ab4:	tst      w21, #0xff
+486ab8:	b.ne     #0x4867b0
+486abc:	ldrb     w8, [x19, #5]
+486ac0:	strb     w8, [x20, #0xc20]
+486ac4:	b        #0x4867b0
+486ac8:	bl       #0x75cd40
+486acc:	str      x28, [sp, #-0x40]!
+486ad0:	stp      x22, x21, [sp, #0x10]
+486ad4:	stp      x20, x19, [sp, #0x20]
+486ad8:	stp      x29, x30, [sp, #0x30]
+486adc:	add      x29, sp, #0x30
+486ae0:	sub      sp, sp, #0x810
+486ae4:	mrs      x20, tpidr_el0
+486ae8:	ldr      x8, [x20, #0x28]
+486aec:	stur     x8, [x29, #-0x38]
+486af0:	ldrh     w8, [x1, #0x10]
+486af4:	cmp      w8, #1
+486af8:	b.ne     #0x486c28
+486afc:	ldrb     w8, [x1, #6]
+486b00:	mov      w21, wzr
+486b04:	add      x19, x1, #0x12
+486b08:	sub      w9, w8, #0x41
+486b0c:	cmp      w9, #0x16
+486b10:	b.hi     #0x486b3c
+486b14:	adrp     x8, #0x154000
+486b18:	add      x8, x8, #0xccd
+486b1c:	adr      x10, #0x486b2c
+486b20:	ldrb     w11, [x8, x9]
+486b24:	add      x10, x10, x11, lsl #2
+486b28:	br       x10
+486b2c:	mov      w21, #1
+486b30:	ldrb     w8, [x1, #7]
+486b34:	cbnz     w8, #0x486b4c
+486b38:	b        #0x486b90
+486b3c:	cbnz     w8, #0x486b44
+486b40:	mov      w21, #8
+486b44:	ldrb     w8, [x1, #7]
+486b48:	cbz      w8, #0x486b90
+486b4c:	mov      w9, wzr
+486b50:	mov      w10, #8
+486b54:	mov      w11, #0xa
+486b58:	mul      w9, w9, w11
+486b5c:	sub      x12, x10, #6
+486b60:	add      w8, w9, w8, sxtb
+486b64:	cmp      x12, #5
+486b68:	sub      w9, w8, #0x30
+486b6c:	b.hi     #0x486b7c
+486b70:	ldrb     w8, [x1, x10]
+486b74:	add      x10, x10, #1
+486b78:	cbnz     w8, #0x486b58
+486b7c:	lsl      w22, w9, #3
+486b80:	b        #0x486b94
+486b84:	mov      w21, #7
+486b88:	ldrb     w8, [x1, #7]
+486b8c:	cbnz     w8, #0x486b4c
+486b90:	mov      w22, wzr
+486b94:	mov      x0, x19
+486b98:	bl       #0x75cce0
+486b9c:	add      x8, x0, #1
+486ba0:	add      x9, x0, #2
+486ba4:	tst      x8, #1
+486ba8:	csinc    x8, x9, x0, ne
+486bac:	cmp      x8, #0x3ff
+486bb0:	b.hi     #0x486c0c
+486bb4:	add      x3, x19, x8
+486bb8:	add      x0, sp, #8
+486bbc:	mov      w1, #0x800
+486bc0:	mov      x2, x19
+486bc4:	bl       #0x2ff450
+486bc8:	adrp     x8, #0x7aa000
+486bcc:	ldr      x8, [x8, #0x7a8]
+486bd0:	ldrb     w8, [x8]
+486bd4:	cbz      w8, #0x486c28
+486bd8:	orr      w19, w22, w21
+486bdc:	mov      w0, w19
+486be0:	bl       #0x2fd15c
+486be4:	tbz      w0, #0, #0x486c28
+486be8:	adrp     x8, #0x7aa000
+486bec:	ldr      x8, [x8, #0x7b0]
+486bf0:	adrp     x2, #0x68000
+486bf4:	add      x2, x2, #0x3fc   ; "%s"
+486bf8:	add      x3, sp, #8
+486bfc:	ldr      x0, [x8]
+486c00:	mov      w1, w19
+486c04:	bl       #0x2fe5e4
+486c08:	b        #0x486c28
+486c0c:	adrp     x8, #0x7aa000
+486c10:	ldr      x8, [x8, #0x7b0]
+486c14:	adrp     x1, #0x92000
+486c18:	add      x1, x1, #0x6a8   ; "/home/ubuntu/workspace/bod/477604404_456960/customers/samsung/StarFlag"
+486c1c:	mov      w2, #0x262
+486c20:	ldr      x0, [x8]
+486c24:	bl       #0x2fd008
+486c28:	ldr      x8, [x20, #0x28]
+486c2c:	ldur     x9, [x29, #-0x38]
+486c30:	cmp      x8, x9
+486c34:	b.ne     #0x486ca0
+486c38:	add      sp, sp, #0x810
+486c3c:	ldp      x29, x30, [sp, #0x30]
+486c40:	ldp      x20, x19, [sp, #0x20]
+486c44:	ldp      x22, x21, [sp, #0x10]
+486c48:	ldr      x28, [sp], #0x40
+486c4c:	ret      
+486c50:	mov      w21, #4
+486c54:	ldrb     w8, [x1, #7]
+486c58:	cbnz     w8, #0x486b4c
+486c5c:	b        #0x486b90
+486c60:	mov      w21, #2
+486c64:	ldrb     w8, [x1, #7]
+486c68:	cbnz     w8, #0x486b4c
+486c6c:	b        #0x486b90
+486c70:	mov      w21, #3
+486c74:	ldrb     w8, [x1, #7]
+486c78:	cbnz     w8, #0x486b4c
+486c7c:	b        #0x486b90
+486c80:	mov      w21, #6
+486c84:	ldrb     w8, [x1, #7]
+486c88:	cbnz     w8, #0x486b4c
+486c8c:	b        #0x486b90
+486c90:	mov      w21, #5
+486c94:	ldrb     w8, [x1, #7]
+486c98:	cbnz     w8, #0x486b4c
+486c9c:	b        #0x486b90
+486ca0:	bl       #0x75cd40
+486ca4:	sub      sp, sp, #0xe0
+486ca8:	stp      x22, x21, [sp, #0xb0]
+486cac:	stp      x20, x19, [sp, #0xc0]
+486cb0:	stp      x29, x30, [sp, #0xd0]
+486cb4:	add      x29, sp, #0xd0
+486cb8:	mrs      x22, tpidr_el0
+486cbc:	ldr      x8, [x22, #0x28]
+486cc0:	mov      x19, x0
+486cc4:	add      x0, sp, #0x34
+486cc8:	mov      w3, #0x74
+486ccc:	stur     x8, [x29, #-0x28]
+486cd0:	ldrh     w2, [x1, #6]
+486cd4:	add      x1, x1, #8   ; "1f;%.1f;%.1f"
+486cd8:	bl       #0x75d040
+486cdc:	mov      x0, sp
+486ce0:	add      x1, sp, #0x34
+486ce4:	mov      w2, #0x74
+486ce8:	bl       #0x34ac70
+486cec:	mov      x0, sp
+486cf0:	mov      w1, #4
+486cf4:	bl       #0x34af48
+486cf8:	and      w20, w0, #0xffff
+486cfc:	cmp      w20, #0xc

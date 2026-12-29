@@ -1,0 +1,18 @@
+# PWN-SENS-FINAL R3 — from compiled tools to physical acceptance
+
+Parent: a5fe57ab9db53106b401b654a11d703dac874543. Latest owner-agent report: 96 orientation tests, native protocol suite and ten runtime isolation/identity tests passed; 68 vendor replay tests blocked on missing hash-pinned ELF; two rotation contract failures reported on main. Running image v0.9.69-beta differs from branch source. No S1 or S2 was run.
+
+## Packaging change
+The ARM64 Fedora image builder now compiles all three native SSP tools in a fresh temporary directory and installs them under /usr/libexec/nuxel. The rootfs verifier requires all three actual AArch64 ELFs. Packaging does not activate the masked SSP bridge or execute any of these tools. This change is source-reviewed only here; run shell syntax, Python compile, native tests and a staging/image verification on the local agent. Do not rebuild or replace a working phone image merely to install the tools: use a reversible selective userspace deployment with hashes, ELF and interpreter/ABI checks first.
+
+## Correct the next physical trial
+- The kernel message "MCU Bin is crashed" is evidence of failed application availability, not independent proof of ROM state or why SPI RX is all ones. Keep transport/power/timing hypotheses open.
+- Prior diagnostic output includes reset_mcu immediately following a read of mcu_reset. That attribute's read may have side effects. Audit vendor show callbacks; do not read reset/test/bringup/flush nodes indiscriminately during a passive baseline. Use enable, raw samples, diagnostic counters, IRQs and logs only after verifying their read semantics.
+- ROM-only success is exit 10 (ROM_IDENTIFIED), not exit 0. No-argument verification exit 0 does not establish hardware readiness. A supervisor must classify exact mode/exit plus decoded current response and cleanup, not generic success.
+- Historical watchdog example does not prove a hard timeout or child termination on wrapper death; requalify independent on-device deadline/cleanup and prevent concurrent GNSS rail or transport leases. Keep the owner physically present; preserve recovery. No blind retries.
+- S1 separately authorized: ROM identity only, no RAM firmware writes; S2 separately authorized after successful S1: exact matched firmware, bounded RAM download and application confirmation. Neither scope grants BOOT/DTB/DTBO/recovery writes or regulator cycling. No fake ESW:READY.
+- Verify bridge handoff before unmasking: the native loader's advisory tty lock is not shared by every owner. Check peer/open ordering and readiness before invoking bringup, which may have a rail-cycle fallback in the deployed kernel. Prevent unapproved fallback. Require fresh hardware events, not _streaming() accepting a single cached nonzero snapshot.
+- Keep production initialization disabled until qualified; once proved, implement shared ownership, bounded startup/backoff, recovery and boot persistence with live evidence.
+
+## Owner checkpoints
+Do not ask for physical pose changes until a genuine fresh stream exists. Capture 10 seconds upright portrait, then upright landscape top edge left, right, and portrait, with explicit acknowledgement at each step. For decisive Auto test: owner holds phone upright on long edge, not flat, and does not change settings. Set production locked portrait then switch only to Auto; record physical sample provenance, compositor transform/geometry, latency, screenshot, visual/touch confirmation and 60 seconds stable. No direct landscape command. Prove 3 reboots, 5 suspend/resume, 20 transitions, 10-minute stream, and GNSS coexistence, as feasible. Report unrun tests and preserve draft PR until all required gates pass.

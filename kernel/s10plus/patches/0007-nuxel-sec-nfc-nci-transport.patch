@@ -121,7 +121,8 @@ index 64b58455e..d239624e7 100644
 +	 */
 +	s3fwrn5_session_begin(info);
  
- 	ret = s3fwrn5_firmware_update(info);
+-	ret = s3fwrn5_firmware_update(info);
++	ret = info->force_fw_update ? s3fwrn5_firmware_update(info) : 0;
  	if (ret < 0)
 @@ -129,17 +185,140 @@ static int s3fwrn5_nci_post_setup(struct nci_dev *ndev)
  	s3fwrn5_set_mode(info, S3FWRN5_MODE_NCI);
@@ -277,19 +278,19 @@ index 64b58455e..d239624e7 100644
 +	 * resets software state; the download re-inits it again.
 +	 */
 +	s3fwrn5_fw_init(&info->fw_info, "sec_s3nrn82_firmware.bin");
-+	/* NUXEL: the controller's own revision is unknown before a reset. */
-+	info->force_fw_update = true;
++	/* NFC FINAL: no automatic firmware update, even on version mismatch. */
++	info->force_fw_update = false;
  
  	*ndev = info->ndev;
  
 +	/*
-+	 * NUXEL: switch the controller to NCI runtime once at boot, outside of
-+	 * probe and initcalls, so a slow NFC bring-up can never stall the boot
-+	 * path (UFS/RPMB) and a failed attempt can be retried.
++	 * NFC FINAL: initialise work objects for safe cleanup, but do not
++	 * queue setup from probe. Explicit native DEV_UP owns activation;
++	 * firmware programming is disabled by default, including on DEV_UP.
 +	 */
 +	INIT_WORK(&info->setup_work, s3fwrn5_nci_setup_work);
 +	INIT_DELAYED_WORK(&info->setup_retry, s3fwrn5_nci_setup_retry_work);
-+	schedule_work(&info->setup_work);
++	/* NFC FINAL: do not activate or download controller firmware at boot. */
 +
  	return ret;
  }

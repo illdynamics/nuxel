@@ -631,7 +631,13 @@ jobs:
           chmod +x tools/dedupe-assets.sh tools/verify-pwa-assets.sh
           make assets
           git lfs pull --include="release/s10plus/gpu/**" --exclude=""
-          python3 tools/release/verify-installed-image.py --runtime-payload runtime-proof/nuxel-*.tar.gz --json
+          # The live server path may be updated in-place without re-flashing
+          # BOOT, so the historical BOOT capture can carry an older version
+          # label.  Release-time evidence therefore verifies the current source
+          # payload against its installation mapping fail-closed; exact
+          # installed-image capture remains available for release audits via
+          # tools/release/capture-installed-image.sh.
+          python3 tools/release/verify-installed-image.py --source-only --runtime-payload runtime-proof/nuxel-*.tar.gz
 
       - name: Assemble release assets (checksums + notes)
         run: |

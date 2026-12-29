@@ -1,0 +1,125 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+captured=2026-12-15T11:16:42Z
+Linux WIN-CLIENT 4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026 aarch64 GNU/Linux
+uptime=43.27 275.62
+hub_diag=mcu_probe=1 shutdown=0 resetting=0 sensor_state=0x3feff enable=0x0 shub_irq=443
+accelerometer=0,0,0
+gyro=0,0,0
+mcu_name=BCM47752KUB1G
+mcu_rev=BR0121080900,BR010
+mcu_test=BCM47752KUB1G,NG,OK
+enable=0
+sensor_state=
+===units===
+nuxel-orientationd.service enabled=enabled
+nuxel-orientationd.service active=active
+nuxel-ssp-bridge.service enabled=masked
+nuxel-ssp-bridge.service active=inactive
+nuxel-gnss-lhd.service enabled=disabled
+nuxel-gnss-lhd.service active=inactive
+===gpio===
+ gpio-32  (                    |SHUB INT            ) in  hi IRQ
+ gpio-145 (                    |GPS_PWR_EN          ) out lo
+ gpio-167 (                    |MCU REQ             ) out lo
+ gpio-168 (                    |MCU RESP            ) in  hi
+===interrupts===
+441:          0          0          0          0          0          0          0          0  exynos7_wkup_irq_chip   7 Level     ttyBCM
+443:          1          0          0          0          0          0          0          0  exynos7_wkup_irq_chip   0 Edge      ssp-shub-int
+===pinctrl===
+/sys/kernel/debug/pinctrl/10430000.pinctrl/pinmux-pins:pin 145 (gpg0-2): spi17.0 gpg0:145 function /pinctrl@10430000/ssp-gps-pwr-en group gpg0-2
+/sys/kernel/debug/pinctrl/10430000.pinctrl/pinmux-pins:pin 167 (gpg4-1): spi17.0 gpg4:167 function /pinctrl@10430000/ssp-mcu-req group gpg4-1
+/sys/kernel/debug/pinctrl/10430000.pinctrl/pinmux-pins:pin 168 (gpg4-2): spi17.0 gpg4:168 function /pinctrl@10430000/ssp-mcu-resp group gpg4-2
+/sys/kernel/debug/pinctrl/15850000.pinctrl/pinmux-pins:pin 15 (gpa1-7): spi17.0 (GPIO UNCLAIMED) function /pinctrl@15850000/ssp-host-req group gpa1-7
+/sys/kernel/debug/pinctrl/15850000.pinctrl/pinmux-pins:pin 32 (gpa4-0): spi17.0 gpa4:32 function /pinctrl@15850000/ssp-shub-int group gpa4-0
+/sys/kernel/debug/pinctrl/madera-pinctrl/pinmux-pins:pin 15 (gpio16): UNCLAIMED
+===orientation===
+{
+  "applied": true,
+  "auto_state": "fixed",
+  "compositor": {
+    "backend": "wlr-randr",
+    "error": "",
+    "output": "NUXEL-DECON-1",
+    "touch_calibration_verified": false,
+    "transform": "normal",
+    "transform_available": true,
+    "transform_map_verified": true
+  },
+  "display": {
+    "applied": true,
+    "backend": "wlr-randr",
+    "enabled": true,
+    "error": "",
+    "logical_height": 760,
+    "logical_width": 360,
+    "output": "NUXEL-DECON-1",
+    "outputs": [
+      "NUXEL-DECON-1"
+    ],
+    "physical_height": 1520,
+    "physical_width": 720,
+    "presenter_rotation": 0,
+    "scale": 2.0,
+    "transform": "normal",
+    "transform_map": {
+      "0": "normal",
+      "180": "180",
+      "270": "90",
+      "90": "270"
+    },
+    "verified": true
+  },
+  "display_verified": true,
+  "effective_orientation": 0,
+  "last_error": "",
+  "mode": "portrait",
+  "sequence": 5105,
+  "touch": {
+    "double_rotation": false,
+    "matrix_source": "/run/nuxel-orientation/input.json",
+    "mechanism": "libinput calibration matrix driven by the verified compositor transform; Phoc receives already-mapped touch coordinates; nuxel-wl-fb never rotates touch",
+    "owner": "libnuxel-libinput-path.so (LD_PRELOAD input owner in phoc)",
+    "transform_available": true,
+    "verification": "matrix-derived-and-applied-from-live-transform; physical corner test pending",
+    "verified": false
+  }
+}
+===wlr===
+[
+  {
+    "name": "NUXEL-DECON-1",
+    "description": "Samsung S10+ AMOLED via DPU20",
+    "make": null,
+    "model": null,
+    "serial": null,
+    "physical_size": {
+      "width": 0,
+      "height": 0
+    },
+    "enabled": true,
+    "modes": [
+      {
+        "width": 720,
+        "height": 1520,
+        "refresh": 60.000000,
+        "preferred": false,
+        "current": true
+      }
+    ],
+    "position": {
+      "x": 0,
+      "y": 0
+    },
+    "transform": "normal",
+    "scale": 2.000000,
+    "adaptive_sync": false
+  }
+]

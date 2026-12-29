@@ -1,0 +1,24 @@
+[nuxel] Device key:       s10plus
+[nuxel] Device directory: s10plus
+[nuxel-s10plus-kernel] MAKE: gmake
+[nuxel-s10plus-kernel] HOSTCFLAGS: -I/Users/wicked/x/nuxel-pwn-nfc-final/kernel/host-tools/include -I/Users/wicked/x/nuxel-pwn-nfc-final/kernel/s10plus/.build/out/arch/arm64/include/generated/uapi -I/Users/wicked/x/nuxel-pwn-nfc-final/kernel/s10plus/.build/src/arch/arm64/include/uapi -I/Users/wicked/x/nuxel-pwn-nfc-final/kernel/s10plus/.build/src/include/uapi
+[nuxel-s10plus-kernel] Device: s10plus (beyond2lte, Exynos 9820)
+[nuxel-s10plus-kernel] Kernel: android_kernel_samsung_exynos9820@f7194c1d15ed (Linux 4.14.253 downstream)
+[nuxel-s10plus-kernel] Cross:   aarch64-linux-gnu-
+[nuxel-s10plus-kernel] Defconfig: exynos9820-beyond2lte_defconfig
+[nuxel-s10plus-kernel] KCFLAGS: -fcommon -Wno-error=incompatible-pointer-types -Wno-error=implicit-function-declaration -Wno-error=int-conversion -Wno-error=implicit-int -Wno-error=strict-prototypes -Wno-error=date-time -Wno-error=designated-init -Wno-error=return-mismatch -Wno-error=discarded-qualifiers -Wno-error=pointer-sign -Wno-error
+[nuxel-s10plus-kernel] Output:  /Users/wicked/x/nuxel-pwn-nfc-final/kernel/s10plus/.build/out
+[kernel-patches] NUXEL_SKIP_PATCHES=1 (tree is pre-patched)
+[relax-werror] stripped hard-coded -Werror from 0 Makefile(s)
+[nuxel-s10plus-kernel] WARN: EMBED_FW_DIR /Users/wicked/x/nuxel-pwn-nfc-final/build/out/s10plus/pwnage38000/firmware does not exist; not embedding core Calliope blobs
+[case-collision] materialised target net/netfilter/xt_TCPMSS.c
+[case-collision] fixed=1
+[nuxel-s10plus-kernel] applying capability fragment: /Users/wicked/x/nuxel-pwn-nfc-final/kernel/s10plus/configs/nuxel-drm-kbase.fragment
+[nuxel-s10plus-kernel] capability fragment applied + olddefconfig
+[kernel] building mandatory NFC + USBNET driver objects...
+[kernel] asm-generic + archprepare (generated uapi headers for host tools)...
+scripts/kconfig/conf -s --silentoldconfig Kconfig
+[kernel] user-namespace source gate...
+userns gate: PASS — USER_NS + namespace set + nftables are built in, create_user_ns() keeps the upstream chroot check (with the reachable-chroot refinement Nuxel's PID1 requires), and the unprivileged_userns_clone / user.max_user_namespaces knobs exist
+[kernel] Building Image.gz + dtbs (jobs=8)...
+gmake: *** [Makefile:146: sub-make] Hangup: 1

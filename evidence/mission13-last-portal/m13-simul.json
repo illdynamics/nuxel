@@ -1,0 +1,14 @@
+{
+ "camera": {
+  "frames": 207,
+  "caps": "video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1920, height=(int)1080, framerate=(fraction)30/1",
+  "wall_s": 8.0,
+  "fps": 25.87,
+  "pts_invalid": 0,
+  "pts_dup": 0,
+  "pts_backward": 0
+ },
+ "mic_bytes": 131072,
+ "mic_peak": 4675,
+ "mic_rms": 1384.6
+}

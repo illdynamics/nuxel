@@ -154,6 +154,33 @@ class OrientationScopes:
         return {"kind": "apply", "pose": pose, "app_id": app_id,
                 "reason": "begin"}
 
+    def retarget_snapshot(self, mode, effective_orientation=None):
+        """Update the captured owner policy while a scope is already active.
+
+        Quick Settings (or Settings) may change the GLOBAL orientation policy
+        while a forced application is foreground.  The forced app keeps its
+        override on screen, but the owner's new policy is what must take
+        effect when the scope is released; it is therefore recorded in the
+        existing snapshot rather than lost.  No snapshot exists when no scope
+        is active -> no-op (the owner policy is the live state).
+        """
+        if not self._snapshot:
+            return False
+        valid = ("portrait", "reverse-portrait", "landscape", "reverse-landscape",
+                 "auto", "auto-portrait", "auto-landscape")
+        if mode not in valid:
+            return False
+        self._snapshot = {
+            "mode": mode,
+            "effective_orientation": effective_orientation
+            if effective_orientation in (0, 90, 180, 270) else self._snapshot.get("effective_orientation"),
+            "auto": mode.startswith("auto"),
+            "locked": not mode.startswith("auto"),
+            "captured_epoch": _now(self._clock),
+            "retargeted": True,
+        }
+        return True
+
     def _stack_pose_differs(self, pose):
         """True when the NEWEST frame (other than this app) uses another pose."""
         for f in reversed(self._stack):

@@ -25,6 +25,21 @@
 #include <media/v4l2-device.h>
 #include <media/v4l2-subdev.h>
 
+/* ---- Mission 22A receiver-contract private controls ---------------------
+ * V4L2_CID_USER_BASE is an alias of V4L2_CID_BASE (V4L2_CID_GAMMA is
+ * USER_BASE+16, V4L2_CID_EXPOSURE is USER_BASE+17), so the original
+ * "USER_BASE + 16/17/18" ids collided with the standard sensor exposure
+ * control: v4l2_ctrl_new() silently drops a duplicate id, and the CSIS
+ * PD_TAIL_H readback resolved to the live exposure value (12139 lines on
+ * the 2L4 2016x1512 baseline) instead of the 378-px tail height, so the
+ * receiver programmed a bogus CH1 resolution and aborted the stream with
+ * 16 receiver errors (QBUF/DQBUF EIO).  These three controls now live in
+ * a driver-private user-class block clear of every mainline CID.
+ */
+#define S10_CID_PD_TAIL_W   (V4L2_CID_USER_BASE + 0x1a80)
+#define S10_CID_PD_TAIL_H   (V4L2_CID_USER_BASE + 0x1a81)
+#define S10_CID_MODE_SELECT (V4L2_CID_USER_BASE + 0x1a82)
+
 /* ---- dev_err_probe -----------------------------------------------------
  * v5.10 drivers/base/core.c. 4.14 lacks it; log once and return errno.
  */
@@ -53,7 +68,7 @@ static inline int pm_runtime_resume_and_get(struct device *dev)
 
 /* ---- media_pad_remote_pad_first ------------------------------------------
  * 4.14 has no per-pad remote lookup helper; reconstruct it by walking
- * entity->links. Returns the first enabled (non-backlink) remote pad or
+ * entity->links. Returns the first enabled remote pad (including backlinks) or
  * ERR_PTR(-ENOLINK).
  */
 static inline struct media_pad *media_pad_remote_pad_first(struct media_pad *pad)
@@ -61,8 +76,6 @@ static inline struct media_pad *media_pad_remote_pad_first(struct media_pad *pad
 	struct media_link *link;
 
 	list_for_each_entry(link, &pad->entity->links, list) {
-		if (link->is_backlink)
-			continue;
 		if (!(link->flags & MEDIA_LNK_FL_ENABLED))
 			continue;
 		if (link->source == pad)
@@ -84,6 +97,8 @@ static inline struct media_pad *media_pad_remote_pad_first(struct media_pad *pad
 static inline int video_device_pipeline_start(struct video_device *vdev,
 					      struct media_pipeline *pipe)
 {
+	/* 4.14 owns graph allocation and unwind in media_pipeline_start/stop.
+	 * Do not copy a live graph bitmap or clear entity ownership here. */
 	return media_pipeline_start(&vdev->entity, pipe);
 }
 
@@ -132,6 +147,7 @@ static inline s64 v4l2_get_link_freq(struct media_pad *pad,
 {
 	struct v4l2_subdev *sd = media_entity_to_v4l2_subdev(pad->entity);
 	struct v4l2_ctrl *ctrl;
+	s32 index;
 
 	(void)multiplier;
 	(void)bpp;
@@ -140,7 +156,35 @@ static inline s64 v4l2_get_link_freq(struct media_pad *pad,
 	ctrl = v4l2_ctrl_find(sd->ctrl_handler, V4L2_CID_LINK_FREQ);
 	if (!ctrl)
 		return -ENOENT;
-	return v4l2_ctrl_g_ctrl_int64(ctrl);
+	/* LINK_FREQ is an integer menu. The control value indexes an
+	 * immutable table of Hz values. The INTEGER64 getter warns on this
+	 * type in downstream 4.14 and cannot resolve the menu. */
+	if (ctrl->type != V4L2_CTRL_TYPE_INTEGER_MENU || !ctrl->qmenu_int)
+		return -EINVAL;
+	index = v4l2_ctrl_g_ctrl(ctrl);
+	if (index < 0 || index < ctrl->minimum || index > ctrl->maximum)
+		return -ERANGE;
+	return ctrl->qmenu_int[index];
+}
+
+/* Read a control from the remote sensor's handler directly (4.14 has no
+ * .core ops and subdev-to-subdev ctrl propagation is not automatic). Used
+ * for the Mission 22A receiver-contract exports: PD tail geometry lives on
+ * the sensor subdev as RO user controls. Returns 0 and stores the value, or
+ * a negative errno when the remote or control is absent. */
+static inline int s10_remote_user_ctrl(struct media_pad *pad, unsigned int id,
+				       s32 *val)
+{
+	struct v4l2_subdev *sd = media_entity_to_v4l2_subdev(pad->entity);
+	struct v4l2_ctrl *ctrl;
+
+	if (!sd)
+		return -ENOENT;
+	ctrl = v4l2_ctrl_find(sd->ctrl_handler, id);
+	if (!ctrl)
+		return -ENOENT;
+	*val = v4l2_ctrl_g_ctrl(ctrl);
+	return 0;
 }
 
 /* link-freq menu -> bitmap; returns 0 when >=1 advertised freq matches. */
@@ -193,8 +237,6 @@ static inline int v4l2_ctrl_new_fwnode_properties(struct v4l2_ctrl_handler *hdl,
  * guards against accidental use (it must never be referenced in 4.14 builds).
  */
 
-#endif /* S10_COMPAT_H */
-
 /* ---- devm_platform_ioremap_resource_byname -------------------------------
  * v5.x ioport.h/platform_device.h helper. 4.14 needs the explicit
  * platform_get_resource_byname + devm_ioremap_resource pair.
@@ -240,3 +282,5 @@ static inline int devm_pm_runtime_enable(struct device *dev)
 	pm_runtime_enable(dev);
 	return 0;
 }
+
+#endif /* S10_COMPAT_H */

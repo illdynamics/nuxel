@@ -108,6 +108,44 @@
 
   // ---- Bluetooth device manager (PWNAGE 37000) --------------------------
   var BT_CACHE = [];
+  var btBusy = false;
+  function btLock(busy) {
+    btBusy = busy;
+    ['bt-power','bt-scan','bt-list','bt-refresh'].forEach(function (id) { if ($(id)) $(id).disabled = busy; });
+    var box = $('bt-device-actions');
+    if (box) Array.prototype.forEach.call(box.querySelectorAll('button'), function (b) { b.disabled = busy; });
+  }
+  function btDeviceType(d) {
+    // BlueZ reports an icon name (audio-card, audio-headphones, phone, …) and
+    // a numeric Class of Device.  Prefer the icon name; fall back to the
+    // major class bits only when BlueZ actually reported them.
+    if (d.icon) return d.icon;
+    if (typeof d['class'] === 'number') {
+      var major = (d['class'] >> 8) & 0x1f;
+      if (major === 1) return 'computer';
+      if (major === 2) return 'phone';
+      if (major === 4) return 'audio';
+      if (major === 5) return 'peripheral';
+      if (major === 6) return 'imaging';
+      if (major === 7) return 'wearable';
+      return 'class-' + major;
+    }
+    return 'unknown';
+  }
+  function btDeviceLine(d, i) {
+    var flags = [];
+    if (d.connected === true) flags.push('connected');
+    if (d.paired === true) flags.push('paired');
+    if (d.bonded === true && d.paired !== true) flags.push('bonded');
+    if (d.trusted === true) flags.push('trusted');
+    if (d.blocked === true) flags.push('blocked');
+    var line = (i + 1) + '. ' + (d.alias || d.name || d.mac || '?') +
+      '  [' + (d.mac || '?') + ']' +
+      '  type=' + btDeviceType(d) +
+      (typeof d.rssi === 'number' ? ('  signal=' + d.rssi + ' dBm') : '') +
+      '  ' + (flags.length ? flags.join(',') : 'not connected');
+    return line;
+  }
   function renderBluetoothDevices(devices) {
     var el = $('bt-devices');
     BT_CACHE = devices || [];
@@ -118,12 +156,7 @@
       if (actions) actions.innerHTML = '';
       return;
     }
-    var lines = devices.map(function (d, i) {
-      return i + '. ' + (d.mac || '?') + '  ' + (d.alias || '') +
-        '  paired=' + (d.paired === true ? 'yes' : (d.paired === false ? 'no' : '?')) +
-        ' trusted=' + (d.trusted === true ? 'yes' : (d.trusted === false ? 'no' : '?')) +
-        ' connected=' + (d.connected === true ? 'yes' : (d.connected === false ? 'no' : '?'));
-    });
+    var lines = devices.map(btDeviceLine);
     setText('bt-devices', lines.join('\n'));
     var box = $('bt-device-actions');
     if (box) {
@@ -133,11 +166,25 @@
         if (!mac) return;
         var wrap = document.createElement('div');
         wrap.className = 'row';
-        [['Pair', 'pair'], ['Connect', 'connect'], ['Disconnect', 'disconnect'],
-         ['Trust', 'trust'], ['Remove', 'remove']].forEach(function (pair) {
+        var label = d.alias || d.name || mac;
+        var buttons = [['Pair & connect', 'wizard']];
+        if (d.connected === true) {
+          buttons.push(['Disconnect', 'disconnect']);
+        } else {
+          buttons.push(['Connect', 'connect']);
+        }
+        if (d.paired !== true) buttons.push(['Pair', 'pair']);
+        if (d.trusted === true) {
+          buttons.push(['Untrust', 'untrust']);
+        } else {
+          buttons.push(['Trust', 'trust']);
+        }
+        buttons.push(['Forget', 'remove']);
+        buttons.forEach(function (pair) {
           var b = document.createElement('button');
           b.type = 'button';
-          b.textContent = pair[0] + ' #' + i;
+          b.textContent = pair[0] + ' ' + label;
+          b.disabled = btBusy;
           b.addEventListener('click', function () {
             btAction(pair[1], mac);
           });
@@ -150,31 +197,116 @@
   function refreshBluetoothDevices() {
     setText('bt-devices', 'Listing known devices…');
     return call('bluetooth', 'list-devices', {}).then(function (r) {
-      if (r && r.success === false) { setText('bt-devices', 'List failed: ' + (r.error || 'unknown')); return; }
+      if (!r || r.success !== true) { renderBluetoothDevices([]); setText('bt-devices', 'List failed: ' + ((r && r.error) || 'unknown')); return; }
       renderBluetoothDevices(r && r.devices);
     });
   }
-  function scanBluetooth() {
+  async function scanBluetooth() {
+    if (btBusy) return;
+    btLock(true);
+    renderBluetoothDevices([]);
     setText('bt-devices', 'Scanning for Bluetooth devices (8 s)…');
-    return call('bluetooth', 'scan', { duration: 8 }).then(function (r) {
-      if (r && r.success === false) { setText('bt-devices', 'Scan failed: ' + (r.error || 'unknown')); return; }
-      renderBluetoothDevices(r && r.devices);
-      return refreshBluetoothDevices();
-    });
+    try {
+      var r = await callBounded('bluetooth', 'scan', { duration: 8 }, 30000);
+      if (!r || r.success !== true) {
+        setText('bt-devices', 'Scan failed: ' + ((r && r.error) || 'unknown'));
+        return;
+      }
+      renderBluetoothDevices(r.devices);
+      setText('bt-action-result', 'Discovery completed. Select your device to pair and connect.');
+    } finally { btLock(false); }
   }
-  function btAction(verb, mac) {
-    setText('bt-action-result', verb + ' ' + mac + ' …');
-    var params = { mac: mac };
-    if (verb === 'trust') params.trusted = true;
-    return call('bluetooth', verb, params).then(function (r) {
-      setText('bt-action-result', verb + ' ' + mac + ': ' +
-        (r && r.success === false ? ('failed: ' + (r.error || 'unknown'))
-          : ((r && r.success === true) ? 'ok' : 'no confirmation') + (r && r.raw ? (' — ' + r.raw) : '')));
-      return refreshBluetoothDevices();
-    }).catch(function (e) {
-      setText('bt-action-result', verb + ' ' + mac + ' error: ' + (e && e.message ? e.message : e));
-      return refreshBluetoothDevices();
+  async function btAction(verb, mac) {
+    if (btBusy) return;
+    if (verb === 'remove' && !window.confirm('Forget ' + mac + '?')) return;
+    btLock(true);
+    try {
+      var device = BT_CACHE.find(function (d) { return d.mac === mac; }) || {};
+      var steps;
+      if (verb === 'wizard') {
+        steps = device.paired === true ? ['connect'] : ['pair', 'connect'];
+      } else if (verb === 'untrust') {
+        steps = ['trust'];
+      } else {
+        steps = [verb];
+      }
+      for (var i = 0; i < steps.length; i++) {
+        var step = steps[i];
+        setText('bt-action-result', (verb === 'untrust' ? 'untrust' : step) + ' ' + mac + ' …');
+        var params = { mac: mac };
+        if (step === 'trust') params.trusted = (verb !== 'untrust');
+        var r = await callBounded('bluetooth', step, params, 55000);
+        if (!r || r.success !== true) throw new Error((verb === 'untrust' ? 'untrust' : step) + ': ' + ((r && r.error) || 'no confirmation'));
+      }
+      setText('bt-action-result', verb + ' ' + mac + ': confirmed. Audio routing is separate.');
+      if (verb === 'wizard' || verb === 'connect' || verb === 'disconnect') refreshBluetoothOutputs();
+    } catch (e) {
+      setText('bt-action-result', verb + ' ' + mac + ' error: ' + (e.message || e));
+    } finally {
+      try { await refreshBluetoothDevices(); } finally { btLock(false); }
+    }
+  }
+
+  // ---- Bluetooth media audio output (same authoritative soundd route) -----
+  var BT_AUDIO = { endpoints: [], current_id: null };
+  function renderBluetoothAudio(st) {
+    var el = $('bt-audio-state');
+    if (!el) return;
+    if (!st || st.success === false) {
+      setText('bt-audio-state', 'Audio output provider unavailable' +
+        (st && st.error ? (': ' + st.error) : '') + '. The Bluetooth connection state above is unaffected.');
+      var boxErr = $('bt-audio-devices');
+      if (boxErr) boxErr.innerHTML = '';
+      return;
+    }
+    var cur = st.selected_output || st.current || {};
+    var endpoints = (st.outputs || []).filter(function (e) {
+      return e && (e.kind === 'bluetooth' || e.kind === 'speaker' || e.kind === 'usb' ||
+                   e.kind === 'analogue' || e.kind === 'hdmi');
     });
+    BT_AUDIO.endpoints = endpoints;
+    BT_AUDIO.current_id = cur.stable_id || cur.id || st.current_id || null;
+    var lines = [
+      'selected       : ' + (cur.description || 'unknown') +
+        (cur.stable_id ? '  [' + cur.stable_id + ']' : ''),
+      'kind           : ' + (cur.kind || 'unchanged'),
+      'volume         : ' + (typeof cur.volume_percent === 'number' ? (cur.volume_percent + '%') : 'unknown') +
+        (cur.muted === true ? ' (muted)' : ''),
+      'mode           : ' + (st.output_policy && st.output_policy.mode ? st.output_policy.mode : 'unknown')
+    ];
+    var btEndpoints = endpoints.filter(function (e) { return e.kind === 'bluetooth'; });
+    lines.push('Bluetooth outs : ' + (btEndpoints.length
+      ? btEndpoints.map(function (e) { return e.description || e.stable_id; }).join(', ')
+      : 'none currently connected'));
+    setText('bt-audio-state', lines.join('\n'));
+    var box = $('bt-audio-devices');
+    if (box) {
+      box.innerHTML = '';
+      endpoints.forEach(function (e) {
+        var b = document.createElement('button');
+        b.type = 'button';
+        var id = e.stable_id || e.id;
+        b.textContent = (e.description || id) + (id === BT_AUDIO.current_id ? '  (selected)' : '');
+        b.disabled = (e.available === false);
+        b.addEventListener('click', function () {
+          setText('bt-audio-detail', 'Selecting ' + (e.description || id) + '…');
+          callBounded('audio', 'set-output', { output: id }, 8000).then(function (r) {
+            if (!r || r.success === false) {
+              setText('bt-audio-detail', 'Select audio output failed: ' + ((r && (r.error || r.detail)) || 'no confirmation'));
+            } else {
+              setText('bt-audio-detail', 'Selected ' + (e.description || id) + '. The route is persisted for this device.');
+            }
+            return refreshBluetoothOutputs();
+          });
+        });
+        box.appendChild(b);
+      });
+    }
+  }
+  function refreshBluetoothOutputs() {
+    if (!$('bt-audio-state')) return Promise.resolve(null);
+    setText('bt-audio-state', 'Reading audio outputs…');
+    return callBounded('audio', 'status', {}, 8000).then(renderBluetoothAudio);
   }
 
   // ---- Displays ----------------------------------------------------------
@@ -467,6 +599,8 @@
     if (btScan) btScan.addEventListener('click', scanBluetooth);
     var btList = $('bt-list');
     if (btList) btList.addEventListener('click', refreshBluetoothDevices);
+    var btAudioRefresh = $('bt-audio-refresh');
+    if (btAudioRefresh) btAudioRefresh.addEventListener('click', refreshBluetoothOutputs);
     var dRef = $('display-refresh');
     if (dRef) dRef.addEventListener('click', refreshDisplays);
     var dmPortrait = $('display-mode-mirror-portrait');
@@ -510,6 +644,7 @@
     bridgeTries = 0;
     refreshBluetooth();
     refreshBluetoothDevices();
+    refreshBluetoothOutputs();
     // PWNAGE-52000: connector discovery is independent and bounded.  Start it
     // only after the graphics card has had a chance to paint its first state.
     setTimeout(refreshDisplays, 250);
