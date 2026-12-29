@@ -3878,3 +3878,20 @@ Full detail: `docs/camera/mission23-front-wide-acceptance.md` (M23B section).
 - R2 offline: mission23 provider 7/7, capture 1/1, wiring 6/6, optical 6/6,
   harness 2/2; mission24 GTK/PWA/capability/switching OK.
 - Pending M18B: suspend/resume, reboot persistence, cold boot. Not PASS.
+
+## M23B R3 run ledger (2026-12-29)
+
+- Device `nuxel-s10` (SM-G975F rev26), kernel `4.14.253-g73727632c863-dirty #2`,
+  boot_id `cbfbe345-e691-4050-bc43-3ca294fb8821`; reboot 0 / flash 0 / TWRP 0.
+- S5K4HA exposure: instrumented `s5k-cis` trace (handset build tree) — V4L2
+  control writes land and read back (0x0202 0x390/0x0004/0x0941/0x03e8,
+  0x0200 0x1220, 0x0204 0x20/0x80/0x200); pixels flat; **3J1 and 2L4
+  comparators equally flat -> scene dark, measurement invalid**. Evidence
+  `docs/camera/evidence/m23b-r3/r3-exposure-trace.txt`.
+- Standard portal + PipeWire consumer PASS; GNOME Snapshot 49.0 PASS both
+  front roles (2 saved 1080x1920 JPEGs); Chrome/WebRTC environment-blocked;
+  optical coverage UNKNOWN, Front auxiliary kept.
+- Guarded switch front_aux→front_main→front_aux re-verified; approved module
+  `d9420550…` restored; healthy idle restored (no orphan workers).
+- Offline: no source change; R1/R2 offline evidence still valid.
+- Pending M18B: suspend/resume, reboot persistence, cold boot. Not PASS.

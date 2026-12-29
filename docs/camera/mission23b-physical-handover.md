@@ -198,3 +198,43 @@ independent app/browser/WebRTC physical matrix remains NOT RUN; suspend,
 resume, reboot persistence and cold boot are **PENDING M18B** (not PASS).
 M23B is not ready for M18B integration until those gates are explicitly
 accepted; this is the stop boundary.
+
+---
+
+## M23B R3 append (2026-12-29) — exposure trace, portal/Snapshot, blockers
+
+Source branch `cs/pwn-cam-m23`; no source change was required in R3 (the
+`R3_TRACE` driver instrumentation lived only in the handset scratch build
+tree and was discarded; approved `s5k-cis.ko` `d9420550…` restored). Kernel
+`4.14.253-g73727632c863-dirty #2`, boot_id `cbfbe345-e691-4050-bc43-3ca294fb8821`
+unchanged; reboot/flash/TWRP 0. Healthy end state: provider active (node
+discovery, idle STREAMOFF), runtime active, role `front_aux`, bound
+`front_aux/rear_main/rear_wide`.
+
+**S5K4HA exposure — first unresolved boundary is scene illumination.** An
+instrumented driver proved the V4L2 control path writes the sensor correctly
+(0x0202 coarse + 0x0200 fine + 0x0104 group hold; 0x0204 gain; readback
+matches). Yet the RAW stays at the 64-count pedestal — and the known-good
+comparators (3J1 front_main, 2L4 rear_main) are equally flat in the same
+scene. The measurement conditions are invalid (no photons): ambient light
+sensor not streaming. Gain-only sweep does move the 4HA noise floor (max
+112→521) while exposure-only does not. This gate remains **NOT PASS** and
+needs an owner-lit stationary scene. Optical relative coverage/FOV remains
+**UNKNOWN**; **Front auxiliary** label retained.
+
+**Newly passed in R3**: standard camera portal + PipeWire consumer
+(`AccessCamera` granted, `OpenPipeWireRemote` fd, 8 frames, marker refresh);
+GNOME Snapshot 49.0 unmodified via the portal, live preview + shutter →
+saved 1080x1920 JPEG on **both** front roles. **Not passed**: browser/WebRTC
+(Chrome GPU/EGL + login-keyring `gcr-prompter` crash — environment blocker,
+not camera); remaining independent app / PWA physical UI not completed.
+
+Evidence: device `/tmp/m23b-ev/r3-*.log`; repository
+`docs/camera/evidence/m23b-r3/`.
+
+Still outstanding for M18B integration: 4HA exposure physical response
+(owner-lit scene), optical coverage/FOV proof and Wide label decision,
+remaining app matrix (WebRTC; PWA UI), and all suspend/resume/reboot/cold-boot
+persistence (reserved for M18B). Status: `MISSION_23B_NON_POWER_GATES_COMPLETE=NO`;
+`M23B_READY_FOR_M18B_INTEGRATION=NO`; `MISSION_24B_READY=NO`;
+`MISSION_23_BLOCKED`.

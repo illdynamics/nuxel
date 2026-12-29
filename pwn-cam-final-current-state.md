@@ -2279,3 +2279,21 @@ Open blockers: S5K4HA exposure/gain RAW sweep remains flat (median 64–65/1023,
 and production label remains **Front auxiliary**; standard portal/Snapshot/
 independent-app/browser/WebRTC physical matrix is not run; M18B power/cold
 boot is pending. Verdict: **MISSION_23_BLOCKED**; `MISSION_24B_READY=NO`.
+
+## M23B R3 state (2026-12-29)
+
+Handset `nuxel-s10`, kernel `4.14.253-g73727632c863-dirty #2`, boot_id
+`cbfbe345-e691-4050-bc43-3ca294fb8821` unchanged (reboot/flash/TWRP 0).
+Approved `s5k-cis.ko` `d9420550…` restored; provider `c0f1e511…`;
+role `front_aux`; healthy idle (provider active node discovery, sensor
+STREAMOFF, no orphans).
+
+R3 findings: instrumented driver proved the 4HA V4L2 control path writes
+sensor registers correctly (0x0202/0x0200/0x0104/0x0204 read back), but the
+whole scene is dark — 3J1 and 2L4 comparators are equally flat at 64-count
+pedestal, so the exposure gate is **measurement-invalid** (needs owner-lit
+scene). Portal+PipeWire and GNOME Snapshot (both front roles) are newly
+**PASS**; browser/WebRTC blocked by Chrome GPU/keyring crash; optical
+coverage UNKNOWN (Front auxiliary retained). **MISSION_23B_NON_POWER_GATES_COMPLETE=NO**,
+**M23B_READY_FOR_M18B_INTEGRATION=NO**, **MISSION_24B_READY=NO**,
+**MISSION_23_BLOCKED**. Detail: `docs/camera/mission23-front-wide-acceptance.md` (R3 section).

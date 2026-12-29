@@ -1365,3 +1365,14 @@ capture node. Fixed missing `os` import in switch adapter. Offline mission23/
 24 suites pass. Unchanged: kernel `s5k-cis.ko`, firmware containers, provider
 manifest and shared schema-v2 model. Remaining implementation decision is
 exposure register-path evidence for 4HA only; no further speculative writes.
+
+## M23B R3 checkpoint (2026-12-29)
+
+No shipped source change in R3; handset-only driver instrumentation (discarded,
+approved `d9420550…` restored). Remaining implementation decision is solely
+S5K4HA exposure in a **lit** scene: the driver control path is proven
+(0x0200 fine + 0x0202 coarse + 0x0104 group hold, 0x0204 gain; readback
+correct) — the earlier "unresponsive" verdict was taken in a dark scene
+(3J1/2L4 comparators equally flat). Next: owner-lit stationary scene sweep,
+then optical coverage pair. Portal+PipeWire and Snapshot PASS; WebRTC
+blocked by Chrome environment. **MISSION_23_BLOCKED**, **MISSION_24B_READY=NO**.

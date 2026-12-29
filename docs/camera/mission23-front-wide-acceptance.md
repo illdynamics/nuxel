@@ -444,3 +444,120 @@ gates. **S5K4HA exposure response, relative optical coverage/wide label,
 standard portal/Snapshot/third-party/WebRTC matrix, and all power-persistence
 gates remain unresolved.** Overall mission verdict remains
 **MISSION_23_BLOCKED**; M24B remains **NO**; stop at M23B handover boundary.
+
+---
+
+## M23B R3 — EQQZTERMINATOR (2026-12-29): exposure trace, portal, Snapshot
+
+Handset SM-G975F rev26 `ssh nuxel-s10`, kernel `4.14.253-g73727632c863-dirty #2`,
+boot_id `cbfbe345-e691-4050-bc43-3ca294fb8821` (unchanged). Reboot 0, flash 0,
+TWRP 0, boot writes 0. Exclusive session. `s5k-cis.ko` installed SHA
+`d9420550fdcc2eea678814b73de815631ac630ae1b8aad56e261247f1ae3e3fa` (R1
+approved; restored after instrumentation); provider `c0f1e511…` unchanged;
+firmware containers unchanged. Device evidence `/tmp/m23b-ev/r3-*.log`;
+repository copies `docs/camera/evidence/m23b-r3/`.
+
+### 1. S5K4HA exposure — FIRST-FAILING BOUNDARY FOUND (measurement invalid)
+
+Instrumented `s5k-cis` (handset build tree `/root/usbc-kernel-candidate`,
+`make CROSS_COMPILE=`, `s5k-cis.ko` rebuilt 2x, unloaded/reloaded via
+i2c unbind + rmmod + modprobe with all `--switchable` params). dmesg
+`R3_TRACE` proves the **V4L2 control path works end to end**:
+
+- `V4L2_CID_EXPOSURE` `0x00980911`: 912→readback 0x0202=0x390; 4→0x0004;
+  2369→0x0941; 1000→0x03e8; 0x0200 fine integration written as 0x1220
+  (line_length 4880 − 0xf0, vendor `sensor_4ha_cis_set_exposure_time`);
+  0x0104 group hold written 1 then 0, reads 0 after the cycle.
+- `V4L2_CID_ANALOGUE_GAIN` `0x009e0903`: 32→0x20, 128→0x80, 512→0x200.
+- Both drive the correct sensor subdev (6-0010 `s5k4ha`) and the correct bus.
+
+**Pixel response is nil in this scene, and the scene is dark for every
+camera**. In the same handset state (same moment, same room):
+
+| sensor | role | sweep | mean | p50 | p95 | max | sat |
+|---|---|---|---|---|---|---|---|
+| S5K4HA | front_aux | exp 4–2369 / gain 32–512 | 64.0–64.9 | 64 | 65–79 | 112–1023 (single hot px) | 0 |
+| S5K3J1 | front_main | exp 2–1427 / gain 32–512 | 64.0–64.8 | 64 | 66–70 | 66–596 | 0 |
+| S5K2L4 | rear_main | exp 1000–25232 | 64.1 | 64 | 66 | 73–128 | 0 |
+
+The **known-good comparator (S5K3J1, S5K2L4) is equally flat** at every
+exposure/gain -> there are (almost) no photons; the sensor cannot be judged
+unresponsive from this scene. Ambient light sensor is not streaming
+(`Light 0 -1 -1`). Gain-only sweep at exp=2369 does move the noise floor of
+4HA monotonically (max 112→521, p90 65→68) — evidence the gain register
+reaches the analog path; exposure-only at gain=512 stays flat because the
+scene is black.
+
+**FIRST UNRESOLVED BOUNDARY**: the 4HA exposure defect cannot be closed
+without a genuinely lit stationary scene. Three distinct approaches were
+attempted (bare 0x0202; group-hold + fine integration; instrumented
+readback + valid comparator); the blocker is scene illumination, not the
+driver/control path. The measurement conditions are recorded invalid
+according to the mission's section 3A. **Not PASS**; do not hide with
+digital brightening. Neutral **Front auxiliary** label retained; relative
+coverage/FOV remains **UNKNOWN**.
+Evidence: `docs/camera/evidence/m23b-r3/r3-exposure-trace.txt`.
+
+### 2. Standard camera portal + PipeWire — PASS
+
+`xdg-desktop-portal 1.20.4` session bus `/run/user/1000`: `IsCameraPresent
+= true`; `org.freedesktop.portal.Camera.AccessCamera` -> Response 0
+(granted, via Nuxel canonical camera permission); `OpenPipeWireRemote` ->
+real PipeWire socket fd (`socket:[…]`); `gst-launch pipewiresrc fd=<portal
+remote> target-object=org.nuxel.Camera.main num-buffers=8 ! fakesink` rc=0;
+provider marker refreshed (new seq/sha/monotonic). Evidence:
+`docs/camera/evidence/m23b-r3/r3-portal-consume.txt`.
+
+### 3. GNOME Snapshot 49.0 (unmodified, via portal) — PASS both front roles
+
+Launched as desktop user `nuxel` (`HOME=/home/nuxel`, Wayland
+`/run/nuxel-wayland/wayland-0`). Snapshot logs `org.freedesktop.portal.Camera:OpenPipeWireRemote`
+and receives the Response; preview live (provider frames advancing, UI
+updating, CPU ~160%); shutter tap saves genuine JPEGs:
+
+- front_aux: `Photo from 2026-12-29 17-36-12.625766.jpeg` (328387 B, 1080x1920
+  JPEG, Exif `model=Nuxel-Camera software=org.gnome.Snapshot`).
+- front_main: `Photo from 2026-12-29 17-45-08.331600.jpeg` (43179 B, 1080x1920).
+
+First launch as root failed only the file save (`XDG_PICTURES_DIR`) —
+environment, not app defect; re-launch as nuxel fixed it. No app modification.
+Evidence: `docs/camera/evidence/m23b-r3/r3-snapshot.txt`.
+
+### 4. Browser / WebRTC — NOT PASSED (environment blocker)
+
+`google-chrome-stable` installed; `/dev/dri/*` is root-only so ANGLE/EGL
+fails (GPU process exits); a `gcr-prompter` login-keyring dialog blocked the
+page; with `--disable-gpu --password-store=basic` the local secure-context
+test page ran (`{"boot":true,"secure":true,"hasMD":true}`) and called
+`getUserMedia`, but Chrome **crashed (core dumped)** before mediaDevices
+resolved; no camera marker advance from Chrome was ever observed. This is a
+browser/GPU environment limitation, not a camera defect; the WebRTC gate is
+**NOT PASSED**. No app was modified. Evidence:
+`docs/camera/evidence/m23b-r3/r3-chromewebrtc.txt`.
+
+### 5. Regression and state restoration
+
+R1/R2 physical victories are preserved (no kernel/firmware/provider change):
+50/50 front↔front and 50/50 front↔rear switches, 20/20 preview cycles, 20/20
+4HA photos, 619.68 s VP8/Opus recording, five-camera regression, 24.2 fps,
+Panfrost DMA-BUF. Guarded switch front_aux→front_main→front_aux re-verified
+after the investigation (`nuxel-camera-switch@front_aux` rc=0,
+`active-role=front_aux`, owner front_aux, bound front_aux/rear_main/rear_wide).
+Note: an intermediate investigation error (manual `rmmod mux_gpio` during
+stack teardown) made the front_main switch defer (-EPROBE_DEFER from
+`devm_mux_control_get`); `modprobe mux-gpio` restored the subcam-mux binding
+and the switch then passed. The approved `s5k-cis.ko` hash is required by the
+runtime (`runtime --switch` refuses any other); the instrumented module was
+removed and the approved `d9420550…` restored. Healthy idle restored:
+provider active with node-only discovery, sensor STREAMOFF, no orphan
+camera/chrome/snapshot workers.
+
+### R3 verdict impact
+
+Completed in R3: portal+PipeWire PASS, Snapshot PASS (both front roles).
+Still open: S5K4HA physical exposure response (measurement invalid — dark
+scene; needs owner-lit scene), optical relative coverage/FOV (UNKNOWN;
+Front auxiliary retained), browser/WebRTC (environment blocker), and M18B
+power persistence (pending). **MISSION_23B_NON_POWER_GATES_COMPLETE=NO**,
+**M23B_READY_FOR_M18B_INTEGRATION=NO**, **MISSION_24B_READY=NO**,
+**MISSION_23_BLOCKED**.

@@ -128,3 +128,16 @@ physical portal/Snapshot/independent-app/WebRTC matrix, and all suspend/
 resume/reboot/cold-boot persistence (reserved for M18B). GTK live preview and
 production Gallery JPEG publication are now physically evidenced in this
 worktree; no M24B advanced-mode qualification was performed.
+
+---
+
+## M24B R3 append (2026-12-29) — M23B partial progress
+
+R3 added: standard camera portal + PipeWire consumer PASS (AccessCamera
+granted, OpenPipeWireRemote socket fd, 8 frames), GNOME Snapshot 49.0
+unmodified via portal PASS on both front roles (saved 1080x1920 JPEGs).
+Still blocking M24B: S5K4HA exposure/gain physical response (measurement
+invalid — whole scene dark; driver control path proven correct by
+instrumented trace), optical coverage/FOV UNKNOWN (keep **Front auxiliary**),
+browser/WebRTC not passed (Chrome GPU/keyring environment crash), PWA UI
+not completed, and M18B power persistence pending. **MISSION_24B_READY=NO**.
