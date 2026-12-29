@@ -21,10 +21,14 @@ PW_ENV = dict(os.environ, XDG_RUNTIME_DIR="/run/nuxel-wayland",
               PIPEWIRE_RUNTIME_DIR="/run/nuxel-wayland")
 
 
-def pw_state():
-    # Full pw-dump is malformed on this PipeWire build when an unrelated Tag
-    # object contains empty arrays. Query only the camera Node, then inspect
-    # actual port links through pw-link. A parse failure remains fail closed.
+def _pw_snapshot():
+    """One coherent pass over pw-cli + pw-dump; None when the node churned.
+
+    The provider restarts between the listing and the per-node dump during a
+    switch (the old node disappears, a new one takes its place), so a single
+    mismatched pair is a transient, not a corrupt graph.  Callers retry a
+    bounded number of times; a persistent mismatch still fails closed.
+    """
     listing = subprocess.run(["/usr/bin/pw-cli", "ls", "Node"], env=PW_ENV,
                              capture_output=True, text=True, timeout=3, check=True).stdout
     sections = re.split(r'(?=^\s*id \d+, type PipeWire:Interface:Node)',
@@ -38,12 +42,12 @@ def pw_state():
     if len(ids) > 1:
         raise RuntimeError("multiple camera provider nodes")
     if not ids:
-        return None, 0
+        return (None, 0)
     detail = subprocess.run(["/usr/bin/pw-dump", str(ids[0])], env=PW_ENV,
                             capture_output=True, timeout=3, check=True).stdout
     rows = json.loads(detail)
     if len(rows) != 1 or rows[0].get("id") != ids[0]:
-        raise RuntimeError("camera node identity changed")
+        return None
     serial = rows[0].get("info", {}).get("props", {}).get("object.serial")
     linked = subprocess.run(["/usr/bin/pw-link", "-l"], env=PW_ENV,
                             capture_output=True, text=True, timeout=3, check=True).stdout
@@ -57,7 +61,21 @@ def pw_state():
                 links += 1
         elif not line.startswith("  |"):
             in_camera_port = False
-    return serial, links
+    return (serial, links)
+
+
+def pw_state():
+    # Full pw-dump is malformed on this PipeWire build when an unrelated Tag
+    # object contains empty arrays. Query only the camera Node, then inspect
+    # actual port links through pw-link. A parse failure remains fail closed;
+    # a node churn between the listing and the dump is retried (<=1.5 s).
+    snap = None
+    for _attempt in range(8):
+        snap = _pw_snapshot()
+        if snap is not None:
+            return snap
+        time.sleep(0.2)
+    raise RuntimeError("camera node identity changed")
 
 
 def privacy_open():
@@ -94,7 +112,9 @@ def ready(role, old_serial, deadline):
             with open(RUN + "/owner.json") as fh:
                 owner = json.load(fh)
             serial, links = pw_state()
-        except (OSError, ValueError, subprocess.SubprocessError):
+        except (OSError, ValueError, subprocess.SubprocessError, RuntimeError):
+            # Camera node churn across a provider restart is transient; keep
+            # polling until the deadline instead of aborting the switch.
             owner, serial, links = {}, None, 0
         if (active and owner.get("sensor") == role and
                 isinstance(owner.get("pid"), int) and serial is not None and

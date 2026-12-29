@@ -139,7 +139,10 @@ IDLE_STREAMOFF_SECONDS = int(os.environ.get("NUXEL_CAMERA_IDLE_STREAMOFF") or 5)
 V4L2_CID_EXPOSURE = 0x00980911
 V4L2_CID_ANALOGUE_GAIN = 0x009e0903
 # CONFIG.MD: stable driver-private controls in s5k-cis.c (32-bit ID).
-S10_CID_MODE_SELECT = 0x00a00001 + 0x1a82
+# Driver-private control (drivers/s10-camera-v4l2/s10-compat.h):
+#   V4L2_CID_USER_BASE (= V4L2_CTRL_CLASS_USER|0x900 = 0x00980900) + 0x1a82
+#   = 0x00982382 ("mode_select", verified live on rev26 4HA 6-0010).
+S10_CID_MODE_SELECT = 0x00980900 + 0x1a82
 
 
 class ProviderError(Exception):
@@ -309,6 +312,7 @@ def load_role_calibration(role):
         cal["gain"] = max(1, min(4096, int(cal.get("gain", 128))))
         cal["scale_width"] = max(160, min(4096, int(cal.get("scale_width", width))))
         cal["scale_height"] = max(120, min(4096, int(cal.get("scale_height", height))))
+        cal["jpeg_quality"] = max(1, min(100, int(cal.get("jpeg_quality", 90))))
     except (TypeError, ValueError, OverflowError):
         raise ProviderError("profile %s has invalid calibration values" % path)
     cal["_role"] = role
@@ -531,8 +535,10 @@ class Raw10Source:
                ('role', 'sensor', 'width', 'height', 'slot', 'native_sensor_fps')):
             raise ProviderError('stale or inconsistent mode contract %s' % live['id'])
         if not all(isinstance(live.get(k), (int, float)) and live[k] > 0 for k in
-                   ('width', 'height', 'slot', 'native_sensor_fps')):
+                   ('width', 'height', 'native_sensor_fps')):
             raise ProviderError('mode geometry/timing contract missing')
+        if not isinstance(live.get('slot'), int) or live['slot'] < 0:
+            raise ProviderError('mode slot contract missing')
         return live
 
     def open(self, mode=None):
@@ -543,7 +549,11 @@ class Raw10Source:
             live = self._set_exact_mode(self.sensor_dev, mode)
             width, height = int(live['width']), int(live['height'])
             self._geometry = (width, height)
-            _subdev_set_fmt(self.csis_dev, 0, width, height, MEDIA_BUS_FMT_SGRBG10_1X10)
+            cfd = os.open(self.csis_dev, os.O_RDWR | os.O_NONBLOCK | os.O_NOFOLLOW)
+            try:
+                _subdev_set_fmt(cfd, 0, width, height, MEDIA_BUS_FMT_SGRBG10_1X10)
+            finally:
+                os.close(cfd)
         else:
             negotiate(self.sensor_dev, self.csis_dev)
         self.role = mode.get('role') if mode else self.role
@@ -1276,7 +1286,10 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
     processed.get_static_pad("src").add_probe(Gst.PadProbeType.BUFFER, on_processed)
     clear_verified_marker()
 
-    source = Raw10Source(device, sensor_dev=calibration.get("subdev", SENSOR_DEV),
+    # Resolve the sensor subdev by live name: v4l-subdev numbers renumber
+    # across module reloads/rebinds, so the calibration's historical path can
+    # point at another sensor after a reboot.  Never trust a stale node.
+    source = Raw10Source(device, sensor_dev=_resolve_sensor_subdev(calibration),
                          csis_dev=calibration.get("csis_dev", CSIS_DEV))
     raw_seen = 0
     prev_seq = None
@@ -1389,21 +1402,23 @@ def capture_photo(device="/dev/video0", output_path=None, rotate=None,
     # JPEG matches the preview stream exactly.
     if w <= 0 or h <= 0:
         raise ProviderError("photo geometry must be positive")
-    mirror_stage = "! videoflip name=mirr method=flip-horizontal " if mirror else ""
+    mirror_stage = "! videoflip name=mirr method=horizontal-flip " if mirror else ""
     photo_desc = (
         "appsrc name=src is-live=true format=time block=false max-buffers=2 "
-        "caps=%s ! " + demosaic_element(calibration, "RGB") +
+        f"caps={_bayer_caps()} ! " + demosaic_element(calibration, "RGB") +
         " ! videoconvert name=color "
-        "! videoflip name=orient method=%s "
+        f"! videoflip name=orient method={flip} "
         + mirror_stage +
         "! videoscale name=scale "
-        "! video/x-raw,format=RGB,width=%d,height=%d "
-        "! jpegenc name=jpeg quality=%d ! filesink name=sink location=%s")
-    pipeline = Gst.parse_launch(photo_desc % (
-        _bayer_caps(), pre_w, pre_h, flip, w, h,
-        int(quality or calibration["jpeg_quality"]), out))
+        f"! video/x-raw,format=RGB,width={int(w)},height={int(h)} "
+        f"! jpegenc name=jpeg quality={int(quality or calibration['jpeg_quality'])} "
+        f"! filesink name=sink location={out}")
+    pipeline = Gst.parse_launch(photo_desc)
     appsrc = pipeline.get_by_name("src")
-    source = Raw10Source(device, sensor_dev=calibration.get("subdev", SENSOR_DEV),
+    # Resolve the sensor subdev by live name: v4l-subdev numbers renumber
+    # across module reloads/rebinds, so the calibration's historical path can
+    # point at another sensor after a reboot.  Never trust a stale node.
+    source = Raw10Source(device, sensor_dev=_resolve_sensor_subdev(calibration),
                          csis_dev=calibration.get("csis_dev", CSIS_DEV))
     source.role = role
     source.mode_id = mode_id

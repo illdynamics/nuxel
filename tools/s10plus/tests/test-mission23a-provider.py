@@ -67,7 +67,9 @@ class ProviderIntegration(unittest.TestCase):
         stale=dict(row); stale['height']=2056
         with self.assertRaises(p.ProviderError): fs._mode_contract(stale)
         fs._mode_contract(row)
-        self.assertEqual(p.S10_CID_MODE_SELECT, 0x00a01a83)
+        # Verified live on rev26 4HA 6-0010: the s5k-cis mode_select control
+        # is V4L2_CID_USER_BASE(0x00980900) + 0x1a82 = 0x00982382 (max 7).
+        self.assertEqual(p.S10_CID_MODE_SELECT, 0x00982382)
     def test_marker_is_bounded_to_generation_size_and_role(self):
         cal=dict(p.load_role_calibration('front_aux'))
         cal.update({'_role':'front_aux','_mode_id':'4HA-A00','sensor_fps':24.0,'session_generation':'a'})

@@ -432,8 +432,10 @@ class V4L2Adapter:
     _subdev_set_fmt. Physical qualification of this path is pending M24B.
     """
 
-    S10_CID_USER_BASE = 0x00a00001
-    S10_CID_MODE_SELECT = 0x00a00001 + 0x1a82
+    # V4L2_CID_USER_BASE = V4L2_CTRL_CLASS_USER(0x00980000)|0x900 = 0x00980900;
+    # +0x1a82 = 0x00982382 = live rev26 s5k-cis "mode_select" control.
+    S10_CID_USER_BASE = 0x00980900
+    S10_CID_MODE_SELECT = 0x00980900 + 0x1a82
 
     def __init__(self, provider_module, sensor_dev='/dev/v4l-subdev0',
                  csis_dev='/dev/v4l-subdev1', video_dev='/dev/video0'):

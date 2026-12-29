@@ -43,6 +43,10 @@
 #define S5K_REG_MODE_SELECT	0x0100
 #define S5K_REG_COARSE_INTEG	0x0202
 #define S5K_REG_ANALOG_GAIN	0x0204
+/* Vendor sensor_4ha_cis_set_exposure_time: fine integration at 0x0200
+ * (line_length - 0xf0), coarse at 0x0202, group-parameter hold at 0x0104. */
+#define S5K_REG_FINE_INTEG	0x0200
+#define S5K_REG_GROUP_HOLD	0x0104
 #define S5K_REG_FRAME_LENGTH	0x0340
 #define S5K_REG_PAGE		0xfcfc
 
@@ -118,6 +122,10 @@ struct s5k_model {
 	bool shared_mclk;
 	const char *mclk_resource;
 	unsigned int exposure_min, exposure_margin;
+	/* S5K4HA exposes exposure through a group-param hold with fine
+	 * integration (0x0200 = line_length - 0xf0); a bare 0x0202 write is
+	 * ignored by the sensor (vendor sensor_4ha_cis_set_exposure_time). */
+	bool fine_integration;
 
 	const struct s5k_reg *global;
 	unsigned int num_global;
@@ -584,6 +592,7 @@ static const struct s5k_model s5k4ha_model = {
 	.mux_state = -1,
 	.reset_before_clk = true,
 	.exposure_min = 4, .exposure_margin = 6,
+	.fine_integration = true,
 	.modes = s5k4ha_modes, .num_modes = ARRAY_SIZE(s5k4ha_modes),
 };
 
@@ -1058,6 +1067,26 @@ static int s5k_set_ctrl(struct v4l2_ctrl *ctrl)
 
 	if (pm_runtime_get_if_in_use(dev) <= 0)
 		return 0;
+
+	if (s->model->fine_integration &&
+	    (ctrl->id == V4L2_CID_EXPOSURE || ctrl->id == V4L2_CID_ANALOGUE_GAIN)) {
+		/* Vendor 4HA AE: hold parameter group, write fine + coarse
+		 * integration (or gain), then release. */
+		ret = s5k_write16(s, S5K_REG_GROUP_HOLD, 1);
+		if (!ret && ctrl->id == V4L2_CID_EXPOSURE) {
+			unsigned int fine = s->mode->line_length > 0xf0
+				? s->mode->line_length - 0xf0 : 0;
+			ret = s5k_write16(s, S5K_REG_FINE_INTEG, fine);
+			if (!ret)
+				ret = s5k_write16(s, S5K_REG_COARSE_INTEG, ctrl->val);
+		} else if (!ret) {
+			ret = s5k_write16(s, S5K_REG_ANALOG_GAIN, ctrl->val);
+		}
+		if (!ret)
+			ret = s5k_write16(s, S5K_REG_GROUP_HOLD, 0);
+		pm_runtime_put(dev);
+		return ret;
+	}
 
 	switch (ctrl->id) {
 	case V4L2_CID_ANALOGUE_GAIN:
