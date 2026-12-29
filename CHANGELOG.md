@@ -1,5 +1,17 @@
 # Changelog
 
+## [v0.9.91-beta] — 2026-12-29 — dual-device Exynos qualification
+
+- **beyond1ltexx (SM-G973F):** adds revision-specific EUR OPEN boot candidates,
+  the isolated Fedora phone rootfs and guarded recovery path for all supported
+  board revisions.
+- **beyond2lte (SM-G975F):** retains the established S10+ release pipeline and
+  now runs in the same dual-device qualification matrix.
+- **Release integrity:** tracks the generated `navdock-art.h` input and adds a
+  clean-checkout preflight so multi-hour builds fail fast on missing inputs.
+- **Publishing:** builds both Exynos 9820 devices from `main`, creates the
+  `v0.9.91-beta` tag, and publishes the release only after both builds pass.
+
 ## [v0.9.90-beta] — 2026-12-16 — Bluetooth A2DP audio at full UART speed
 
 Native Linux Bluetooth audio on the S10+ (beyond2lte) now has a usable A2DP
