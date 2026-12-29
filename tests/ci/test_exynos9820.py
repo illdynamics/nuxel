@@ -52,10 +52,14 @@ class ExynosTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release_devices.resolve(bad)
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
-        self.assertIn("candidate-beyond1ltexx", workflow)
-        self.assertIn("pattern: nuxel-*", workflow)
+        self.assertIn("name: nuxel-${{ matrix.device }}", workflow)
         self.assertIn("matrix.device == 'beyond2lte' && '26' || ''", workflow)
         self.assertIn("default: 'beyond2lte beyond1ltexx'", workflow)
+        # Publication is per device: one device failure must not gate the
+        # other device's independently verified release artifact.
+        self.assertIn("name: publish ${{ matrix.device }} release", workflow)
+        self.assertIn("strategy:\n      fail-fast: false\n      matrix:\n        device: ${{ fromJSON(needs.prepare.outputs.devices) }}", workflow)
+        self.assertIn("gh release upload", workflow)
 
     def test_sms_staging(self):
         names = ("nuxel-radiod", "nuxel-radio-bridge", "nuxel-messages")
