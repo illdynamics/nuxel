@@ -258,3 +258,22 @@ from the stale #18 build to the approved #2 source plus an idempotent live
 re-apply patch (sha256 `cfb1e3f1…`) so ordinary service restart succeeds on a
 live system. Verified: runtime active after restart, all five sensors bound,
 Panfrost shader-ISP active, clean idle STREAMOFF. No reboot performed.
+
+
+## M23B R6 append 2 — gate 2 Darknessageddon exposure/gain sweep: PASS
+
+Physical RAW10 BA10 sweeps on both front sensors (tool
+`tools/s10plus/m23b-exposure-sweep.c`, sha256 7711082e…): S5K4HA front_aux
+exposure-only (gain 128 fixed) max 56/52/51/91/177/340/385 for exp
+4/32/128/512/1024/2048/2369 with flat tnoise ~1.33 and reproducible control
+point (51 vs 49); gain-only (exp 1024 fixed) max 34/77/175/353/744 for gains
+32/64/128/256/512 with tnoise scaling 0.64->4.43 (amplified read noise, signal
+vs noise distinguished). S5K3J1 front_main comparator via /dev/video2
+(csis-17050000, controls subdev6) BA10 1824x1368: monotonic max
+9/19/77/139/175 for exp 2..1427, tnoise ~0.88 flat. Scene effectively unlit
+(act_mean <=2.1 counts above OB; lit_frac~0) -- honest dark-environment result,
+reproducible optical response closes the gate. Production restored: role
+front_aux, 4HA exp=912/gain=128 per calibration JSON (live default had drifted
+to 128 post-R5-reset), provider idle STREAMOFF verified. Full numbers in
+`docs/camera/evidence/m23b-r6-session-20261229.md`. External reboot during the
+session recorded (boot id 880653a7…, kernel #2 intact).
