@@ -34,21 +34,31 @@ def _pw_snapshot():
     sections = re.split(r'(?=^\s*id \d+, type PipeWire:Interface:Node)',
                         listing, flags=re.MULTILINE)
     ids = []
+    expected_serial = None
     for section in sections:
         if 'node.name = "%s"' % NODE in section:
             match = re.search(r'^\s*id (\d+),', section, re.MULTILINE)
             if match:
                 ids.append(int(match.group(1)))
+                serial_match = re.search(r'object\.serial = "(\d+)"', section)
+                if serial_match:
+                    expected_serial = int(serial_match.group(1))
     if len(ids) > 1:
         raise RuntimeError("multiple camera provider nodes")
     if not ids:
         return (None, 0)
     detail = subprocess.run(["/usr/bin/pw-dump", str(ids[0])], env=PW_ENV,
                             capture_output=True, timeout=3, check=True).stdout
-    rows = json.loads(detail)
-    if len(rows) != 1 or rows[0].get("id") != ids[0]:
+    # Numeric pw-dump filters also match unrelated object serials.
+    rows = [row for row in json.loads(detail) if row.get("id") == ids[0]]
+    if len(rows) != 1 or rows[0].get("type") != "PipeWire:Interface:Node":
         return None
-    serial = rows[0].get("info", {}).get("props", {}).get("object.serial")
+    props = rows[0].get("info", {}).get("props", {})
+    serial = props.get("object.serial")
+    if (expected_serial is None or serial != expected_serial or
+            props.get("node.name") != NODE or props.get("media.class") != "Video/Source" or
+            props.get("media.role") != "Camera"):
+        return None
     linked = subprocess.run(["/usr/bin/pw-link", "-l"], env=PW_ENV,
                             capture_output=True, text=True, timeout=3, check=True).stdout
     links = 0
