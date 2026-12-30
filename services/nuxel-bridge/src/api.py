@@ -1107,7 +1107,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         """Override to use standard logging."""
-        logger.info("%s - %s", self.client_address[0], format % args)
+        # Media GET requests include expiring app credentials.
+        message = re.sub(r'([?&]t=)[^&\s"]+', r'\1[redacted]', format % args)
+        logger.info("%s - %s", self.client_address[0], message)
 
     def _get_json_body(self):
         """Read and parse JSON body with size limit enforcement.
@@ -1566,8 +1568,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     _CAM_REC_LOCK = threading.Lock()
     _CAM_REC_ACTIVE = set()
 
-    def _camera_rec_identity(self):
+    def _camera_rec_identity(self, *, media=False):
         session = self._session_token()
+        if media and not self.headers.get("Authorization"):
+            session = self._query_session_token()
         if not session:
             return None, None, "app_token_required"
         app_id = session.get("app_id") or ""
@@ -1737,6 +1741,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 "started": time.monotonic(), "state": "recording", "error": None}
         with self._CAM_REC_LOCK:
             CAMERA_RECORDINGS[rec_id] = meta
+        # WebKit can retain the previous multipart request after src
+        # removal. The recorder now provides this app's preview directly.
+        self._retire_camera_live_helpers(app_id)
         # The webview can stall, disappear or stop polling while the helper
         # still owns live camera and microphone streams.
         threading.Thread(target=self._watch_camera_recording, args=(meta,),
@@ -1926,14 +1933,17 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                          "capture": meta.get("capture"), "error": meta.get("error")})
 
     def _camera_record_stream(self, rec_id):
-        """Authenticated MJPEG preview from an active MP4 recording pipeline."""
-        app_id, _session, err = self._camera_rec_identity()
+        """Authenticated MJPEG preview from this app's active recorder."""
+        app_id, _session, err = self._camera_rec_identity(media=True)
         if err:
             self._send_json({"success": False, "error": err}, 403)
             return
         meta = CAMERA_RECORDINGS.get(rec_id or "")
         if not meta or meta.get("app_id") != app_id or meta.get("state") != "recording":
             self._send_json({"success": False, "error": "recording_not_active"}, 404)
+            return
+        if not self._recording_allowed(meta):
+            self._send_json({"success": False, "error": "recording_permission_lost"}, 403)
             return
         stream_path = meta.get("stream")
         if not stream_path:
@@ -2067,9 +2077,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             # query param on the live route only — still authenticated and
             # app-bound, never anonymous, never static. Expired tokens are
             # dropped from the registry here so re-minting stays self-healing.
-            if urlparse(self.path).path in ('/api/v1/camera/live', '/api/v1/camera/record/start',
-                                            '/api/v1/camera/record/stop',
-                                            '/api/v1/camera/record/status',
+            if urlparse(self.path).path in ('/api/v1/camera/live',
                                             '/api/v1/camera/record/stream',
                                             # Gallery media bytes for <video>/<img> (WebKitGTK
                                             # stalls blob: videos; the viewer streams the

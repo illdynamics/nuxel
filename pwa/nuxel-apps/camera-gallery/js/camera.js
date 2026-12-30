@@ -472,7 +472,7 @@
   // viewfinder frame.  The token is minted/refreshed through one cheap bridge
   // RPC first (bridge.js re-mints on 401), so the stream URL never carries an
   // expired bearer; auth stays app-bound and privacy fails closed at connect.
-  function startMjpegPreview() {
+  function startMjpegPreview(recordingId) {
     stopMjpegPreview();
     var img = $('preview-stream');
     if (!img) return false;
@@ -491,6 +491,7 @@
       } catch (e) {
         globalThis.__nuxelMjpegErr = 'token:' + String((e && e.message) || e);
       }
+      if (state.mjpeg !== m || suspended || document.hidden) return;
       if (!token) { m.alive = false; return; }
       img.onload = function () {
         if (state.mjpeg !== m) return;
@@ -512,7 +513,10 @@
       };
       // Mission 14: same-origin stream via the PWA host proxy — plain load,
       // untainted canvas for capturePhoto/toBlob (see mjpegApiUrl).
-      img.src = mjpegApiUrl() + '/camera/live?t=' + encodeURIComponent(token);
+      var path = recordingId
+        ? '/camera/record/stream?recording_id=' + encodeURIComponent(recordingId) + '&t='
+        : '/camera/live?t=';
+      img.src = mjpegApiUrl() + path + encodeURIComponent(token);
     })();
     return true;
   }
@@ -674,7 +678,7 @@
         var imgDead = useMjpeg && (!m || !m.alive);
         var clientStalled = useMjpeg && m && m.frames > 0
             && Date.now() - (m.lastFrameMs || 0) > 8000;
-        if (!state.recording && (imgDead || (clientStalled && !monotonicAdvanced))) {
+        if (!state.recordingId && (imgDead || (clientStalled && !monotonicAdvanced))) {
           // Transient feed drop or genuinely dead stream: reconnect silently
           // with a freshly minted token, session stays live.
           invalidatePageBoundToken();
@@ -708,6 +712,7 @@
           // before declaring the camera unavailable.
           state.policyMisses = (state.policyMisses || 0) + 1;
           if (state.policyMisses <= 12) {
+            if (state.recordingId) return;
             var mm = state.mjpeg;
             if (!mm || !mm.alive || mm.frames === 0
                 || Date.now() - (mm.lastFrameMs || 0) > 4000) {
@@ -882,7 +887,8 @@
   }
 
   async function startRecording() {
-    if (state.recording || state.busy) return;
+    if (state.recordingId || state.busy || suspended || document.hidden) return;
+    var request = generation;
     if (!state.captureVerified || state.hardware !== 'present' ||
         !state.diagnostics || state.diagnostics.privacy_blocked !== false) {
       setStatus('Live camera and microphone permission required for video', 'error');
@@ -905,13 +911,18 @@
         return;
       }
     }
+    if (request !== generation || suspended || document.hidden || state.busy || state.recordingId) return;
     state.busy = true;
     setCaptureDisabled(true);
-    var res = await recordingPost('start', {});
+    var res = await recordingPost('start', { role: state.role });
     state.busy = false;
     if (!res.success) {
       setStatus('Video recording unavailable: ' + (res.detail || res.error || 'unknown'), 'error');
       setCaptureDisabled(!state.captureVerified);
+      return;
+    }
+    if (request !== generation || suspended || document.hidden) {
+      await recordingPost('stop', { recording_id: res.recording_id, discard: true });
       return;
     }
     // The bridge recorder owns its own root GStreamer pipeline.  Detach the
@@ -922,6 +933,7 @@
     state.recording = true;
     state.recordState = 'recording';
     state.recordingId = res.recording_id;
+    startMjpegPreview(state.recordingId);
     state.recordStart = Date.now();
     state.recordTimerId = setInterval(function () {
       var el = $('record-time');
@@ -944,6 +956,7 @@
   }
 
   async function stopRecording(discard) {
+    if (state.recordState === 'cancelling' || state.recordState === 'stopping') return;
     if (state.recordTimerId) { clearInterval(state.recordTimerId); state.recordTimerId = null; }
     var recId = state.recordingId;
     state.recording = false;
@@ -956,6 +969,10 @@
     var res = await recordingPost('stop', { recording_id: recId, discard: !!discard });
     state.recordingId = null;
     state.recordState = res.success ? 'completed' : (discard ? 'discarded' : 'failed');
+    if (discard) {
+      state.recordState = 'discarded';
+      return;
+    }
     if (res.success) {
       state.lastCapture = res.capture || null;
       toast(discard ? 'Recording discarded' : 'Video saved');
@@ -1107,8 +1124,11 @@
         // The host keeps the frame mounted while backgrounded; the preview
         // was torn down by suspend.  Re-open the real camera on resume.
         if (!state.recording && !state.recordingId && !state.mjpeg) {
-          checkHardware().then(function (status) {
-            if (status && status.privacy_blocked === false) startCamera();
+          // Another application can replace the provider while we are home.
+          // Refresh the role and generation before checking its fresh frames.
+          var resumeGeneration = generation;
+          loadRoles().then(function (ok) {
+            if (ok && resumeGeneration === generation && !suspended && !document.hidden) startCamera();
           });
         }
       }

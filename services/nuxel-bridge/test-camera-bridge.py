@@ -157,6 +157,22 @@ def check_recording_revocation(root):
     api = load("camera_rec_api", API_SRC)
     handler = object.__new__(api.BridgeAPIHandler)
     app = "org.nuxel.CameraPWA"
+    handler.headers = {}
+    handler.path = "/api/v1/camera/record/stream?recording_id=clip&t=page"
+    handler.client_address = ("127.0.0.1", 1)
+    with mock.patch.object(api.logger, "info") as info:
+        handler.log_message("%s", handler.path)
+        check("page" not in info.call_args.args[-1], "recording request log omits session token")
+    api.SESSION_TOKENS["page"] = {"app_id": app, "expires": api.time.time() + 60}
+    check(handler._camera_rec_identity(media=True)[0] == app and
+          handler._camera_rec_identity()[0] is None, "media session cannot issue recording controls")
+    handler.headers["Authorization"] = "Bearer invalid"
+    check(handler._camera_rec_identity(media=True)[0] is None, "invalid header never falls back to query")
+    handler.headers.clear()
+    api.SESSION_TOKENS["page"]["app_id"] = "org.nuxel.Photos"
+    check(handler._camera_rec_identity(media=True)[0] is None, "unrelated app cannot view recording")
+    api.SESSION_TOKENS["page"].update(app_id=app, expires=0)
+    check(handler._camera_rec_identity(media=True)[0] is None, "expired recording token fails closed")
     status = {"role": "front_aux", "success": True, "camera_present": True,
               "privacy_blocked": False}
     mic = {"success": True, "device": "microphone"}
