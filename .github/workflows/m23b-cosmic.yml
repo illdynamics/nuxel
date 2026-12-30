@@ -1,6 +1,12 @@
 name: M23B COSMIC hotplug candidate
 on:
   workflow_dispatch:
+    inputs:
+      runner:
+        type: choice
+        description: Native GitHub-hosted arm64 runner
+        options: [ubuntu-26.04-arm, ubuntu-24.04-arm]
+        default: ubuntu-26.04-arm
   push:
     branches: [cs/pwn-cam-m23]
     paths:
@@ -11,7 +17,7 @@ permissions:
 jobs:
   candidate:
     if: github.repository == 'illdynamics/nuxel' && github.ref == 'refs/heads/cs/pwn-cam-m23' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-cosmic]'))
-    runs-on: ubuntu-24.04-arm
+    runs-on: ${{ inputs.runner == 'ubuntu-24.04-arm' && 'ubuntu-24.04-arm' || 'ubuntu-26.04-arm' }}
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
