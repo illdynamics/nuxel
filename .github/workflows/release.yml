@@ -89,7 +89,8 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: false
+  # Supersede stale qualification builds, never interrupt a main publication.
+  cancel-in-progress: ${{ github.ref == 'refs/heads/cs/pwn-dual-final' }}
 
 jobs:
   prepare:
@@ -262,14 +263,18 @@ jobs:
         run: python3 tools/release/verify-installed-image.py --quiet --expected-version v0.9.70-beta
 
   candidate-tag:
-    name: create candidate tag
+    name: Check release mode and tag main
     needs: prepare
     if: ${{ needs.prepare.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     permissions:
       contents: write
     steps:
+      - name: Report qualification mode
+        if: needs.prepare.outputs.qualification == 'true'
+        run: echo "Qualification only. No tag will be created and no release will be published."
       - name: Checkout resolved source
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         uses: actions/checkout@v5
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
