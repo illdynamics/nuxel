@@ -105,6 +105,32 @@ class TestStore(TempStoreCase):
             self.store.revoke(app, "camera")
             sync.assert_called_once_with(app, "camera", False)
 
+    def test_camera_revoke_clears_previous_sessions(self):
+        app = "org.nuxel.CameraPWA"
+        tokens = ("camera:preview", "camera:capture")
+        for token in tokens:
+            self.store.grant(app, token, duration="session")
+        self.store.revoke(app, "camera")
+        for token in tokens:
+            self.assertFalse(self.store.is_granted(app, token))
+            self.assertNotIn(token, self.store.get_grants(app))
+            self.assertNotIn(token, self.store.get_state(app)["grants"])
+
+    def test_camera_bulk_revoke_sync(self):
+        app = "org.example.Camera"
+        self.store.grant(app, "camera")
+        with patch.object(self.store, "_sync_camera", side_effect=OSError) as sync:
+            with self.assertRaises(OSError):
+                self.store.revoke_all(app)
+            sync.assert_called_once_with(app, "camera", False)
+        self.assertTrue(self.store.is_denied(app, "camera"))
+        self.assertFalse(self.store.is_granted(app, "camera"))
+        with patch.object(self.store, "_sync_camera") as sync:
+            self.store.revoke_all(app)
+            sync.assert_called_once_with(app, "camera", False)
+            self.store.revoke_all(app)
+            self.assertEqual(sync.call_count, 1)
+
     def test_camera_portal_scope(self):
         app = "org.example.Camera"
         with patch("subprocess.run") as run, patch("os.path.isdir", return_value=True):

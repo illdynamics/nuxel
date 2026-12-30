@@ -717,6 +717,14 @@ class Store(object):
         state = self.get_state(app_id)
         state["grants"] = {}
         self.write_state(app_id, state)
+        # Revoke locally even if the portal is unavailable. On failure,
+        # retain a deny record so a retry still knows to sync this camera.
+        if "camera" in grants:
+            try:
+                self._sync_camera(app_id, "camera", False)
+            except (OSError, subprocess.SubprocessError):
+                self.write_grants(app_id, {"camera": {"decision": "deny", "reason": "portal-sync-failed"}})
+                raise
         self.audit("revoke-all", app_id, None, revoked=sorted(grants))
         return sorted(grants)
 
