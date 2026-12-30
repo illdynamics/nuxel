@@ -1,7 +1,7 @@
 # CAMAGEDDON — Authoritative Current State (single source of truth)
 
-**Last updated 2026-12-30. [M23B R9](mission23b-r9-final-acceptance.md) is incomplete.**
-The R9 matrix supersedes earlier camera results where retested.
+**Last updated 2026-12-30. [M23B R10](mission23b-r10-final-acceptance.md) is incomplete.**
+The R10 entry record and R9 matrix supersede earlier camera results where retested.
 
 ### Historical M22B R7 checkpoint
 
@@ -156,6 +156,19 @@ See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
 
 Six groups open. Snapshot recovery and concurrent revocation observed. Camera Web needs graphical retest after HTTP repair. No browser certification.
 See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
+
+## M23B R10 · 2026-12-30 · incomplete
+
+Entry verification on boot C confirmed branch/HEAD parity, runtime hashes,
+original permissions, provider idle and clean STREAMOFF. R10 closed no gate:
+the GitHub Actions incident still had Firefox 52828975942 and COSMIC
+52833503178 queued, and the handset's own 300 s idle timeout powered the
+display off at 23:34 CET (`IDLE_SCREEN_OFF`), locking the session behind a
+physical power press and normal owner unlock. COSMIC c6484af8 was re-staged
+and hash-verified at `/root/m23b-r10/`. No candidate installed, no reboot.
+Five gate groups remain open. See
+[R10 acceptance matrix](mission23b-r10-final-acceptance.md) and
+[R10 evidence](evidence/m23b-r10/README.md).
 
 ## M23B R9 · 2026-12-30 · incomplete
 
