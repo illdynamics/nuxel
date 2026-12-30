@@ -94,6 +94,18 @@ limitations are in the [matrix](../../mission23b-r9-final-acceptance.md).
   c29695e35d7a6ee97ccc63886437321c313c7d9625ec7ca8a60e129f959eefc0.
   rpmkeys verified Fedora key C6E7F081CF80E13146676E88829B606631645531 and
   payload and header digests. Preserved /root/m23b-r5/ff-core.zst.
+  Core SHA256 4b943cb50290874b5367e0a75aa29591cda9fcc7bf7b1703ab0db9db8d749a13.
+
+**Rollback transaction on C.** At 22:54:13 the stock RPM alone failed its
+transaction test. Installed openh264-2.6.0-2.fc43.aarch64 requires the
+matching Firefox plugin through a conditional Firefox dependency. Staged
+[mozilla-openh264-2.6.0-2.fc43.aarch64](https://codecs.fedoraproject.org/openh264/43/aarch64/Packages/m/mozilla-openh264-2.6.0-2.fc43.aarch64.rpm)
+under `/root/m23b-r9/firefox/` via fedora-cisco-openh264. SHA256
+5a70e8a72700da7682c10df130ed5172c81fc575c5c08d15d7ebf95eb826b3ae.
+Both Fedora signatures and payloads verified with `rpmkeys -Kv`.
+`rpm -U --test --replacepkgs "$rollback" "$plugin"` passed at 22:54:47.
+No package installed. Include the plugin in the candidate transaction
+test if still missing. Retest rollback with the candidate installed.
 
 ## Candidate builds
 
@@ -131,6 +143,35 @@ and [hotplug patch](cosmic-hotplug.patch) SHA256
 0aa0688f42d6fa23432e25cedfccc6f58ad7746aa7265c71fa1b6e8993e7f4d1.
 Only directly enumerated devices require visible V4L2 paths. Recheck
 authorized PipeWire hotplug, revocation and exit before accepting a candidate.
+
+### Local COSMIC build on 30 December
+
+Both Actions jobs still had null runner IDs at 21:56 UTC during the
+[assignment incident](https://stspg.io/8nth7qgx66br). Built c6484af8 locally
+on Fedora Cloud Base Generic 43-1.6 aarch64, image SHA256
+66031aea9ec61e6d0d5bba12b9454e80ca94e8a79c913d37ded4c60311705b8b.
+Used cosmic-build.sh through dependency and source download. After a
+rofiles-fuse failure, kept all work on one 9 GiB tmpfs and resumed with
+`dbus-run-session -- flatpak-builder --disable-rofiles-fuse --disable-download --user --repo=repo --default-branch=m23b-r9 --jobs=3 build io.github.cosmic_utils.camera.yml`.
+Same bundle and checksum commands. No runtime sandbox change. Builder
+1.4.12, Cosmic.BaseApp 5a5f5541eb0f, SDK 26.08 c97f9dacf1df,
+Rust 0002a00855ac, LLVM 92292d06ff5e, Platform c7ee145b703a.
+
+| Local artifact | SHA256 or OSTree revision |
+|---|---|
+| Generated manifest | 5ff53bb855a330d7b95ebf5947466a75ab93632ddc3b6bad3113f644bbdbe302 |
+| Patched src/app/mod.rs | 927714fd2a97a3f5a6d2f0096946beb49fc5abe7b46242e17826b150cc6340c4 |
+| Build log build5.log | 29f334a204fadad1cdd3ad825cbbe794cfba2991c7aa80fdd28a02d539294d32 |
+| Dependencies | df6c87968b7ce7cd64a7a60f6fcacc412e211f5a0b48d2beffc26d47d875f661 |
+| Bundle | 140d0af70587f4e6280eba6f1491df5b92d6f6e7db2306b13bb49da4846faf78 |
+| m23b-r9 ref | 77670cff748dc25814714a89a19a22e97f104544185fe18f450e0541ea4922f8 |
+| Installed bin/camera | 7e77585ddf60670586b42073a7711c853a192c7c0b8abdfe2a635c9eb5630769 |
+
+Verified with fetch-candidate.py's verify_files and handset sha256sum.
+Private build cache on the Mac at `~/Library/Caches/nuxel/m23b-r9/cosmic-77670cff/`.
+C 22:57 user bundle install and binary comparison passed. Only DRI in
+devices, system stable c290b236dd35 unchanged. Physical results are
+tracked separately in the acceptance rows.
 
 ### Artifact verification
 
