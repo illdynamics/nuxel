@@ -39,3 +39,13 @@ clients without roles. No physical rerun with additional role metadata.
 Global blocked startup exited 1 with "camera privacy policy blocks capture",
 no verified marker. Exact policy restored. Provider restarted with Panfrost,
 12 RAW DMA-BUF exports at pitch 3648 and idle STREAMOFF. Session remains locked.
+
+## Runtime manifest alignment
+
+The packaged approval file still named build #18. Replaced with the exact
+approved handset #2 manifest after runtime verify_loaded() checked the kernel,
+config, overlay, four loaded module identities and five firmware hashes.
+Preserved build #18 in evidence/m23b-r7/runtime-approved-build18.json.
+The offline M24A extended 2L4, 3J1 and 3M3 containers under pwn/s5k-firmware-out
+remain separate. Do not mix them with the #2 approval. No firmware or kernel
+changes on the device.
