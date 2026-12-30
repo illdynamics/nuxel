@@ -1,0 +1,120 @@
+# M23B R9 build and runtime manifest
+
+2026-12-30 CET · SM-G975F beyond2lte rev26 · cs/pwn-cam-m23.
+[Acceptance rows](../../mission23b-r9-final-acceptance.md) use the identifiers below.
+Owner HEAD 426062e1 directly follows 1c0a4cb1. R8 history retained.
+No media, credentials or application decisions are bundled.
+
+## Handset
+
+All observed boots ran 4.14.253-g73727632c863-dirty #2. The boot ID changed
+between sessions. No reboot, flash or kernel replacement initiated here.
+
+| ID | Boot |
+|---|---|
+| A | c39a3506-d40b-4632-832e-36a56d028812 |
+| B | d3a24ab8-053b-408b-97c6-3a81624ec7be |
+| C | 1b38090c-cfdf-412d-8529-3ed6101d1bcf |
+
+PASS · verify_loaded in /usr/lib/nuxel/nuxel-camera-runtime checked kernel,
+config, overlay, four modules and five sensor artifacts. Approved manifest
+/etc/nuxel/camera/runtime-approved.json SHA256
+852fd36f2ca86a6a411aa5ef96287f8f8d94742e44101cc634b3d8a968c392d1.
+Global production camera.json unblocked, SHA256
+8be2e3e586db36cb81c88df5c35f08f0ddebb1710375152ff3aa68a366684f97.
+At C 21:21:07 the grant and state copies for CameraPWA, Snapshot and COSMIC
+matched all six /root/m23b-r8 originals via cmp. XDG devices/camera host yes,
+Snapshot no, COSMIC yes. Only the normal supervised runtime and ISP remained.
+
+### Installed files
+
+Paths relative to /usr. SHA256 measured on C. Source is the named commit
+or its retained predecessor. See [R8](../m23b-r8/README.md) for preimages.
+
+| Source | File | SHA256 |
+|---|---|---|
+| c003e9e6, 309086e4 | lib/nuxel/nuxel-permissions/nuxel-permd.py | bbc1c252350fc532329d2f03d289ccd608426436567a6814791d7c81eb86b20d |
+| 309086e4 merged CLI | bin/nuxel-permd.py | 0e82529f6708a3c7e8c6189b6d692f222a4748fbae653186f9194d3c93319e50 |
+| 3bb0ba39, ea03a04d | share/wireplumber/scripts/client/access-portal.lua | a3ec746f182d3539eab09ab402b8667d2e813f3a84d8311b7b3f55258b6dedd5 |
+| 3bb0ba39 | share/wireplumber/scripts/linking/find-explicit-target.lua | 8faf5fbc08c1057ecb4d2dc451e9258e119cc5a5b3d903513c5776f7e7337c4c |
+| 4c502c6f | lib/nuxel/nuxel-camera-switch-role | a2baad03faac2c14353358fe194ba81826e28c143c1228277dc52af566ab8c03 |
+| 50edb1f3 | lib/nuxel/nuxel-camera-runtime | cff6551f713f25b185d6c5ec578993824b3df2454fd1e7275e37e75e682b7b78 |
+| 50edb1f3 | libexec/nuxel/nuxel_camera_provider.py | 15bcbbc01c2a962fdf3559ea40dd817c9f45c6b202e4ca401647b0e38aff02b1 |
+| ea03a04d merged GTK | lib/nuxel/nuxel-camera-native/nuxel_camera_native.py | 70fd06eae5ee1c5cbd0ce6c3d95078c719f73c639f226327d06741197bea42f9 |
+| abe71787 | lib/nuxel/nuxel-bridge/bridge.py | 62b171d8e505b13bfb4ad9c57871c666a05dd8b4032985a067b8e0e1bd578065 |
+| f1a1f19c, abe71787, 09b1d8fd, 6112b8e0 merged API | lib/nuxel/nuxel-bridge/api.py | cd383ecc5d025a0ef1cf9ee46f7e5733e5a504eef00d940f5f6a6c6dad38acd7 |
+| R8 retained | libexec/nuxel/nuxel-camera-preview-stream.py | 994ebde20b954ccf717c22b1643e79709aadc3fba561d97328bc698edf89afbc |
+| 6112b8e0 | share/nuxel/pwa/nuxel-apps/camera-gallery/js/camera.js | 61fb0a3398a9738189096e570675733e838c645d6186f217146d4e7914548918 |
+| 6112b8e0 | share/nuxel/pwa/nuxel-apps/camera-gallery/index.html | 91d546be0efc4e5f5e3ec520ed3f3f463acd68ff8cc29e5a35ec16682b68c315 |
+| 5f603546 | share/nuxel/pwa/nuxel-apps/camera-gallery/css/camera.css | 8bef2afd42dd9c2cded273fe789663e5b94183e15402317e5b82c8a1ac961def |
+
+PASS · camera merge reproduction at dd9688b5. Run from repository root with
+full history. Copy /root/m23b-r9/pwa/api.py.orig and /root/m23b-r9/native.orig
+and the two installed files by basename into a private snapshot directory.
+Run `python3 docs/camera/evidence/m23b-r9/verify-runtime.py "$snapshot"`.
+Use merge-cli.py with /root/m23b-r9/cli-before-revoke.py and a scratch output
+path and compare against bin/nuxel-permd.py. The CLI keeps legacy non-camera
+revoke behavior. API source SHA256
+78e03d31cf8e745431c108bd1014885959c69051e6886dc2d3dd895888c28150.
+The R8 API base preserves hardware management, lock controls, recorder
+authorization, WAV and media path guards. The installed bridge and web assets
+match source. GTK source SHA256
+17e64f00f45ee7862a1d9cb60651132cfde29343a612226fe68ab068df7dcfea.
+Only portal and stream lifecycle hunks went into the installed R8 GTK app.
+Its older mode, preferences, mirror and role UI remain. Tests here cover that
+installed variant. No blanket whole-file or undeployed UI qualification.
+
+### Applications
+
+* Snapshot 51.0 stable ea4d2863b3936e46ae3706adedbf5bf5f02e6be2ec9b68e65c0fc97f567994fe.
+  COSMIC 1.12.0 stable c290b236dd354eb6db1e76830578d545df152d78448e7261eafc44f86d00a906.
+  System Flathub apps, launched with `--nodevice=all --device=dri`.
+* Chrome 157.0.8103.50-1.aarch64 /opt/google/chrome/chrome SHA256
+  65eab00291754ed6202768bef157dde14215c5dd4ea2e48d7a0738706ad0e388.
+  [Local browser page](webrtc.html) dd9688b5 SHA256
+  2b666aaa1a827df724257eb2c7057f7cd8984c6b64faf54f66ee97ba1ee2155f.
+  Serve only that file at http://127.0.0.1:18743/ on the handset. Compare
+  presented frames and media time with the linked sensor, changing verified
+  frame hashes and kernel model. Stop tracks and server after testing.
+* Fedora firefox-157.0.1-1.fc43.aarch64 /usr/lib64/firefox/libxul.so SHA256
+  690a871da5b99163bf0f3d48b4f84ee848212b1477b3c5a55ef1f1394ade4338.
+  [R8 rollback](../m23b-r8/README.md) retained under /root/m23b-r8, RPM SHA256
+  c29695e35d7a6ee97ccc63886437321c313c7d9625ec7ca8a60e129f959eefc0.
+  rpmkeys verified Fedora key C6E7F081CF80E13146676E88829B606631645531 and
+  payload and header digests. Preserved /root/m23b-r5/ff-core.zst.
+
+## Candidate builds
+
+Use [Firefox workflow](../../../../.github/workflows/m23b-firefox.yml) and
+[build.sh](build.sh) on native ubuntu-24.04-arm in Fedora 43. The workflow
+supports manual dispatch and an explicit branch push marker when the recipe
+changes before registration on the default branch. No release or tag.
+[Dist-git](https://src.fedoraproject.org/rpms/firefox/tree/1465e7dfc36e96ec3825c12f3dbed41c426e080d)
+157.0.1-1.fc43, SHA512 lookaside sources, 6039a90a spec patch and R7 listener
+patch checked with zero fuzz. Patched pipewire.cc SHA256
+04b8b7d29cf6fb9672f25b5dac55ca481335a28403a0cb8a7992093102c1f71b.
+The race checker stays enabled. Candidate RPMs are local builds without
+Fedora signatures. Check commit, artifact SHA256SUMS, actual metadata,
+requires and rpm upgrade transaction test before any installation.
+
+| Source and Actions log | Result | Observation |
+|---|---|---|
+| [e8a70a53](https://github.com/illdynamics/nuxel/actions/runs/52755268305) | FAIL | Cargo 1.100 lock mismatch with Fedora vendored anyhow. Pipeline masked failure. No RPM. |
+| [db8f112f](https://github.com/illdynamics/nuxel/actions/runs/52756186573) | FAIL | Signed Koji Rust 1.98.1, pipefail and artifact guard. SIGKILL in single-unit gkrust after 89 min, missing libxul. Build log SHA256 a93a549d1be4307bc41698e19af8440a29b8cb357f4fb8cd352d0599ceaeaa39. |
+| [ff893bef](https://github.com/illdynamics/nuxel/actions/runs/52828975942) | BLOCKED | 24 GiB runner swap, cgroup diagnostics, propagate mach status. Waiting for ARM64 assignment. |
+| [1fe3c96b](https://github.com/illdynamics/nuxel/actions/runs/52831998720) | BLOCKED | Separate COSMIC test branch. Waiting for ARM64 assignment. |
+
+Second runner had 113 GiB free after SDK cleanup, 109 GiB after dependencies.
+Lowest sampled free space 98,983,817,216 bytes, measured consumption
+21,602,279,424 bytes through failure. Final peak unknown. Fedora image digest
+sha256:f01112b9a1f1d0504ad962d9adfa401425033f8ab067e0a821904ebdde5b8ca5.
+The retry preserves compiler settings and removes the status-masking pipe
+in the spec. Logs, package list, toolchain hashes and storage samples are
+in each run's artifact when produced.
+
+[cosmic-build.sh](cosmic-build.sh) uses Flathub adad094191f6c5e0c29c6ca34e775b4ed0809616,
+[upstream v1.12.0](https://github.com/cosmic-ext-orbit/cosmic-ext-camera/blob/2647ea3e58052b3fa38fd152ac5def39b59ab53b/src/app/mod.rs#L1363-L1386)
+and [hotplug patch](cosmic-hotplug.patch) SHA256
+0aa0688f42d6fa23432e25cedfccc6f58ad7746aa7265c71fa1b6e8993e7f4d1.
+Only directly enumerated devices require visible V4L2 paths. Recheck
+authorized PipeWire hotplug, revocation and exit before accepting a candidate.

@@ -360,3 +360,8 @@ See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
 
 8daa71e1 records CLI synchronization and isolation. f1a1f19c adds live preview enforcement. 6039a90a pins the unbuilt Firefox candidate.
 See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
+
+## M23B R9 · 2026-12-30 · incomplete
+
+R9 runs on cs/pwn-cam-m23 above owner 426062e1. Access policy 3bb0ba39, role identity 4c502c6f, GTK ea03a04d, Camera Web 6112b8e0 and native shutdown 50edb1f3 were deployed. Both external candidates remain unqualified.
+See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).

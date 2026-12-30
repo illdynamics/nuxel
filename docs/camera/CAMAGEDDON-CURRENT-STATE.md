@@ -1,6 +1,9 @@
 # CAMAGEDDON — Authoritative Current State (single source of truth)
 
-**Last updated: 2026-12-28 (M22B R7 offline checkpoint; physical status remains at R6).**
+**Last updated 2026-12-30. [M23B R9](mission23b-r9-final-acceptance.md) is incomplete.**
+The R9 matrix supersedes earlier camera results where retested.
+
+### Historical M22B R7 checkpoint
 
 R7 source adds an opt-in GPU-to-MemFd path and a resumable RAW gate runner;
 neither has been deployed or physically qualified. Both known handset SSH
@@ -153,3 +156,8 @@ See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
 
 Six groups open. Snapshot recovery and concurrent revocation observed. Camera Web needs graphical retest after HTTP repair. No browser certification.
 See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
+
+## M23B R9 · 2026-12-30 · incomplete
+
+Privacy passed on the tested paths. All five sensors streamed through GTK. Five groups remain open. No integration handover.
+See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).

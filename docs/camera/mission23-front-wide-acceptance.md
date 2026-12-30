@@ -577,3 +577,8 @@ See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
 
 The R8 matrix supersedes R7 for non-power acceptance. Gates 1, 2, 5 and 6 blocked. Gates 3 and 4 failed their last graphical runs.
 See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
+
+## M23B R9 · 2026-12-30 · incomplete
+
+R9 supersedes the R8 gate summary. Gate 1 PASS, 2 FAIL, 3 BLOCKED, 4 FAIL, 5 BLOCKED, 6 BLOCKED. Front auxiliary remains the production label.
+See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).

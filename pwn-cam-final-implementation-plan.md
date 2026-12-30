@@ -1390,3 +1390,8 @@ See the [R7 checkpoint and gate matrix](docs/camera/mission23b-r7-checkpoint.md)
 
 Use the R8 evidence for Snapshot recovery. Finish reverse isolation, saved handedness and GUI regressions after unlock. Build the pinned Firefox candidate on Fedora ARM64. Keep integration blocked.
 See the [R8 acceptance matrix](docs/camera/mission23b-r8-final-acceptance.md).
+
+## M23B R9 · 2026-12-30 · incomplete
+
+Keep M23B open. Reuse tested isolation, five physical identities and unaffected R6 endurance. Resolve the COSMIC rescan, absolute geometry and browser gates before final regression sign-off.
+See the [R9 acceptance matrix](docs/camera/mission23b-r9-final-acceptance.md).

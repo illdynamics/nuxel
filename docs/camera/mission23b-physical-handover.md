@@ -309,3 +309,8 @@ See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
 
 Resume on an unlocked production session. Verify Camera Web first after the restored handler, then finish native isolation, browser and affected regression rows. Restore front_main and original decisions.
 See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
+
+## M23B R9 · 2026-12-30 · incomplete
+
+Verify boot, decisions and front_main idle on entry. Remaining work includes the restricted COSMIC hotplug candidate, a known upright word for saved-image checks, owner Chrome setup and both browser matrices. Preserve the signed R8 rollback. See the manifest before deploying anything.
+See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).
