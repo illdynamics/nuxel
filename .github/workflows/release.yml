@@ -183,15 +183,21 @@ jobs:
                 "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$tag")"
               case "$code" in
                 200)
-                  if python3 -c 'import json,sys; sys.exit(0 if not json.load(open(sys.argv[1]))["draft"] else 1)' "$response"; then
-                    echo "::notice::published release $tag already exists; skipping build"
+                  if jq -e --arg tag "$tag" '
+                    (.draft == false) and
+                    ((["nuxel-\($tag)-beyond2lte.tar.gz", "nuxel-\($tag)-beyond1ltexx.tar.gz",
+                       "SHA256SUMS.txt", "INSTALLED-IMAGES.json", "nuxel-installed-s10plus-boot.img.gz",
+                       "nuxel-installed-s10plus-userspace-files.txt.gz"] -
+                      [.assets[] | select(.state == "uploaded" and .size > 0) | .name]) == [])
+                  ' "$response" >/dev/null; then
+                    echo "::notice::complete dual-device release $tag already exists; skipping build"
                     skip="true"
                   elif [ "$tagged_commit" != "$source_sha" ]; then
-                    echo "::error::unpublished tag $tag points to $tagged_commit; bump VERSION or recover the original tag"; exit 1
+                    echo "::error::incomplete or unpublished tag $tag points to $tagged_commit; bump VERSION or recover the original tag"; exit 1
                   fi ;;
                 404)
                   if [ "$tagged_commit" != "$source_sha" ]; then
-                    echo "::error::unpublished tag $tag points to $tagged_commit; bump VERSION or recover the original tag"; exit 1
+                    echo "::error::incomplete or unpublished tag $tag points to $tagged_commit; bump VERSION or recover the original tag"; exit 1
                   fi ;;
                 *) echo "::error::release lookup returned HTTP $code"; exit 1 ;;
               esac
