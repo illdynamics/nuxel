@@ -73,6 +73,34 @@ end
 assert(not allowed(video) and allowed(other))
 grants["org.example.Direct"]={"yes"}
 assert(allowed(video))
+local host = client(9)
+table.insert(clients_om.items, host)
+local props = host.properties
+local capture = stream(9,"Video")
+props["pipewire.access.portal.media_roles"] = nil
+props["pipewire.access"] = "unrestricted"
+props["application.name"] = "nuxel-isp"
+for _, uid in ipairs({"1000", "unknown"}) do
+  props["pipewire.sec.uid"] = uid
+  updateClientPermissions(host, grants)
+  assert(host.permissions[42] == "-" and not host.permissions[9])
+  assert(not allowed(capture))
+end
+props["pipewire.sec.uid"] = "0"
+host.permissions = {}
+updateClientPermissions(host, grants)
+assert(not host.permissions[42] and allowed(capture))
+props["pipewire.sec.uid"] = "1000"
+props["pipewire.access.portal.app_id"] = ""
+grants[""] = {"yes"}
+assert(not allowed(capture))
+props["pipewire.access.portal.media_roles"] = "Screen"
+assert(not allowed(capture))
+props["pipewire.access.portal.media_roles"] = "Screen, Camera"
+updateClientPermissions(host, grants)
+assert(host.permissions[42]=="all" and allowed(capture))
+props["pipewire.sec.flatpak"] = "true"
+assert(not allowed(capture))
 store.permissions = nil
 assert(not allowed(video) and not allowed(other))
 print("Camera access and relink tests passed")

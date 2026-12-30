@@ -98,9 +98,16 @@ function updateClientPermissions (client, permissions)
     return
   end
   if props["pipewire.access.portal.is_portal"] == "yes" then return end
-  if roles and (parseMediaRoles (roles) & MEDIA_ROLE_CAMERA) ~= 0 then
+  if aid ~= nil and roles and (parseMediaRoles (roles) & MEDIA_ROLE_CAMERA) ~= 0 then
     local ok = aid ~= nil and hasPermission (permissions, aid, "yes")
     setPermissions (client, ok, ok)
+  elseif tonumber (props["pipewire.sec.uid"]) ~= 0 or aid or roles or
+      props["pipewire.access"] == "portal" then
+    -- A host client has no application decision. Deny only the camera
+    -- source. Audio and screen sharing on the same core must keep working.
+    for node in nodes_om:iterate () do
+      client:update_permissions { [node["bound-id"]] = "-" }
+    end
   end
 end
 

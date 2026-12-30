@@ -259,9 +259,14 @@ SimpleEventHook {
       local props = client.properties
       local direct = props["pipewire.sec.flatpak"] == "true"
       local aid = props["pipewire.access.portal.app_id"]
-      if not direct and not aid and props["pipewire.access"] ~= "portal" and
-          not props["pipewire.access.portal.media_roles"] then return end
-      if not (direct and aid == "") and portal_camera_allowed (client) then return end
+      local roles = props["pipewire.access.portal.media_roles"]
+      -- Only the privileged camera services may consume without a portal
+      -- identity. Use the server's peer credentials on either socket.
+      if not direct and not aid and not roles and props["pipewire.access"] ~= "portal"
+          and tonumber (props["pipewire.sec.uid"]) == 0 then return end
+      local camera = roles and ("," .. roles:gsub ("%s+", ",") .. ","):find (",Camera,", 1, true)
+      if (direct and aid and aid ~= "" or not direct and camera)
+          and portal_camera_allowed (client) then return end
     end
     event:set_data ("target", nil)
     log:notice (si, "Nuxel camera link denied")
