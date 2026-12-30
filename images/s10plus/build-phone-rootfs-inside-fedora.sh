@@ -26,7 +26,7 @@ trap 'rm -f "$OUT" "$OUT.sha256"' ERR
 # A dependency error must abort, rather than emitting a deceptive bare /etc tree.
 # PWNAGE-54000: nuxel-contacts / nuxel-messages / nuxel-dialer are compiled
 # from repo sources into the image and need the GTK4 + libadwaita headers.
-dnf -y install e2fsprogs findutils coreutils file rpm shadow-utils acl python3 python3-pip python3-pillow \
+dnf -y install tar gzip e2fsprogs findutils coreutils file rpm shadow-utils acl python3 python3-pip python3-pillow \
     gcc gcc-c++ cmake make pkgconf-pkg-config kernel-headers \
     wayland-devel wayland-protocols-devel \
     gtk3-devel webkit2gtk4.1-devel alsa-lib-devel git openssl \
@@ -1224,16 +1224,19 @@ for service in nuxel-bridge nuxel-portal nuxel-notifications; do
 done
 # PenGuru CPU runtime, service and public download trust. No model weights or
 # private keys are included. The static services remain OFF until owner opt-in.
-# Parallelism for the native (qemu-emulated aarch64) C/C++ builds below. The
-# GitHub runner exports NUXEL_BUILD_JOBS (6), because the old default of -j2
-# made whisper.cpp + llama.cpp take ~2h and ran the whole S10+ job into its 6h
-# timeout (run 48553832400). Local/direct runs fall back to a safe default the
-# build scripts compute themselves (min(nproc, 4)).
-if [ -n "${NUXEL_BUILD_JOBS:-}" ]; then
-    export NUXEL_BUILD_JOBS
+# CI compiles both CPU workers once on native ARM64. Local builds remain standalone.
+if [[ "${NUXEL_USE_RUNTIME:-0}" == 1 ]]; then
+    tar -xzf /runtime.tar.gz -C /tmp
+    (cd /tmp && sha256sum --strict -c speech.sha256)
+    (cd /tmp/penguru-runtime && sha256sum --strict -c SHA256SUMS)
+    test -x /tmp/speech/whisper-cli
+    test -x /tmp/penguru-runtime/penguru-llama-worker
+    install -d "$STAGE/opt/nuxel-speech"
+    cp -a /tmp/speech/. "$STAGE/opt/nuxel-speech/"
+else
+    bash /nuxel/services/nuxel-penguru/tools/build-speech.sh "$STAGE/opt/nuxel-speech" /tmp/penguru-whisper-source
+    bash /nuxel/services/nuxel-penguru/tools/build-runtime.sh /tmp/penguru-runtime /tmp/penguru-llama-source
 fi
-bash /nuxel/services/nuxel-penguru/tools/build-speech.sh "$STAGE/opt/nuxel-speech" /tmp/penguru-whisper-source
-bash /nuxel/services/nuxel-penguru/tools/build-runtime.sh /tmp/penguru-runtime /tmp/penguru-llama-source
 install -d "$STAGE/opt/nuxel-llama" "$STAGE/opt/nuxel-penguru" \
     "$STAGE/etc/nuxel/penguru" "$STAGE/usr/share/nuxel-penguru/manifests"
 cp -a /tmp/penguru-runtime/*.so* "$STAGE/opt/nuxel-llama/"

@@ -2,6 +2,10 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+**v0.9.92-beta — Galaxy S10 and S10+ release.** Both phones share a native
+ARM64 build of the PenGuru workers. One publisher verifies both archives and
+produces a combined checksum list. See the [release and recovery guide](docs/release/0.9.92-dual.md).
+
 **v0.9.91-beta — dual-device Exynos qualification.** The release pipeline now
 qualifies both Samsung targets — Galaxy S10+ (`beyond2lte`, SM-G975F) and
 Galaxy S10 (`beyond1ltexx`, SM-G973F) — from `main`, including revision-specific

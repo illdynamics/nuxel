@@ -193,14 +193,15 @@ fi
     done < "${OUT_DIR}/.manifest"
     if [[ -f "${OUT_DIR}/INSTALLED-IMAGES.json" ]]; then
         echo
-        echo "## Exact image installed on the phone"
+        echo "## Historical S10+ handset capture"
         echo
-        echo "The release also ships the BOOT image read back from the owner's"
+        echo "These files record an earlier installation on the owner's"
         echo "Samsung Galaxy S10+ (SM-G975F), byte-for-byte:"
         echo
         python3 - "${OUT_DIR}/INSTALLED-IMAGES.json" <<'PYJSON'
 import json, sys
 m = json.load(open(sys.argv[1], encoding="utf-8"))
+print("Captured version: `%s`. For historical comparison only." % m["source"]["installed_version"])
 b = m.get("installed_boot_image", {})
 u = m.get("installed_userspace_manifest", {})
 print("- `%s` — the installed boot image" % b.get("file", "nuxel-installed-s10plus-boot.img.gz"))

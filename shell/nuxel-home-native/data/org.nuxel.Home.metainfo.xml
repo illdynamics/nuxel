@@ -47,6 +47,14 @@
   </screenshots>
 
   <releases>
+    <release version="0.9.92-beta" date="2026-12-30">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.92-beta</url>
+      <description><p>Build the Galaxy S10 and S10+ together and publish one verified checksum list.</p></description>
+    </release>
+    <release version="0.9.92-beta" date="2026-12-30">
+      <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.92-beta</url>
+      <description><p>Build the Galaxy S10 and S10+ together and publish one verified checksum list.</p></description>
+    </release>
     <release version="0.9.91-beta" date="2026-12-11">
       <url>https://github.com/illdynamics/nuxel/releases/tag/v0.9.91-beta</url>
       <description>

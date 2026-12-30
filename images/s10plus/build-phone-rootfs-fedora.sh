@@ -38,7 +38,12 @@ echo "[nuxel] Fedora 43 aarch64 mobile image -> $OUT ($MB MiB)"
 # Pass the kbase-GPU requirement through to the container.  Without this the
 # inside-Fedora builder only *warns* that the pinned Mesa/wlroots set is absent
 # and ships an llvmpipe image while the caller believes it enforced the gate.
-podman run --rm --platform linux/arm64 --user root \
+runtime_args=()
+if [[ -n "${NUXEL_RUNTIME_ARCHIVE:-}" ]]; then
+  test -s "$NUXEL_RUNTIME_ARCHIVE"
+  runtime_args+=(--mount "type=bind,source=$NUXEL_RUNTIME_ARCHIVE,target=/runtime.tar.gz,readonly" -e NUXEL_USE_RUNTIME=1)
+fi
+podman run --rm --platform linux/arm64 --user root "${runtime_args[@]}" \
   --mount "type=bind,source=$ROOT,target=/nuxel,readonly" \
   --mount "type=bind,source=$OUTDIR,target=/deliver" \
   -e "NUXEL_DEVICE=$DEVICE" -e "NUXEL_IMAGE_NAME=$NAME" -e "NUXEL_IMAGE_MB=$MB" \
