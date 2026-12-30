@@ -1426,6 +1426,15 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         retired = self._retire_camera_live_helpers('org.nuxel.CameraPWA')
         self._send_json({'success': True, 'retired': retired})
 
+    def _camera_preview_allowed(self, app_id):
+        grant = self._call_bridge('CheckPermission', app_id, 'camera:capture')
+        if not isinstance(grant, dict) or grant.get('granted') is not True:
+            return False
+        status = self._call_bridge('CameraStatus', app_id)
+        return (isinstance(status, dict) and status.get('success') is True
+                and status.get('camera_present') is True
+                and status.get('privacy_blocked') is False)
+
     def _send_camera_live_stream(self):
         """Mission 14 live preview: MJPEG multipart/x-mixed-replace streamed
         from the provider's real processed PipeWire source.
@@ -1509,12 +1518,22 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self.send_header('Access-Control-Allow-Origin', cors_origin)
         self.end_headers()
         try:
+            # A viewfinder can outlive the original grant. Bound the wait
+            # even when the producer stalls so revocation retires it too.
+            import select
             deadline = time.monotonic() + 900
+            recheck = time.monotonic() + 0.5
             while time.monotonic() < deadline:
-                chunk = proc.stdout.read(65536)
-                if not chunk:
-                    break
-                self.wfile.write(chunk)
+                ready, _, _ = select.select([proc.stdout], [], [], 0.25)
+                if time.monotonic() >= recheck:
+                    if not self._camera_preview_allowed(app_id):
+                        break
+                    recheck = time.monotonic() + 0.5
+                if ready:
+                    chunk = proc.stdout.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
             try:
                 self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):

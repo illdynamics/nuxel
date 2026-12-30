@@ -17,6 +17,7 @@ import shutil
 import sys
 import tempfile
 import types
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRIDGE_SRC = os.path.join(HERE, "src", "bridge.py")
@@ -123,6 +124,35 @@ def load(module_name, path):
     return mod
 
 
+def check_preview_revocation(root):
+    # A stalled subprocess supplies no media. Revocation must still stop it.
+    api = load("camera_api_under_test", API_SRC)
+    handler = object.__new__(api.BridgeAPIHandler)
+    app = "org.nuxel.CameraPWA"
+    handler._session_token = lambda: {"app_id": app}
+    handler.headers = {}
+    handler.send_response = handler.send_header = handler.end_headers = mock.Mock()
+    handler.wfile = mock.Mock()
+    helper = os.path.join(root, "silent.py")
+    with open(helper, "w") as out:
+        out.write("import time\ntime.sleep(4)\n")
+    status = {"success": True, "camera_present": True, "privacy_blocked": False}
+    for reason in ({"granted": False}, {"error": "unavailable"},
+                   dict(status, privacy_blocked=True)):
+        replies = [{"granted": True}, status]
+        if "privacy_blocked" in reason:
+            replies.append({"granted": True})
+        replies.append(reason)
+        handler._call_bridge = mock.Mock(side_effect=replies)
+        with mock.patch.dict(os.environ, NUXEL_CAMERA_PREVIEW_HELPER=helper):
+            handler._send_camera_live_stream()
+        calls = handler._call_bridge.call_args_list
+        check(len(calls) == len(replies) and
+              calls[2] == mock.call("CheckPermission", app, "camera:capture")
+              and not handler._CAM_LIVE_HELPERS and not handler.wfile.write.called,
+              "stalled preview releases on policy change %r" % reason)
+
+
 def main() -> int:
     install_stubs()
     sys.path.insert(0, os.path.join(HERE, "src"))
@@ -136,6 +166,7 @@ def main() -> int:
         json.dump({"blocked": False}, fh)
     os.environ["NUXEL_CAMERA_POLICY"] = policy
     try:
+        check_preview_revocation(root)
         bridge = load("bridge_under_test", BRIDGE_SRC)
         svc = bridge.NuxelBridgeService(None, "/org/nuxel/Bridge")
 
