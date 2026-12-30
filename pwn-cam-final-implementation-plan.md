@@ -1376,3 +1376,12 @@ correct) — the earlier "unresponsive" verdict was taken in a dark scene
 (3J1/2L4 comparators equally flat). Next: owner-lit stationary scene sweep,
 then optical coverage pair. Portal+PipeWire and Snapshot PASS; WebRTC
 blocked by Chrome environment. **MISSION_23_BLOCKED**, **MISSION_24B_READY=NO**.
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+Resume the privacy matrix after owner unlock, then verify both independent
+apps and production PWA. Build and test the Firefox listener removal change
+with adequate storage. Verify Chrome with an unlocked keyring and actual
+permission prompts. Complete affected physical regressions before integration.
+See the [R7 checkpoint and gate matrix](docs/camera/mission23b-r7-checkpoint.md).

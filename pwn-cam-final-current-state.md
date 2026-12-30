@@ -2297,3 +2297,11 @@ scene). Portal+PipeWire and GNOME Snapshot (both front roles) are newly
 coverage UNKNOWN (Front auxiliary retained). **MISSION_23B_NON_POWER_GATES_COMPLETE=NO**,
 **M23B_READY_FOR_M18B_INTEGRATION=NO**, **MISSION_24B_READY=NO**,
 **MISSION_23_BLOCKED**. Detail: `docs/camera/mission23-front-wide-acceptance.md` (R3 section).
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+R7 deployed Flatpak permission synchronization and camera link checks.
+Global disable refused startup. Normal session locked. Native application
+recovery, production PWA, both browsers and final physical regressions open.
+See the [R7 checkpoint and gate matrix](docs/camera/mission23b-r7-checkpoint.md).

@@ -561,3 +561,14 @@ Front auxiliary retained), browser/WebRTC (environment blocker), and M18B
 power persistence (pending). **MISSION_23B_NON_POWER_GATES_COMPLETE=NO**,
 **M23B_READY_FOR_M18B_INTEGRATION=NO**, **MISSION_24B_READY=NO**,
 **MISSION_23_BLOCKED**.
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+The independent app capture evidence stands. COSMIC direct revocation stopped
+video at sequence 599. Both denied launches stayed idle. Snapshot recovery
+produced a new generation but sustained preview and active revocation remain
+unproven. Saved orientation and mirror checks remain open for both apps.
+Keep Front auxiliary. R6 qualified exposure and gain, angular FOV remains
+unknown and artistic calibration belongs to M12.
+See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).

@@ -141,3 +141,11 @@ invalid — whole scene dark; driver control path proven correct by
 instrumented trace), optical coverage/FOV UNKNOWN (keep **Front auxiliary**),
 browser/WebRTC not passed (Chrome GPU/keyring environment crash), PWA UI
 not completed, and M18B power persistence pending. **MISSION_24B_READY=NO**.
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+M24B remains parked. Build #2 uses the verified M23B approval. Keep the
+extended offline firmware and preserved #18 manifest separate. No power
+qualification or M18B integration readiness.
+See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).

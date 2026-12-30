@@ -140,3 +140,11 @@ fresh temp root (two install defects fixed); reference runtime DTBO built
 `docs/camera/mission23a-r3-checkpoint.md`,
 `docs/camera/mission23a-r3-build-manifest.md`. Handset access 0;
 `PHYSICAL_TESTS_RUN=0`; M23B remains NOT RUN.
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+Build #2 verified loaded. R6 endurance retained. R7 has partial physical
+privacy evidence. Production GUI locked, browser video unqualified. M18B
+integration remains blocked.
+See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).

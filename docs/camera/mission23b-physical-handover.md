@@ -295,3 +295,12 @@ degrees UNKNOWN (no invented angles). Mirror config identical (mirror=true, ccw)
 on both roles; GUI-level preview/save mirror verification folded into gate 5.
 Evidence: `docs/camera/evidence/m23b-r6/` (PNG pair + comparator result + metas);
 RAW originals on device `/root/m23b-r6/`.
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+Resume after normal owner unlock. R6 manual compositor stopped, production
+launcher locked. Snapshot has a canonical deny and XDG no. COSMIC retains
+its original grant. Recheck active revocation, per-app isolation and recovery
+before the PWA and browser runs. Provider idle STREAMOFF on build #2.
+See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).

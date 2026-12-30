@@ -3956,3 +3956,12 @@ flash **0**; TWRP **0**; boot-partition writes **0**.
   (idle STOP); nuxel-wayland active; temp diagnostic servers/profiles killed.
 - During provider streaming with no consumer, `nuxel-isp` ran ~90-100 % CPU
   and host load ~15; after idle stop load dropped; no reboot/thermal trip.
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+ff4925ba → c97addc1 → aaeaa494 → b4313d55. Permission suite 30/30,
+provider 14/14 on target, portal and Lua checks passed. Global policy restored,
+STREAMOFF, same boot. Firefox teardown overlap localized and Chrome guest
+navigation verified. No browser camera pass.
+See the [R7 checkpoint and gate matrix](docs/camera/mission23b-r7-checkpoint.md).
