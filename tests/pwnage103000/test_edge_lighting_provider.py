@@ -45,7 +45,7 @@ check('default screen mode is screen_on; enabled means edge lighting', cfg['scre
 check('DND + reduced motion respected by default',
       cfg['respect_dnd'] is True and cfg['respect_reduced_motion'] is True)
 cap = st['capability']
-check('all eleven effects reported supported', cap['effects_supported'] == list(elp.EFFECTS))
+check('all 21 effects reported supported', cap['effects_supported'] == list(elp.EFFECTS))
 check('screen_off/always are reported unavailable with a display-stack reason',
       [m['available'] for m in cap['screen_modes'] if m['id'] in ('screen_off', 'always')] == [False, False]
       and 'NOT_SUPPORTED_BY_CURRENT_DISPLAY_STACK' in
@@ -79,7 +79,11 @@ check('a new provider instance reads the saved settings',
       r2['config']['effect'] == 'heart' and r2['config']['color'] == '#ff6b6b'
       and r2['config']['duration_ms'] == 2400)
 p = provider()
-check('unknown effect is refused', p.update({'effect': 'laser'})['success'] is False)
+for effect in elp.EFFECTS:
+    check('saved preset survives reload: ' + effect,
+          p.update({'effect': effect})['success'] and provider().status()['config']['effect'] == effect)
+p.update({'effect': cfg['effect']})
+check('unknown effect is refused', p.update({'effect': 'unknown-effect'})['success'] is False)
 check('bad colour is refused', p.update({'color_mode': 'custom', 'color': 'red'})['success'] is False)
 check('duration is clamped into 600..6000',
       600 <= p.update({'duration_ms': 999999})['config']['duration_ms'] <= 6000)

@@ -3,7 +3,7 @@
  *
  * WHAT THIS IS
  *   A DOM overlay on the curved AMOLED display.  One reusable root, one
- *   cancellable animation lifecycle, eight S10-style effects.  It is NOT a
+ *   cancellable animation lifecycle, S10-style effects.  It is NOT a
  *   physical notification LED (the S10+ has none), never touches the camera
  *   flash, never writes the framebuffer and never mutates notification state.
  *
@@ -23,7 +23,7 @@
  * REDUCED MOTION
  *   The system `prefers-reduced-motion` media query and the Nuxel motion
  *   preference (NuxelTheme.motion(): system|full|reduced|off) are honoured.
- *   Reduced motion shows a short static edge pulse; `off` shows nothing.
+ *   Reduced motion freezes the selected scene or suppresses it per preference.
  *
  * The module is DOM-light enough to be unit-tested in node: the effect registry,
  * settings normalisation and the recognizer primitives are pure functions.
@@ -35,11 +35,14 @@
   // Subtle cyan/blue fallback ONLY when the live theme exposes no accent token
   // (theme.css defines --nx-accent; this is never used as a forked effect colour).
   var DEFAULT_ACCENT = '#63f0bd';
-  var EFFECTS = ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage'];
+  var EFFECTS = ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage',
+    'nebula', 'comet', 'plasma', 'prism', 'blizzard', 'solar', 'sonar', 'tidal', 'laser', 'embers'];
   var EFFECT_LABELS = {
     basic: 'Basic', wave: 'Wave', bubble: 'Bubble', multicolor: 'Multicolor',
     heart: 'Heart', fireworks: 'Fireworks', eclipse: 'Eclipse', echo: 'Echo',
-    aurora: 'Aurora', meteor: 'Meteor', voltage: 'Voltage'
+    aurora: 'Aurora', meteor: 'Meteor', voltage: 'Voltage',
+    nebula: 'Nebula', comet: 'Comet', plasma: 'Plasma', prism: 'Prism', blizzard: 'Blizzard',
+    solar: 'Solar', sonar: 'Sonar', tidal: 'Tidal', laser: 'Laser', embers: 'Embers'
   };
   var DEFAULTS = {
     enabled: true, notify_enabled: true, calls_enabled: true, sms_enabled: true, effect: 'wave', color_mode: 'theme', color: null,
@@ -171,6 +174,16 @@
     switch (effect) {
       case 'aurora':
       case 'meteor':
+      case 'nebula':
+      case 'comet':
+      case 'plasma':
+      case 'prism':
+      case 'blizzard':
+      case 'solar':
+      case 'sonar':
+      case 'tidal':
+      case 'laser':
+      case 'embers':
       case 'voltage': spec.elements = 2; spec.gradient = true; break;
       case 'basic': spec.elements = 2; break;                               // one band per side
       case 'wave': spec.elements = 6; spec.particles = 6; break;            // 3 traces per side
@@ -412,7 +425,7 @@
       layer.classList.toggle('edge-static', staticOnly);
       // Force one style flush so animations start from a known initial frame.
       void layer.offsetWidth;
-      if (!staticOnly) layer.classList.add('edge-running');
+      layer.classList.add('edge-running');
       var timer = setTimeout(function () { stop('complete'); }, duration + 60);
       var desc = {
         effect: effect, seq: meta && meta.seq == null ? null : meta.seq,

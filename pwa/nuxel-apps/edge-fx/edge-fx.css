@@ -85,3 +85,24 @@ label.check input { width: 18px; height: 18px; accent-color: var(--nx-primary, #
 .fx-aurora i { background: linear-gradient(155deg, #854cff, #36ffda, #458aff); }
 .fx-meteor i { background: linear-gradient(transparent, var(--nx-accent, #63f0bd) 80%, white); transform: rotate(30deg) scaleX(.4); }
 .fx-voltage i { background: repeating-linear-gradient(155deg, var(--nx-accent, #63f0bd) 0 4px, white 5px, transparent 6px 8px); }
+
+.fx-nebula i,
+.fx-comet i,
+.fx-plasma i,
+.fx-prism i,
+.fx-blizzard i,
+.fx-solar i,
+.fx-sonar i,
+.fx-tidal i,
+.fx-laser i,
+.fx-embers i { inset: 4px 34%; border-radius: 8px; }
+.fx-nebula i { background: linear-gradient(165deg, transparent, #632cff, var(--nx-accent, #63f0bd), #ff65ce, #4421ad, transparent); }
+.fx-comet i { background: linear-gradient(transparent 8%, white 11%, var(--nx-accent, #63f0bd) 17%, transparent 48%, white 51%, #53ffdd 55%, transparent 92%); }
+.fx-plasma i { background: repeating-linear-gradient(30deg, #6614cf, var(--nx-accent, #63f0bd) 4%, white 5%, #ff409b 7%, #6614cf 12%); }
+.fx-prism i { background: linear-gradient(transparent, #ff487a, #ffca55, #55ffd4, var(--nx-accent, #63f0bd), #854cff, transparent); }
+.fx-blizzard i { background: repeating-linear-gradient(115deg, transparent 0% 3%, #aafaff 4%, white 5%, var(--nx-accent, #63f0bd) 6%, transparent 9%); }
+.fx-solar i { background: linear-gradient(transparent 12%, #ed4220, #ffb523, white 49%, var(--nx-accent, #63f0bd) 51%, #ffb523, #ed4220, transparent 88%); }
+.fx-sonar i { background: repeating-linear-gradient(transparent 0% 9%, var(--nx-accent, #63f0bd) 14%, white 15%, transparent 16%); }
+.fx-tidal i { background: linear-gradient(transparent, #093bfb, var(--nx-accent, #63f0bd), #40ffda, transparent 49%, #40ffda, var(--nx-accent, #63f0bd), #093bfb, transparent); }
+.fx-laser i { background: linear-gradient(transparent 36%, var(--nx-accent, #63f0bd) 46%, white 49% 51%, var(--nx-accent, #63f0bd) 54%, transparent 64%); }
+.fx-embers i { background: repeating-linear-gradient(160deg, transparent 0% 5%, #ff4624 8%, #ffcf52 9%, var(--nx-accent, #63f0bd) 10%, transparent 13%); }

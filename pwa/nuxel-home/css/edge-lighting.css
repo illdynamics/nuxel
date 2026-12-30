@@ -233,19 +233,96 @@
   25%, 75% { opacity: var(--edge-alpha); transform: scaleY(1); }
   50% { opacity: var(--edge-alpha); transform: scaleY(.6) translateY(-15%); }
 }
-/* Particle-only effects also need a visible band in reduced motion. */
-.edge-static .edge-band { background: var(--edge-color); opacity: var(--edge-alpha); animation: edge-static-pulse 850ms ease-in-out both; }
-.edge-static .edge-particle { display: none; }
-@keyframes edge-static-pulse {
-  0%   { opacity: 0; }
-  25%  { opacity: var(--edge-alpha); }
-  75%  { opacity: var(--edge-alpha); }
-  100% { opacity: 0; }
+.edge-running .edge-fx-nebula {
+  background: linear-gradient(165deg, transparent, #632cff, var(--edge-color), #ff65ce, #4421ad, transparent);
+  animation: edge-drift var(--edge-duration) ease-in-out both;
 }
-@media (prefers-reduced-motion: reduce) {
-  .edge-running .edge-fx-basic, .edge-running .edge-wave-trace, .edge-running .edge-bubble,
-  .edge-running .edge-fx-multicolor, .edge-running .edge-heart, .edge-running .edge-spark,
-  .edge-running .edge-crescent, .edge-running .edge-echo-band { animation-duration: 120ms; }
+.edge-running .edge-fx-comet {
+  background: linear-gradient(transparent 8%, white 11%, var(--edge-color) 17%, transparent 48%, white 51%, #53ffdd 55%, transparent 92%);
+  animation: edge-rise var(--edge-duration) ease-in-out both;
+}
+.edge-running .edge-fx-plasma {
+  background: repeating-linear-gradient(30deg, #6614cf, var(--edge-color) 4%, white 5%, #ff409b 7%, #6614cf 12%);
+  animation: edge-surge var(--edge-duration) ease-in-out both;
+}
+.edge-running .edge-fx-prism {
+  background: linear-gradient(transparent, #ff487a, #ffca55, #55ffd4, var(--edge-color), #854cff, transparent);
+  animation: edge-split var(--edge-duration) ease-in-out both;
+}
+.edge-running .edge-fx-blizzard {
+  background: repeating-linear-gradient(115deg, transparent 0% 3%, #aafaff 4%, white 5%, var(--edge-color) 6%, transparent 9%);
+  animation: edge-fall var(--edge-duration) ease-in-out both;
+}
+.edge-running .edge-fx-solar {
+  background: linear-gradient(transparent 12%, #ed4220, #ffb523, white 49%, var(--edge-color) 51%, #ffb523, #ed4220, transparent 88%);
+  animation: edge-burst var(--edge-duration) ease-in-out both;
+}
+.edge-running .edge-fx-sonar {
+  background: repeating-linear-gradient(transparent 0% 9%, var(--edge-color) 14%, white 15%, transparent 16%);
+  animation: edge-burst var(--edge-duration) ease-in-out both;
+}
+.edge-running .edge-fx-tidal {
+  background: linear-gradient(transparent, #093bfb, var(--edge-color), #40ffda, transparent 49%, #40ffda, var(--edge-color), #093bfb, transparent);
+  animation: edge-drift var(--edge-duration) ease-in-out both;
+}
+.edge-running .edge-fx-laser {
+  background: linear-gradient(transparent 36%, var(--edge-color) 46%, white 49% 51%, var(--edge-color) 54%, transparent 64%);
+  animation: edge-scan var(--edge-duration) ease-in-out both;
+}
+.edge-running .edge-fx-embers {
+  background: repeating-linear-gradient(160deg, transparent 0% 5%, #ff4624 8%, #ffcf52 9%, var(--edge-color) 10%, transparent 13%);
+  animation: edge-rise var(--edge-duration) ease-in-out both;
+}
+@keyframes edge-drift {
+  0%, 100% { opacity: 0; transform: translateY(28%) scaleY(.5); }
+  35% { opacity: var(--edge-alpha); transform: translateY(-18%) scaleY(1.3); }
+  70% { opacity: var(--edge-alpha); transform: translateY(8%) scaleY(.85); }
+}
+@keyframes edge-rise {
+  0% { opacity: 0; transform: translateY(95%); }
+  20%, 80% { opacity: var(--edge-alpha); }
+  100% { opacity: 0; transform: translateY(-95%); }
+}
+@keyframes edge-fall {
+  0% { opacity: 0; transform: translateY(-95%); }
+  20%, 80% { opacity: var(--edge-alpha); }
+  100% { opacity: 0; transform: translateY(95%); }
+}
+@keyframes edge-surge {
+  0%, 100% { opacity: 0; transform: scaleX(.1); }
+  25%, 75% { opacity: var(--edge-alpha); transform: scaleX(1.4) translateY(-12%); }
+  50% { opacity: var(--edge-alpha); transform: scaleX(.7) translateY(12%); }
+}
+.edge-side-right .edge-fx-prism { animation-direction: reverse; }
+@keyframes edge-split {
+  0% { opacity: 0; transform: translateY(-70%) scaleY(.3); }
+  45%, 55% { opacity: var(--edge-alpha); transform: scaleY(1.15); }
+  100% { opacity: 0; transform: translateY(70%) scaleY(.3); }
+}
+@keyframes edge-burst {
+  0% { opacity: 0; transform: scaleY(.04); }
+  30% { opacity: var(--edge-alpha); transform: scaleY(.65); }
+  70% { opacity: var(--edge-alpha); transform: scaleY(1.3); }
+  100% { opacity: 0; transform: scaleY(1.8); }
+}
+@keyframes edge-scan {
+  0%, 100% { opacity: 0; transform: translateY(-55%); }
+  15%, 85% { opacity: var(--edge-alpha); }
+  50% { opacity: var(--edge-alpha); transform: translateY(43%); }
+}
+
+/* Freeze a visible frame of the selected preset, including particle-only
+   scenes. Only the layer fades. The controller resolves system and app motion. */
+.edge-static.edge-running .edge-band,
+.edge-static.edge-running .edge-particle {
+  animation-duration: 1s;
+  animation-delay: -450ms;
+  animation-play-state: paused;
+}
+.edge-static { animation: edge-static-pulse var(--edge-duration) ease-in-out both; }
+@keyframes edge-static-pulse {
+  0%, 100% { opacity: 0; }
+  25%, 75% { opacity: 1; }
 }
 
 /* ============================ Edge Panel ================================ */

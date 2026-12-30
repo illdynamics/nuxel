@@ -18,7 +18,8 @@
   "source_mode": "all",
   "allowed_apps": [],
   "blocked_apps": [],
-  "effects": ["basic", "wave", "bubble", "multicolor", "heart", "fireworks", "eclipse", "echo", "aurora", "meteor", "voltage"],
+  "effects": ["basic", "wave", "bubble", "multicolor", "heart", "fireworks", "eclipse", "echo", "aurora", "meteor", "voltage",
+    "nebula", "comet", "plasma", "prism", "blizzard", "solar", "sonar", "tidal", "laser", "embers"],
   "screen_modes_supported": ["screen_on"],
   "screen_modes_unavailable": {
     "screen_off": "NOT_SUPPORTED_BY_CURRENT_DISPLAY_STACK: no edge-only low-power render path while the panel is blanked",

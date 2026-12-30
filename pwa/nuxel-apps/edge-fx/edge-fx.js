@@ -14,10 +14,13 @@
  */
 (function () {
   'use strict';
-  var FALLBACK_EFFECTS = ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage'];
+  var FALLBACK_EFFECTS = ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage',
+    'nebula', 'comet', 'plasma', 'prism', 'blizzard', 'solar', 'sonar', 'tidal', 'laser', 'embers'];
   var LABELS = { basic: 'Basic', wave: 'Wave', bubble: 'Bubble', multicolor: 'Multicolor',
                  heart: 'Heart', fireworks: 'Fireworks', eclipse: 'Eclipse', echo: 'Echo',
-    aurora: 'Aurora', meteor: 'Meteor', voltage: 'Voltage' };
+    aurora: 'Aurora', meteor: 'Meteor', voltage: 'Voltage',
+    nebula: 'Nebula', comet: 'Comet', plasma: 'Plasma', prism: 'Prism', blizzard: 'Blizzard',
+    solar: 'Solar', sonar: 'Sonar', tidal: 'Tidal', laser: 'Laser', embers: 'Embers' };
   var PRESETS = ['#63f0bd', '#4aa8ff', '#ffb454', '#ff6b6b', '#c77dff', '#ffffff', '#ff8fab'];
   var APP_ID = 'nuxel-edge-fx';
   var START_URL = '/pwa/nuxel-apps/edge-fx/index.html';

@@ -63,7 +63,8 @@ DEFAULT_APP_REGISTRY = "/etc/nuxel/app-registry/app_registry.json"
 SCHEMA_VERSION = 1
 EFFECTS: Tuple[str, ...] = ("basic", "wave", "bubble", "multicolor",
                             "heart", "fireworks", "eclipse", "echo",
-                            "aurora", "meteor", "voltage")
+                            "aurora", "meteor", "voltage",
+                            "nebula", "comet", "plasma", "prism", "blizzard", "solar", "sonar", "tidal", "laser", "embers")
 WIDTHS: Tuple[str, ...] = ("thin", "medium", "wide")
 TRANSPARENCIES: Tuple[str, ...] = ("low", "medium", "high")
 SCREEN_MODES: Tuple[str, ...] = ("screen_on",)          # only proven mode

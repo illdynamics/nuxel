@@ -9,7 +9,9 @@
   var capEl = document.getElementById('edge-lighting-capability');
   var LABELS = { basic: 'Basic', wave: 'Wave', bubble: 'Bubble', multicolor: 'Multicolor',
                  heart: 'Heart', fireworks: 'Fireworks', eclipse: 'Eclipse', echo: 'Echo',
-    aurora: 'Aurora', meteor: 'Meteor', voltage: 'Voltage' };
+    aurora: 'Aurora', meteor: 'Meteor', voltage: 'Voltage',
+    nebula: 'Nebula', comet: 'Comet', plasma: 'Plasma', prism: 'Prism', blizzard: 'Blizzard',
+    solar: 'Solar', sonar: 'Sonar', tidal: 'Tidal', laser: 'Laser', embers: 'Embers' };
 
   function bridge() { return window.NuxelBridge; }
   function call(ns, verb, params) {
@@ -73,7 +75,7 @@
       return m.id + '=' + (m.available ? 'available' : 'unavailable');
     }).join(', ');
     capEl.textContent = 'AMOLED display effect, not a physical LED. Screen modes: ' + modes +
-      '. Reduced motion uses a short static pulse.';
+      '. Reduced motion uses a still frame of the selected effect.';
   }
 
   function refresh() {

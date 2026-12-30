@@ -43,8 +43,9 @@ out.lifecycleExplicitOn = api.normaliseSettings({ lifecycle: { screen_off: true 
 console.log(JSON.stringify(out));
 """)
 
-check('eleven S10-style effects are registered in order',
-      res['effects'] == ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage'],
+check('21 S10-style effects are registered in order',
+      res['effects'] == ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage',
+    'nebula', 'comet', 'plasma', 'prism', 'blizzard', 'solar', 'sonar', 'tidal', 'laser', 'embers'],
       res['effects'])
 check('every effect has a human label', sorted(res['labels']) == sorted(res['effects']), res['labels'])
 check('persisted default effect is Wave', res['normalised']['effect'] == 'wave' and res['defaults']['effect'] == 'wave')
@@ -66,7 +67,7 @@ check('app colour mode uses a real registry colour only', res['appReal'] == '#ab
 check('app colour mode never invents a colour', res['appMissing'] == '#3beaa1')
 check('invalid theme accent falls back to the documented accent', res['invalidAccent'] == '#63f0bd')
 check('unsupported screen mode is clamped to screen_on', res['screenModeForced'] == 'screen_on')
-check('all eleven effects produce a scene spec', all(res['specs'][e] for e in res['effects']), res['specs'])
+check('all 21 effects produce a scene spec', all(res['specs'][e] for e in res['effects']), res['specs'])
 check('particle budget stays small (<= 10 per frame)',
       all((s['particles'] + s['elements']) <= 12 for s in res['specs'].values()), res['specs'])
 check('unknown effect has no scene', res['unknownSpec'] is None)
@@ -88,6 +89,8 @@ check('css marks the overlay pointer-events none', 'pointer-events: none' in css
 check('css keeps will-change scoped to animated particles', 'will-change' in css and 'edge-running' in css)
 check('css does not animate a box-shadow or blur filter',
       '@keyframes edge-basic-in' in css and 'filter: blur' not in css)
-check('css has a reduced-motion alternative', '@media (prefers-reduced-motion: reduce)' in css)
+check('reduced motion holds a frame of the selected bands and particles',
+      '.edge-static.edge-running .edge-band' in css and '.edge-static.edge-running .edge-particle' in css
+      and 'animation-play-state: paused' in css and 'animation-delay: -450ms' in css)
 
 finish('PWNAGE-103000 edge lighting engine')

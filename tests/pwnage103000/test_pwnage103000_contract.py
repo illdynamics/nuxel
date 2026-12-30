@@ -131,8 +131,9 @@ check('Settings links to Edge FX', 'edge-lighting-open' in settings_html)
 pol = json.loads((ROOT / 'configs/nuxel/edge-lighting/edge-lighting.json').read_text())
 check('shipped policy default is Wave/theme/1800ms',
       pol['effect'] == 'wave' and pol['color_mode'] == 'theme' and pol['duration_ms'] == 1800)
-check('shipped policy lists all eleven effects',
-      pol['effects'] == ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage'])
+check('shipped policy lists all 21 effects',
+      pol['effects'] == ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage',
+    'nebula', 'comet', 'plasma', 'prism', 'blizzard', 'solar', 'sonar', 'tidal', 'laser', 'embers'])
 check('shipped policy advertises only screen_on', pol['screen_modes_supported'] == ['screen_on'])
 
 finish('PWNAGE-103000 contract')
