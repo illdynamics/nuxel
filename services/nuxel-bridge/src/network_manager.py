@@ -599,11 +599,16 @@ def _hotspot_call(verb: str, ssid: str = "", password: str = "") -> Dict[str, An
         return {"success": False, "error": "nuxel-hotspot helper is not installed",
                 "error_code": "HOTSPOT_TOOL_MISSING"}
     argv = [tool, verb]
+    payload = None
     if verb == "start":
-        argv += ["--ssid", ssid, "--password", password]
-    # The helper polls for the uplink (up to ~30 s) and waits out slow daemon
-    # starts at boot; the Quick Settings tile bounds its own call below this.
-    proc = _run(argv, timeout=90)
+        argv.append("--credentials-stdin")
+        payload = json.dumps([ssid, password])
+    # The HTTP service has ProtectSystem=strict. Run only the installed
+    # helper outside its mount namespace. Keep secrets out of argv/journald.
+    if verb != "status" and os.path.isdir("/run/systemd/system"):
+        argv = ["/usr/bin/systemd-run", "--quiet", "--wait", "--pipe", "--collect",
+                "--property=KillMode=process", *argv]
+    proc = _run(argv, timeout=90, input_text=payload)
     try:
         doc = json.loads(proc.stdout or "{}")
     except ValueError:
@@ -1108,6 +1113,8 @@ def handle(verb: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
         return zerotier_leave(params.get("network_id"))
     if verb == "zerotier-enabled":
         return zerotier_set_enabled(bool(params.get("enabled")))
+    if verb == "wifi-enabled":
+        return _hotspot_call("station-on" if params.get("enabled") else "station-off")
     if verb == "hotspot-status":
         return hotspot_status()
     if verb == "hotspot-start":

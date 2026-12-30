@@ -665,7 +665,9 @@ class NetworkManagerConnector:
         out = []
         for path in mgr.GetDevices():
             if self._device_type(path) == 2:
-                out.append(path)
+                _, props = self._device(path)
+                if str(props.Get(self.DEV_IFACE, 'Interface')) != 'wlan1':
+                    out.append(path)
         return out
 
     def _wifi_device(self):
@@ -925,6 +927,8 @@ class NetworkManagerConnector:
                 _, device_props = self._device(device_path)
                 interface = str(device_props.Get(self.DEV_IFACE, 'Interface'))
                 state = int(device_props.Get(self.DEV_IFACE, 'State'))
+                if interface == 'wlan0':
+                    wifi_enabled = wifi_enabled and device_props.Get(self.DEV_IFACE, 'Managed')
                 link = self._interface_link_facts(interface)
                 wifi_devices.append({
                     'interface': interface, 'state': state, 'path': device_path,
@@ -997,7 +1001,12 @@ class NetworkManagerConnector:
         try:
             self._refresh_proxy()
             props = dbus.Interface(self.nm_proxy, self.PROPS)
-            props.Set(self.NM_IFACE, 'WirelessEnabled', dbus.Boolean(bool(enabled)))
+            if os.path.exists('/sys/class/net/wlan0') and os.path.exists('/usr/libexec/nuxel/nuxel-hotspot'):
+                path = dbus.Interface(self.nm_proxy, self.NM_IFACE).GetDeviceByIpIface('wlan0')
+                _, station = self._device(path)
+                station.Set(self.DEV_IFACE, 'Managed', dbus.Boolean(bool(enabled)))
+            if enabled or not os.path.exists('/usr/libexec/nuxel/nuxel-hotspot'):
+                props.Set(self.NM_IFACE, 'WirelessEnabled', dbus.Boolean(bool(enabled)))
             status = self.get_status()
             if not status.get('available'):
                 return {'success': False, 'error': status.get('error', 'NetworkManager unavailable')}

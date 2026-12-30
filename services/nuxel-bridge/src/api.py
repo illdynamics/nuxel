@@ -7402,6 +7402,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                     'error_code': 'UNKNOWN_VERB'}
         if namespace == 'file-handlers':
             return self._file_handlers_rpc(app_id, verb, params)
+        # On the dual-vif phone the global radio switch also kills hostapd.
+        if (namespace == 'network' and verb == 'wifi-enabled'
+                and os.path.exists('/sys/class/net/wlan0')
+                and os.path.exists('/usr/libexec/nuxel/nuxel-hotspot')):
+            return self._network_manager_rpc(app_id, verb, params)
         if namespace == 'network' and verb in self.NETWORK_MANAGER_VERBS:
             return self._network_manager_rpc(app_id, verb, params)
         if namespace == 'downloader':

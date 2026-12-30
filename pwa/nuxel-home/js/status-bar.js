@@ -304,7 +304,7 @@ class StatusBar {
         this._pollSharingLinks();
         this._sharingPollTimer = setInterval(() => {
             if (!this._statusInactive()) this._pollSharingLinks();
-        }, 15000);
+        }, 5000);
 
         // Poll notifications from the same JSON source (canonical
         // /var/lib/nuxel/notifications.json surfaced via the bridge).
@@ -831,7 +831,7 @@ class StatusBar {
         // Hotspot: enabled + real associated-client count.
         try {
             const r = await read('network', 'hotspot-status');
-            const enabled = !!(r && r.success !== false && r.enabled);
+            const enabled = !!(r && r.success !== false && r.enabled && r.link_up !== false);
             const n = Number(r && r.clients);
             const connected = enabled && Number.isFinite(n) && n > 0;
             this.state.hotspot = StatusBar._sharingFace(enabled, connected);

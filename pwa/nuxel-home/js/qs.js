@@ -589,7 +589,7 @@ class QuickSettings {
         const CALL_TIMEOUT_MS = 4000;
         let enabled = false, supported = null, confirmed = false;
         let clients = 0;
-        let busySince = 0, tapInFlight = false;
+        let busySince = 0, tapInFlight = false, revision = 0;
         const paint = () => {
             const l = tile.querySelector('.qs-label'); if (!l) return;
             if (supported === false) {
@@ -637,7 +637,9 @@ class QuickSettings {
             if (tapInFlight || (tile.dataset.enabled === 'busy' && !stale)) return;
             const l = tile.querySelector('.qs-label');
             if (!confirmed && l) l.innerHTML = 'Hotspot<br>checking';
+            const request = ++revision;
             const r = await timed(bridge.call('network', 'hotspot-status', {}));
+            if (request !== revision || tapInFlight) return;
             if (r && r.success !== false) {
                 // A capability probe that says "unsupported" is only accepted
                 // once the helper has actually been asked; never latch "n/a"
@@ -669,6 +671,7 @@ class QuickSettings {
              * capability face must not lock the owner out of a working helper;
              * the provider answers definitively. */
             tapInFlight = true;
+            ++revision;
             busySince = Date.now();
             tile.dataset.enabled = 'busy';
             let res = null;
@@ -679,9 +682,17 @@ class QuickSettings {
                  * and only generates a fresh random passphrase for a first
                  * run (surfaced through the Quick Settings toast).  Never
                  * ship an owner secret in shipped JavaScript. */
+                // Another surface or the watchdog may have changed the AP.
+                const live = await timed(bridge.call('network', 'hotspot-status', {}));
+                if (!live || live.success === false || typeof live.enabled !== 'boolean') {
+                    this._osdNotice('Could not read hotspot state');
+                    return;
+                }
+                enabled = live.enabled;
+                confirmed = true;
                 res = enabled
-                    ? await timed(bridge.call('network', 'hotspot-stop', {}))
-                    : await timed(bridge.call('network', 'hotspot-start', {}));
+                    ? await timed(bridge.call('network', 'hotspot-stop', {}), 30000)
+                    : await timed(bridge.call('network', 'hotspot-start', {}), 30000);
                 const ok = !!(res && res.success !== false);
                 if (!ok) {
                     this._osdNotice('Hotspot failed: ' + ((res && (res.error || res.detail)) || 'not confirmed'));
@@ -701,17 +712,14 @@ class QuickSettings {
             } finally {
                 tapInFlight = false;
                 busySince = 0;
-                // Repaint a confirmed face even if the follow-up status call
-                // is slow; the sync below then corrects the client count.
-                if (confirmed) paint();
-                else if (res && res.success !== false) {
-                    const wasOn = enabled;
-                    enabled = wasOn ? false : true;
-                    clients = 0;
+                if (res && res.success === true) {
+                    enabled = !!res.enabled;
+                    clients = Number(res.clients) || 0;
                     supported = true;
                     confirmed = true;
-                    paint();
+                    window.statusBar?._pollSharingLinks?.();
                 }
+                if (confirmed) paint();
                 tile.dataset.enabled = confirmed ? (enabled ? 'true' : 'false') : 'unknown';
             }
             await _sync();
