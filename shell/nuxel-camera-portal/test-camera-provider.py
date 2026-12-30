@@ -10,9 +10,40 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from unittest import mock
+import subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nuxel_camera_provider as p  # noqa: E402
+
+
+class TestNativePrivacy(unittest.TestCase):
+    def test_loss_terminates_native_generation_and_clears_markers(self):
+        proc = mock.Mock()
+        proc.wait.side_effect = [subprocess.TimeoutExpired("isp", 0.2), 0]
+        proc.poll.return_value = None
+        with mock.patch.object(p, "privacy_blocked", side_effect=[False, False, True]), \
+                mock.patch.object(p, "_engine_argv", return_value=["isp"]), \
+                mock.patch.object(subprocess, "Popen", return_value=proc), \
+                mock.patch.object(p, "_ensure_capture_marker") as marker, \
+                mock.patch.object(p, "_set_role_marker") as role, \
+                mock.patch.object(p, "clear_verified_marker") as clear:
+            with self.assertRaises(p._PrivacyRevoked):
+                p._run_native_engine("isp", "node", 1, 1, "NV12", 0, {"role": "front_aux"}, 0)
+        proc.terminate.assert_called_once()
+        marker.assert_called_with(False)
+        role.assert_called_with(None)
+        self.assertEqual(clear.call_count, 2)
+
+    def test_restore_does_not_spend_crash_budget(self):
+        with mock.patch.object(p, "_run_native_engine",
+                               side_effect=[p._PrivacyRevoked, ({"frames": 0}, True, 0, "")]) as run, \
+                mock.patch.object(p, "privacy_blocked", side_effect=[True, False]), \
+                mock.patch.object(p.time, "sleep") as pause:
+            result = p._supervise_native_engine("isp", "node", 1, 1, "NV12", 0, {}, 0, "front_aux")
+        self.assertEqual(run.call_count, 2)
+        pause.assert_called_once_with(0.25)
+        self.assertEqual(result["restarts"], 0)
 
 
 class TestConstants(unittest.TestCase):

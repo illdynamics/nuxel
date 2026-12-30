@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import stat
 import struct
 import subprocess
@@ -587,6 +588,34 @@ def release_switch(lock, sensor):
         lock.close()
 
 
+def run_capture(command, lease):
+    """Keep the switch lease until the ISP has handled shutdown and exited."""
+    stopping = False
+
+    def request_stop(_sig, _frame):
+        nonlocal stopping
+        stopping = True
+
+    previous = {sig: signal.signal(sig, request_stop)
+                for sig in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        with subprocess.Popen(command, pass_fds=(lease.fileno(),)) as worker:
+            while not stopping:
+                try:
+                    return worker.wait(timeout=0.1)
+                except subprocess.TimeoutExpired:
+                    continue
+            worker.terminate()
+            try:
+                return worker.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                worker.kill()
+                return worker.wait()
+    finally:
+        for sig, old in previous.items():
+            signal.signal(sig, old)
+
+
 def switch_status():
     if not Path(SWITCH_MUTEX).exists():
         return {'busy': False, 'bound': _bound_sensors(), 'owner': switch_json()}
@@ -753,9 +782,9 @@ if __name__ == '__main__':
                 print(json.dumps({'sensor': args.switch, 'selected': True,
                                   'pid': os.getpid()}), flush=True)
                 if args.command:
-                    result = subprocess.run(args.command, pass_fds=(lease.fileno(),))
-                    if result.returncode:
-                        raise ValueError(f'capture worker exited {result.returncode}')
+                    rc = run_capture(args.command, lease)
+                    if rc:
+                        raise ValueError(f'capture worker exited {rc}')
             finally:
                 release_switch(lease, args.switch)
         elif args.apply:

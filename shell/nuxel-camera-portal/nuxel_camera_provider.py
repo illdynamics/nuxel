@@ -153,6 +153,10 @@ class _StopRequested(Exception):
     """Internal: a shutdown signal arrived; unwind cleanly."""
 
 
+class _PrivacyRevoked(Exception):
+    """Release the active generation and wait for permission to return."""
+
+
 def _read_json(path, default=None):
     try:
         with open(path, "rb") as fh:
@@ -1010,6 +1014,17 @@ def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
     return argv
 
 
+def _wait_for_engine(proc):
+    import subprocess
+    while not privacy_blocked():
+        try:
+            return proc.wait(timeout=0.2)
+        except subprocess.TimeoutExpired:
+            continue
+    # Unwind through the normal child termination and marker cleanup.
+    raise _PrivacyRevoked()
+
+
 def _run_native_engine(isp_bin, node_name, width, height, output_format,
                        orientation, calibration, frames, role=None):
     """Run one native engine generation and report honest results.
@@ -1033,10 +1048,12 @@ def _run_native_engine(isp_bin, node_name, width, height, output_format,
         # The engine's live logs (AE convergence, idle gating, frame stats)
         # stream straight into the provider journal; the final "isp:" stats
         # line is duplicated on stdout by the engine for post-exit parsing.
+        if privacy_blocked():
+            raise _PrivacyRevoked()
         proc = subprocess.Popen(argv, stdout=subprocess.PIPE,
                                 stderr=None)
         try:
-            proc.wait()
+            _wait_for_engine(proc)
         except _StopRequested:
             # SIGTERM/SIGINT arrived while the engine was streaming: shut the
             # child down cleanly and exit 0 (systemd must not mark the unit
@@ -1124,9 +1141,21 @@ def _supervise_native_engine(isp_bin, node_name, width, height, output_format,
     consecutive = 0
     restarts = 0
     while True:
-        stats, stopped, rc, err = _run_native_engine(
-            isp_bin, node_name, width, height, output_format, orientation,
-            calibration, frames, role)
+        try:
+            stats, stopped, rc, err = _run_native_engine(
+                isp_bin, node_name, width, height, output_format, orientation,
+                calibration, frames, role)
+        except _PrivacyRevoked:
+            if frames:
+                raise ProviderError("camera privacy interrupted capture")
+            print("camera privacy blocked, native engine released", file=sys.stderr, flush=True)
+            try:
+                while privacy_blocked():
+                    time.sleep(0.25)
+            except _StopRequested:
+                return {"frames": 0, "stopped_by_signal": True, "restarts": restarts}
+            print("camera privacy restored, reopening provider", file=sys.stderr, flush=True)
+            continue
         if stopped:
             stats["restarts"] = restarts
             return stats
