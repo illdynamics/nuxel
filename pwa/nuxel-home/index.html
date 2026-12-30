@@ -305,10 +305,20 @@
     <div id="lockscreen" class="lockscreen" aria-label="Nuxel locked">
         <div class="lockscreen-wallpaper" aria-hidden="true"></div>
         <div class="lockscreen-meta">
-            <div class="lockscreen-time" id="lockscreen-time">--:--</div>
+            <div class="lockscreen-time" id="lockscreen-time"></div>
             <div class="lockscreen-date" id="lockscreen-date"></div>
-            <div class="lockscreen-battery" id="lockscreen-battery">—%</div>
+            <div class="lockscreen-battery" id="lockscreen-battery"></div>
         </div>
+        <script>
+        // Paint the same local time and date as _updateClock before Home loads.
+        (function () {
+            const now = new Date();
+            document.getElementById('lockscreen-time').textContent =
+                now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            document.getElementById('lockscreen-date').textContent =
+                now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+        })();
+        </script>
         <div class="lockscreen-handle-wrap" id="lockscreen-handle-wrap">
             <!-- The outer container owns pointer capture and the drag transform.
                  The inner image carries only the decorative idle wiggle, so the
@@ -319,7 +329,7 @@
                      src="/assets/nuxel-lockhead.png?v=a45" alt=""
                      draggable="false" aria-hidden="true">
             </div>
-            <div class="lockscreen-hint" id="lockscreen-hint" aria-hidden="true">Checking unlock method…</div>
+            <div class="lockscreen-hint" id="lockscreen-hint" aria-hidden="true"></div>
         </div>
         <div class="lockscreen-indicators" id="lockscreen-indicators"
              role="status" aria-label="Device status"
