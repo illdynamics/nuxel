@@ -28,7 +28,7 @@ Snapshot no, COSMIC yes. Only the normal supervised runtime and ISP remained.
 
 ### Installed files
 
-Paths relative to /usr. SHA256 measured on C. Source is the named commit
+Paths relative to /usr. SHA256 measured on C. Later rows supersede earlier copies. Source is the named commit
 or its retained predecessor. See [R8](../m23b-r8/README.md) for preimages.
 
 | Source | File | SHA256 |
@@ -46,6 +46,8 @@ or its retained predecessor. See [R8](../m23b-r8/README.md) for preimages.
 | R8 retained | libexec/nuxel/nuxel-camera-preview-stream.py | 994ebde20b954ccf717c22b1643e79709aadc3fba561d97328bc698edf89afbc |
 | 6112b8e0 | share/nuxel/pwa/nuxel-apps/camera-gallery/js/camera.js | 61fb0a3398a9738189096e570675733e838c645d6186f217146d4e7914548918 |
 | 6112b8e0 | share/nuxel/pwa/nuxel-apps/camera-gallery/index.html | 91d546be0efc4e5f5e3ec520ed3f3f463acd68ff8cc29e5a35ec16682b68c315 |
+| f8da3bca | share/nuxel/pwa/nuxel-apps/camera-gallery/js/camera.js | 08583ff723e411e20afb3067cff7d28b033696942e2258bc8e85c55f4dbb0387 |
+| f8da3bca | share/nuxel/pwa/nuxel-apps/camera-gallery/index.html | a7292a80b0486819636070f81a1a87e0c42276010de810326315b2ae1cf5ad80 |
 | 5f603546 | share/nuxel/pwa/nuxel-apps/camera-gallery/css/camera.css | 8bef2afd42dd9c2cded273fe789663e5b94183e15402317e5b82c8a1ac961def |
 
 PASS · camera merge reproduction at dd9688b5. Run from repository root with
@@ -63,6 +65,16 @@ match source. GTK source SHA256
 Only portal and stream lifecycle hunks went into the installed R8 GTK app.
 Its older mode, preferences, mirror and role UI remain. Tests here cover that
 installed variant. No blanket whole-file or undeployed UI qualification.
+
+At 22:33 on C the 14 entry files matched, including the two 6112b8e0
+web files. Reproduced API, GTK and CLI merges from the original bases.
+At 22:46:30 both preimages were checked again, backed up under
+`/root/m23b-r9/photo/` and replaced atomically per file with f8da3bca.
+Verified matching hashes and relaunched Camera Web from Home.
+The offline pixel comparison used the two 14:48 and 14:59 PWA JPEGs,
+Chrome canvas with willReadFrequently, the bundled preference resolver
+and all four preview/photo choices. The two new physical photos and
+limitations are in the [matrix](../../mission23b-r9-final-acceptance.md).
 
 ### Applications
 

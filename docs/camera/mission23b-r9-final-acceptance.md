@@ -12,7 +12,7 @@ where indicated.
 |---|---|---|---|
 | 1 Privacy | PASS | A–C, 8daa71e1, c003e9e6, 3bb0ba39, 309086e4, ea03a04d, 50edb1f3 | Tested production policy and clients below. Recheck any changed consumer. |
 | 2 Native applications | FAIL | B/C, 3bb0ba39, ea03a04d, stable Flatpaks | Intermittent COSMIC disconnect. Absolute saved handedness pending. |
-| 3 Production Camera Web | BLOCKED | B, abe71787 through 6112b8e0 | Absolute saved orientation and handedness need a known physical reference. |
+| 3 Production Camera Web | BLOCKED | B/C, abe71787 through f8da3bca | Absolute saved orientation and handedness need a known physical reference. |
 | 4 Firefox | FAIL | R5 crash, C stock 157.0.1, candidate 6039a90a with ff893bef | Obtain and qualify a working RPM. |
 | 5 Chrome | BLOCKED | B/C Chrome 157.0.8103.50, dd9688b5 | Owner first-run decision and normal keyring access. |
 | 6 Final regression | BLOCKED | B/C, ea03a04d, 6112b8e0, 50edb1f3 | Complete affected application and browser rows. |
@@ -47,7 +47,11 @@ where indicated.
 |---|---|---|
 | Front main preview and photo | PASS | B c003e9e6 repaired production backend, S5K3J1 14:48:07 0/46b2de65 → 244/0611f051. JPEG SHA256 17bc36a48715048f57c2acc179083ba913919d3b7710671ffb9fe5b434e5eae3. |
 | Front auxiliary preview, photo and switch | PASS | B abe71787, 4c502c6f S5K4HA 14:59:41 0/8eda7b2f → 286/df590a45, JPEG eef1ff6db2c0139197493bbfdcc21cf108aab37ef4a70f52fd3b9e4fb75c1a43. GUI switched to S5K3J1 generation 43165 serial 3193 at 15:00:11, 140/9fd2cd31. |
-| Geometry | BLOCKED | B abe71787 auxiliary preview and saved image agreed upright with 91 direct vs 3 flipped inliers. Absolute reference pending as above. |
+| Independent JPEG mirror setting | PASS | C f8da3bca. Earlier B auxiliary save matched the preview directly (91 vs 3 flipped inliers). Canvas ignored mirror_photo. On C the original JavaScript gave identical pixel arrays for both settings on both B photos. The replacement flipped the full 1080×1920 arrays exactly when required, independently of preview. PWA tests 15/15. |
+| Main photo after correction | PASS | C f8da3bca. Home → Camera Web 22:49:04, S5K3J1 0x30a1, generation 236118 serial 21356, 0/efd4a798 → 244/5514158e through active input 21426. JPEG 22:49:10 SHA256 71f7eb898765ebaad9cde8b4c5d62e4b99f1bc136a51244afd6f2391e7d93050. Home STREAMOFF 22:49:36. |
+| Auxiliary photo after correction | PASS | C f8da3bca. Next lens from S5K3J1 to S5K4HA 0x48ab, generation 233704 serial 21075, 16/c279ced3 → 209/502fac77 → 1454/06882c85. JPEG 22:48:39 SHA256 def2159285c09f0772cd28463e6f51e93fd632595a2ad7ee124978309330c914. Home STREAMOFF 22:48:48. |
+| Preview vs save | PASS | C f8da3bca. Three viewfinder grabs per shutter, grim region 90,114 180×320 at scale 2. Compare grayscale to area-resized JPEG at 360×640. Pearson correlation direct vs horizontally reflected for third grab, main −0.038 vs 0.603, auxiliary −0.077 vs 0.822. All three pairs per role favored reflection. |
+| Absolute saved handedness | BLOCKED | C f8da3bca. No legible asymmetric reference in either scene. Relative reflection alone cannot establish physical left and right. |
 | Denial, live revoke, retry and recovery | PASS | B abe71787 15:00:25 STREAMOFF and permission revoked UI. Denied retry had no links, stale 381/c4d48465. Restore and Retry delivered 0/d5f7a647 → 119/95019801. B 09b1d8fd, 309086e4 recording revoke dropped both links and discarded output, no partial or control files, STREAMOFF 15:18:15. UI confirmed discard at 15:21:04. |
 | Home, close, reopen | PASS | B 5f603546 launcher graceful:recents-close-button at 15:03:09, reopened main 0/99fe6757 → 244/89e87d4a. B 6112b8e0 resumed after role change at generation 86101 serial 8240, 14/095d33c9 → 136/410d2fcd. Home STREAMOFF 15:24:12. |
 | Gallery and playback | PASS | B 5f603546 replaced wrong-frame 403 with registered Photos launch 15:03:26. Photos search 20261230T13 showed both JPEGs and WebM, camera-media 200 at 15:03:57. Playback advanced 00:01/00:14 at 15:04:11. No video thumbnail. Independent FFmpeg decode below. |
@@ -55,7 +59,7 @@ where indicated.
 | Auxiliary recording and photo after preview repair | PASS | B 6112b8e0 15:22:55 preview GET 200, one camera link and FL/FR microphone, 193/8fbf2890 → 378/01010c3d. WebM 6c510a811f6c79e4729edc69d3ca46ba9dc37e7c822a34f5ed0e798cec05f546, 17.62 s, 350 decoded VP8 frames 1080×1920, stereo Opus 48 kHz, 1,691,520 samples, mean −21.4 dB. JPEG 15:23:35 SHA256 531f02586fcd0b964b533626dd88d19578988709654e0a18562571ebaea607e1. |
 | Main recording after preview and provider changes | PASS | C 6112b8e0, 50edb1f3. 21:30:32 S5K3J1 0/885dfc5a → 360/754fc0ca. During recording 607/1efcb519 → 843/7bc50f3d with physical microphone FL/FR. WebM b1d36cb59d3833046841a3fccf40cea8a3a1ca046fc63070c44969e181f26d78, FFmpeg 274 VP8 1080×1920 frames in 10.1 s, stereo Opus 48 kHz, 969,600 samples, mean −23.8 dB, peak −10.6 dB. |
 | Next lens after recording | PASS | C 6112b8e0, 50edb1f3. S5K4HA 0x48ab at 21:31:19, generation 94205 serial 8950, 119/7a04753b → 311/b20aa1cf. Home STREAMOFF 21:31:39, guarded return to front_main generation 95043 serial 9054, STREAMOFF 21:31:48. |
-| Source and installed camera code | PASS | C dd9688b5 [manifest](evidence/m23b-r9/README.md) and exact reproduction of API merge, JS and bridge hashes. |
+| Source and installed camera code | PASS | C dd9688b5 and f8da3bca [manifest](evidence/m23b-r9/README.md) and exact reproduction of API merge, JS and bridge hashes. |
 
 ## Browsers
 
