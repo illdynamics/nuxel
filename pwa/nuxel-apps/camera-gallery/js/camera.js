@@ -196,7 +196,7 @@
     fillModeSelect($('photo-mode'), role, 'photo', entry && entry.photo_mode);
     fillModeSelect($('video-mode'), role, 'video', entry && entry.video_mode);
     var configDetails = $('camera-config');
-    if (configDetails) configDetails.open = !state.busy && !state.recording;
+    if (configDetails && (state.busy || state.recording)) configDetails.open = false;
     var pairs = [['mirror-preview', 'mirror_preview'], ['mirror-photo', 'mirror_photo'],
                  ['mirror-video', 'mirror_video']];
     for (var j = 0; j < pairs.length; j++) {
@@ -987,14 +987,21 @@
   function openGallery() {
     // Delegate to Nuxel Gallery (the org.nuxel.Photos package identity is
     // preserved for compatibility): single verified library, trusted launch.
+    // Navigating the iframe in place keeps the Camera identity and
+    // correctly fails Gallery authentication. Ask Home to launch its app.
+    try {
+      var registry = window.appRegistry || window.parent.appRegistry;
+      if (registry && typeof registry.launchApp === 'function') {
+        registry.launchApp('org.nuxel.Photos');
+        return;
+      }
+    } catch (e) { /* Host may isolate the parent frame. */ }
     var b = bridge();
     if (b && typeof b.openApp === 'function') {
       b.openApp('org.nuxel.Photos');
       return;
     }
-    if (window.location) {
-      window.location.href = '/pwa/nuxel-apps/photos/index.html';
-    }
+    setStatus('Open Gallery from Home', 'error');
   }
 
   // ---- UI wiring -----------------------------------------------------------

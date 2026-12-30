@@ -56,7 +56,11 @@ class PwaWiring(unittest.TestCase):
             self.assertNotIn(obsolete, js, 'obsolete branding %r in camera.js' % obsolete)
         # Trusted Gallery navigation keeps the package identity (compat risk).
         self.assertIn("b.openApp('org.nuxel.Photos')", js)
-        self.assertIn('/pwa/nuxel-apps/photos/index.html', js)
+        self.assertIn("registry.launchApp('org.nuxel.Photos')", js)
+        self.assertNotIn("window.location.href = '/pwa/nuxel-apps/photos/", js)
+        registry = json.loads(read(ROOT / 'pwa/nuxel-common/app-registry.json'))
+        urls = [app['url'] for app in registry['apps'] if app['id'] == 'org.nuxel.Photos']
+        self.assertEqual(urls, ['/pwa/nuxel-apps/photos/index.html'])
 
     def test_camera_js_uses_shared_contract_not_private_inventory(self):
         js = read(CAMERA_JS)
