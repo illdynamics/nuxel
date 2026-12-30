@@ -153,6 +153,43 @@ def check_preview_revocation(root):
               "stalled preview releases on policy change %r" % reason)
 
 
+def check_recording_revocation(root):
+    api = load("camera_rec_api", API_SRC)
+    handler = object.__new__(api.BridgeAPIHandler)
+    app = "org.nuxel.CameraPWA"
+    status = {"role": "front_aux", "success": True, "camera_present": True,
+              "privacy_blocked": False}
+    mic = {"success": True, "device": "microphone"}
+    allow = {"granted": True}
+    for replies in ([{"granted": False}], [allow, dict(status, privacy_blocked=True)],
+                    [allow, status, {"success": False}], [allow, dict(status, role="rear_main"), mic]):
+        proc = mock.Mock()
+        proc.wait.side_effect = [api.subprocess.TimeoutExpired("idle", 1), 0]
+        proc.poll.return_value = None
+        meta = dict(state="recording", role="front_aux", device="microphone", app_id=app, proc=proc)
+        for key in ("part", "fifo", "stream"):
+            meta[key] = os.path.join(root, key)
+            open(meta[key], "wb").close()
+        handler._CAM_REC_ACTIVE.add(app)
+        handler._call_bridge = mock.Mock(side_effect=replies)
+        handler._watch_camera_recording(meta)
+        check(proc.terminate.call_count == 1 and meta["state"] == "discarded"
+              and app not in handler._CAM_REC_ACTIVE
+              and not any(os.path.exists(meta[k]) for k in ("part", "fifo", "stream")),
+              "recorder retires on consent or role loss without a browser stop")
+    handler._call_bridge = mock.Mock(side_effect=[allow, status, mic])
+    check(handler._recording_allowed(meta), "same authorized sources remain eligible")
+    meta.update(state="recording", started=api.time.monotonic() - 300)
+    proc.wait.side_effect = [0]
+    handler._call_bridge = mock.Mock(side_effect=[allow, status, mic])
+    with mock.patch.object(api.time, "sleep", side_effect=lambda _: meta.update(state="finalizing")):
+        handler._watch_camera_recording(meta)
+    check(meta["state"] == "finalizing", "clean five-minute EOS can still be saved")
+    meta.update(state="finalizing")
+    handler._watch_camera_recording(meta)
+    check(meta["state"] == "finalizing", "normal stop owns EOS and publication")
+
+
 def main() -> int:
     install_stubs()
     sys.path.insert(0, os.path.join(HERE, "src"))
@@ -167,6 +204,7 @@ def main() -> int:
     os.environ["NUXEL_CAMERA_POLICY"] = policy
     try:
         check_preview_revocation(root)
+        check_recording_revocation(root)
         bridge = load("bridge_under_test", BRIDGE_SRC)
         svc = bridge.NuxelBridgeService(None, "/org/nuxel/Bridge")
 

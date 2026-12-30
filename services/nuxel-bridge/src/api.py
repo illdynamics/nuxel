@@ -1737,9 +1737,64 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 "started": time.monotonic(), "state": "recording", "error": None}
         with self._CAM_REC_LOCK:
             CAMERA_RECORDINGS[rec_id] = meta
+        # The webview can stall, disappear or stop polling while the helper
+        # still owns live camera and microphone streams.
+        threading.Thread(target=self._watch_camera_recording, args=(meta,),
+                         name="camera-consent", daemon=True).start()
         self._send_json({"success": True, "recording_id": rec_id, "role": meta["role"],
                          "width": meta["width"], "height": meta["height"],
                          "device": device, "state": "recording"})
+
+    def _recording_allowed(self, meta):
+        try:
+            device, status, error = self._camera_rec_source(meta["app_id"])
+            return (not error and device == meta["device"]
+                    and status.get("role") == meta["role"])
+        except Exception:
+            logger.exception("Cannot confirm camera recording consent")
+            return False
+
+    def _watch_camera_recording(self, meta):
+        proc = meta["proc"]
+        while meta["state"] == "recording":
+            try:
+                result = proc.wait(timeout=1)
+                # The helper and the UI both time out at five minutes. Give
+                # the UI time to claim a clean EOS before retiring the part.
+                if result == 0 and time.monotonic() - meta["started"] >= 299:
+                    for _ in range(15):
+                        if meta["state"] != "recording":
+                            return
+                        if not self._recording_allowed(meta):
+                            break
+                        time.sleep(1)
+            except subprocess.TimeoutExpired:
+                if self._recording_allowed(meta):
+                    continue
+            # Claim cleanup only if a normal stop hasn't taken ownership.
+            with self._CAM_REC_LOCK:
+                if meta["state"] != "recording":
+                    return
+                meta.update(state="discarded", error="recording_interrupted")
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=2)
+            finally:
+                for key in ("part", "fifo", "stream"):
+                    try:
+                        os.unlink(meta[key])
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        logger.exception("Cannot retire recording %s", key)
+                with self._CAM_REC_LOCK:
+                    self._CAM_REC_ACTIVE.discard(meta["app_id"])
+            return
 
     def _camera_record_common(self):
         app_id, _session, err = self._camera_rec_identity()
@@ -1757,16 +1812,6 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         if not meta or meta.get("app_id") != app_id:
             self._send_json({"success": False, "error": "recording_not_found"}, 404)
             return None, None
-        if meta.get("state") == "recording":
-            try:
-                live = self._call_bridge("CameraStatus", app_id)
-                if (live.get("role") != meta.get("role") or
-                        live.get("privacy_blocked") is not False):
-                    raise RuntimeError("physical camera ownership or privacy changed")
-            except Exception as exc:
-                self._send_json({"success": False, "error": "camera_changed",
-                                 "detail": str(exc)[:120]}, 409)
-                return None, None
         return body, meta
 
     def _camera_record_stop(self):
@@ -1774,9 +1819,14 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         if meta is None:
             return
         discard = bool(body.get("discard"))
-        if meta.get("state") in ("finalizing", "completed"):
-            self._send_json({"success": True, "recording_id": meta["id"], "state": meta["state"],
-                             "capture": meta.get("capture")})
+        with self._CAM_REC_LOCK:
+            state = meta["state"]
+            if state == "recording":
+                meta["state"] = "finalizing"
+        if state != "recording":
+            self._send_json({"success": state in ("finalizing", "completed"),
+                             "recording_id": meta["id"], "state": state,
+                             "capture": meta.get("capture"), "error": meta.get("error")})
             return
         try:
             fd = os.open(meta["fifo"], os.O_WRONLY | os.O_NONBLOCK)
@@ -1791,7 +1841,6 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 meta["proc"].terminate()
             except Exception:
                 pass
-        meta["state"] = "finalizing"
         # Wait for the GStreamer helper to flush EOS and the MP4 muxer to write
         # the moov atom.  The .part path is never visible to Gallery.
         try:
@@ -1804,6 +1853,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 pass
             meta["state"] = "failed"
             meta["error"] = "recorder_finalize_timeout"
+        # Always permit shutdown. Reauthorize publication after the
+        # recorder has actually released the devices.
+        if not discard and not self._recording_allowed(meta):
+            discard = True
+            meta["error"] = "recording_permission_lost"
         if discard:
             meta["state"] = "discarded"
             try:
