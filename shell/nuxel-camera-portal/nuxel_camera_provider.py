@@ -980,6 +980,13 @@ def _engine_argv(isp_bin, node_name, width, height, calibration, frames, role):
         argv += ["--src-fps", str(src_fps)]
     elif 0 < src_fps < 30:
         argv += ["--out-fps", str(src_fps)]
+    # Unified front-camera preview contract (M23B R6 gate 4): COSMIC Camera's
+    # gst pipeline negotiates one 1080x1920 NV12 @ 24 fps cadence for both
+    # front roles.  The S5K3J1 front_main native 30 fps mode is deliberately
+    # decimated to that contract so a role switch never breaks consumer
+    # negotiation (front_aux already publishes at its true 24 fps cadence).
+    if role == "front_main" and src_fps >= 30:
+        argv += ["--out-fps", "24"]
     if src_fps > 30 and gpu_mode and full_fps:
         argv += ["--out-fps", str(src_fps)]
     if IDLE_STREAMOFF_SECONDS > 0:
