@@ -20,6 +20,7 @@ jobs:
           persist-credentials: false
       - name: Measure disposable runner and build in Fedora 43
         run: |
+          set -o pipefail
           mkdir out
           test "$(uname -m)" = aarch64
           df -h / /mnt
@@ -31,6 +32,7 @@ jobs:
           docker image inspect fedora:43 --format '{{json .RepoDigests}}' > out/image
           docker run --rm -v "$PWD/docs/camera/evidence:/evidence:ro" -v "$PWD/out:/out" \
             -e GITHUB_SHA fedora:43 bash /evidence/m23b-r9/build.sh 2>&1 | tee out/build.log
+          test -s out/SHA256SUMS
       - uses: actions/upload-artifact@v4
         if: always()
         with:

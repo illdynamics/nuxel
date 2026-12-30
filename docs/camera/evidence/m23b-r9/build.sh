@@ -28,6 +28,33 @@ tar -xOJf firefox-157.0.1.source.tar.xz --wildcards "*/$cc" > /tmp/pipewire.cc
 patch -F0 /tmp/pipewire.cc < firefox-stop-candidate.patch
 echo '04b8b7d29cf6fb9672f25b5dac55ca481335a28403a0cb8a7992093102c1f71b  /tmp/pipewire.cc' | sha256sum -c
 dnf -y builddep firefox.spec
+# Fedora Koji firefox/157.0.1/1.fc43/data/logs/aarch64/root.log.
+# Cargo 1.100 defaults to upstream locks incompatible with the Fedora vendor set.
+base=https://kojipkgs.fedoraproject.org/packages/rust/1.98.1/1.fc43
+mkdir /tmp/toolchain
+for pkg in rust rust-std-static cargo; do
+  rpm=$pkg-1.98.1-1.fc43.aarch64.rpm
+  curl -fsSL --retry 3 "$base/aarch64/$rpm" -o /tmp/payload
+  curl -fsSL --retry 3 "$base/data/sigcache/31645531/aarch64/$rpm.sig" -o /tmp/header
+  # Restore the original Fedora signature block, including its 8-byte padding.
+  python3 - "/tmp/toolchain/$rpm" <<'PYRPM'
+import struct, sys
+from pathlib import Path
+data = Path('/tmp/payload').read_bytes()
+sig = Path('/tmp/header').read_bytes()
+def size(header):
+    assert header[:4] == bytes.fromhex("8eade801")
+    count, length = struct.unpack_from(">II", header, 8)
+    return (16 + 16 * count + length + 7) & ~7
+assert len(sig) == size(sig)
+Path(sys.argv[1]).write_bytes(data[:96] + sig + data[96 + size(data[96:]):])
+PYRPM
+  rpmkeys -Kv "/tmp/toolchain/$rpm" | tee /tmp/check
+  grep -iq '31645531.*OK' /tmp/check
+done
+sha256sum /tmp/toolchain/*.rpm > /out/toolchain
+dnf -y downgrade /tmp/toolchain/*.rpm
+cargo --version
 dnf clean all
 rpm -qa | sort > /out/packages
 df -h /
