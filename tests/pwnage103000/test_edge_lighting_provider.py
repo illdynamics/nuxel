@@ -45,7 +45,7 @@ check('default screen mode is screen_on; enabled means edge lighting', cfg['scre
 check('DND + reduced motion respected by default',
       cfg['respect_dnd'] is True and cfg['respect_reduced_motion'] is True)
 cap = st['capability']
-check('all eight effects reported supported', cap['effects_supported'] == list(elp.EFFECTS))
+check('all eleven effects reported supported', cap['effects_supported'] == list(elp.EFFECTS))
 check('screen_off/always are reported unavailable with a display-stack reason',
       [m['available'] for m in cap['screen_modes'] if m['id'] in ('screen_off', 'always')] == [False, False]
       and 'NOT_SUPPORTED_BY_CURRENT_DISPLAY_STACK' in
@@ -215,5 +215,26 @@ Path(TD, 'edge-lighting.json').write_text(json.dumps({'effect': 'bubble', 'schem
 mig = provider().status()['config']
 check('an old/unknown document migrates to the real schema', mig['effect'] == 'bubble'
       and mig['schema_version'] == elp.SCHEMA_VERSION)
+
+# Radio and desktop mirrors share a switch. Partial patches survive restart.
+p.update({'notify_enabled': False, 'calls_enabled': True, 'sms_enabled': False,
+          'lifecycle': {'screen_on': False}, 'effect': 'aurora'})
+p.update({'lifecycle': {'unlock': True}})
+p = provider()
+cfg = p.status()['config']
+check('partial lifecycle update preserves wake and preset', cfg['lifecycle']['unlock']
+      and not cfg['lifecycle']['screen_on'] and cfg['effect'] == 'aurora')
+check('incoming call independent from notifications',
+      p.handle_event({'id': 42, 'category': 'call.incoming'})['accepted'])
+check('SMS disabled on radio and desktop', all(
+    p.handle_event(dict(doc, id=43))['reason'] == 'sms_disabled'
+    for doc in ({'category': 'sms'}, {'app_id': 'org.nuxel.Messages'})))
+p.update({'calls_enabled': False, 'sms_enabled': True})
+p = provider()
+check('call disabled after restart', p.handle_event({'id': 3, 'category': 'call'})['reason'] == 'calls_disabled')
+check('SMS enabled with notifications off', p.handle_event({'id': 3, 'category': 'sms'})['accepted'])
+p.update({'enabled': False})
+check('master gates every trigger', all(p.handle_event({'id': 4, 'category': kind})['reason'] == 'disabled'
+                                       for kind in ('sms', 'call', 'email')))
 
 finish('PWNAGE-103000 Edge Lighting controller')

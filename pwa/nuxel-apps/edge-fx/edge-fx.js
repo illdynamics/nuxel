@@ -14,9 +14,10 @@
  */
 (function () {
   'use strict';
-  var FALLBACK_EFFECTS = ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo'];
+  var FALLBACK_EFFECTS = ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage'];
   var LABELS = { basic: 'Basic', wave: 'Wave', bubble: 'Bubble', multicolor: 'Multicolor',
-                 heart: 'Heart', fireworks: 'Fireworks', eclipse: 'Eclipse', echo: 'Echo' };
+                 heart: 'Heart', fireworks: 'Fireworks', eclipse: 'Eclipse', echo: 'Echo',
+    aurora: 'Aurora', meteor: 'Meteor', voltage: 'Voltage' };
   var PRESETS = ['#63f0bd', '#4aa8ff', '#ffb454', '#ff6b6b', '#c77dff', '#ffffff', '#ff8fab'];
   var APP_ID = 'nuxel-edge-fx';
   var START_URL = '/pwa/nuxel-apps/edge-fx/index.html';
@@ -326,6 +327,8 @@
       source_mode: 'all', allowed_apps: [], blocked_apps: [] });
     settings = s;
     if ($('enabled')) $('enabled').checked = !!s.enabled;
+    $('calls-enabled').checked = s.calls_enabled !== false;
+    $('sms-enabled').checked = s.sms_enabled !== false;
     if ($('notify-enabled')) $('notify-enabled').checked = s.notify_enabled !== false;
     if ($('color-mode')) $('color-mode').value = s.color_mode || 'theme';
     if ($('width')) $('width').value = s.width || 'medium';
@@ -481,6 +484,12 @@
     });
     $('enabled').addEventListener('change', function () {
       save({ enabled: $('enabled').checked }).then(function (ok) { if (ok) say('Edge lighting ' + ($('enabled').checked ? 'on' : 'off')); });
+    });
+    ['calls', 'sms'].forEach(function (name) {
+      var input = $(name + '-enabled');
+      input.addEventListener('change', function () {
+        save({ [name + '_enabled']: input.checked });
+      });
     });
     $('notify-enabled').addEventListener('change', function () {
       save({ notify_enabled: $('notify-enabled').checked }).then(function (ok) {

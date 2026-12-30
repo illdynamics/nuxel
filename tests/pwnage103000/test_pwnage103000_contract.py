@@ -24,7 +24,7 @@ manifest = (home / 'manifest.json').read_text()
 fx = ROOT / 'pwa/nuxel-apps/edge-fx'
 
 # --- bridge wiring ---------------------------------------------------------
-check('provider is imported in the optional provider table', "'edge_lighting_provider')" in api)
+check('provider is imported in the optional provider table', "'edge_lighting_provider'" in api[api.index('for _modname in ('):api.index('globals()[_modname]')])
 check('NotificationAdded is watched on the canonical system-bus hub',
       "signal_name='NotificationAdded'" in api and "bus_name='org.nuxel.Notifications'" in api)
 check('watch is started by the HTTP bridge entry point', 'start_edge_lighting_watch()' in api)
@@ -50,7 +50,9 @@ check('index loads the edge stylesheet', 'css/edge-lighting.css' in idx)
 check('Quick Settings has an Edge panel tile', 'id="qs-edge-panel"' in idx)
 check('Quick Settings has an Edge lighting tile', 'id="qs-edge-lighting"' in idx)
 check('qs.js opens the panel from the accessible tile', "edgePanelTile.addEventListener('click'" in qs)
-check('qs.js previews/toggles edge lighting', '_buildEdgeLightingTile' in qs and 'api.preview(' in qs)
+check('qs.js toggles the persisted master on tap', '_buildEdgeLightingTile' in qs
+      and 'api.applySettings({ enabled: !api.getSettings().enabled })' in qs
+      and "window.addEventListener('nuxel:edge-lighting-changed', sync)" in qs)
 check('Quick Settings open closes the Edge panel (arbitration)', "closePanel('quick-settings')" in qs)
 check('gestures.js keeps the single pointer/touch owner',
       gest.count("document.addEventListener('pointerdown'") == 1
@@ -63,7 +65,7 @@ check('renderer destroys its animation on completion', "stop('complete')" in edg
 check('renderer stops on display sleep/screen-off', "'nuxel:display-sleep'" in edge_js and
       "'nuxel:screen-off'" in edge_js)
 check('reduced motion is honoured before playing', 'reducedMotionState' in edge_js
-      and "motion === 'off'" in edge_js)
+      and "motion !== 'full'" in edge_js and "settings.reduced_motion_style === 'off'" in edge_js)
 check('edge panel renders canonical registry apps', 'appRegistry.getAllApps' in edge_js)
 check('edge panel uses the existing notification list', 'statusBar.state.notifications' in edge_js)
 check('edge panel hides notifications while locked', 'isLocked()' in edge_js)
@@ -129,8 +131,8 @@ check('Settings links to Edge FX', 'edge-lighting-open' in settings_html)
 pol = json.loads((ROOT / 'configs/nuxel/edge-lighting/edge-lighting.json').read_text())
 check('shipped policy default is Wave/theme/1800ms',
       pol['effect'] == 'wave' and pol['color_mode'] == 'theme' and pol['duration_ms'] == 1800)
-check('shipped policy lists all eight S10-style effects',
-      pol['effects'] == ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo'])
+check('shipped policy lists all eleven effects',
+      pol['effects'] == ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage'])
 check('shipped policy advertises only screen_on', pol['screen_modes_supported'] == ['screen_on'])
 
 finish('PWNAGE-103000 contract')

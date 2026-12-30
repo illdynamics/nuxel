@@ -81,3 +81,7 @@ label.check input { width: 18px; height: 18px; accent-color: var(--nx-primary, #
   border: 1px dashed var(--nx-border, #224936);
   color: var(--nx-text-dim, #8fb3a0); font: 500 12.5px/1.4 system-ui, sans-serif;
 }
+.fx-aurora i, .fx-voltage i, .fx-meteor i { inset: 4px 34%; border-radius: 8px; }
+.fx-aurora i { background: linear-gradient(155deg, #854cff, #36ffda, #458aff); }
+.fx-meteor i { background: linear-gradient(transparent, var(--nx-accent, #63f0bd) 80%, white); transform: rotate(30deg) scaleX(.4); }
+.fx-voltage i { background: repeating-linear-gradient(155deg, var(--nx-accent, #63f0bd) 0 4px, white 5px, transparent 6px 8px); }

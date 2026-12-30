@@ -35,13 +35,14 @@
   // Subtle cyan/blue fallback ONLY when the live theme exposes no accent token
   // (theme.css defines --nx-accent; this is never used as a forked effect colour).
   var DEFAULT_ACCENT = '#63f0bd';
-  var EFFECTS = ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo'];
+  var EFFECTS = ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage'];
   var EFFECT_LABELS = {
     basic: 'Basic', wave: 'Wave', bubble: 'Bubble', multicolor: 'Multicolor',
-    heart: 'Heart', fireworks: 'Fireworks', eclipse: 'Eclipse', echo: 'Echo'
+    heart: 'Heart', fireworks: 'Fireworks', eclipse: 'Eclipse', echo: 'Echo',
+    aurora: 'Aurora', meteor: 'Meteor', voltage: 'Voltage'
   };
   var DEFAULTS = {
-    enabled: true, notify_enabled: true, effect: 'wave', color_mode: 'theme', color: null,
+    enabled: true, notify_enabled: true, calls_enabled: true, sms_enabled: true, effect: 'wave', color_mode: 'theme', color: null,
     width: 'medium', transparency: 'medium', duration_ms: 1800,
     screen_mode: 'screen_on', respect_dnd: true, respect_reduced_motion: true,
     reduced_motion_style: 'static', source_mode: 'all', allowed_apps: [], blocked_apps: [],
@@ -168,6 +169,9 @@
     var width = WIDTH_SCALE[opts.width] || 1;
     var spec = { effect: effect, width: width, elements: 0, particles: 0, duration_ms: normaliseDuration(opts.duration_ms) };
     switch (effect) {
+      case 'aurora':
+      case 'meteor':
+      case 'voltage': spec.elements = 2; spec.gradient = true; break;
       case 'basic': spec.elements = 2; break;                               // one band per side
       case 'wave': spec.elements = 6; spec.particles = 6; break;            // 3 traces per side
       case 'bubble': spec.elements = 2; spec.particles = 8; break;          // 4 per side
@@ -289,7 +293,7 @@
        preview deliberately stay out of this gate: they are independent owner
        choices and must not be silenced by a notification-only OFF. */
     function notificationsWanted() {
-      return settings.enabled !== false && settings.notify_enabled !== false && !isSleeping();
+      return visibleNow() && (settings.notify_enabled || settings.calls_enabled || settings.sms_enabled);
     }
 
     /* Lifecycle effects are explicit owner opt-ins and are independent of the
@@ -297,13 +301,13 @@
        must not silently disable a screen-on pulse the owner asked for. */
     function lifecycleWanted(key) {
       var lc = settings.lifecycle || {};
-      return lc[key] === true && api.reducedMotionState() !== 'off';
+      return settings.enabled && lc[key] === true;
     }
 
     function playLifecycle(key) {
       var color = resolveColor(settings, liveThemeAccent(), null);
       var res = play(settings.effect, color, {
-        duration_ms: Math.min(settings.duration_ms, 1200),
+        duration_ms: settings.duration_ms,
         width: settings.width, transparency: settings.transparency
       }, { lifecycle: key });
       diag('EDGE_LIFECYCLE event=' + key + ' played=' + (res ? 'yes' : 'no'));
@@ -388,12 +392,9 @@
         }
       }
       var motion = api.reducedMotionState();
-      // A preview is an explicit owner request to SEE the effect.  Reduced
-      // motion must never swallow it (the reported "reduced motion
-      // suppressed" defect): the preview still renders, and because it is a
-      // bounded one-shot it animates normally instead of hiding.  Only real
-      // notification/lifecycle events honour the motion='off' suppress.
-      if (!isPreview && settings.respect_reduced_motion !== false && motion === 'off') {
+      // Honour the selected fallback even when system animations are off.
+      var staticOnly = !isPreview && settings.respect_reduced_motion !== false && motion !== 'full';
+      if (staticOnly && settings.reduced_motion_style === 'off') {
         diag('EDGE_LIGHTING_SUPPRESSED reason=motion_off');
         return null;
       }
@@ -402,12 +403,12 @@
         root.classList.add('edge-preview-requested');
         root.style.zIndex = '1000';
       }
-      var staticOnly = !isPreview && settings.respect_reduced_motion !== false && motion !== 'full';
       var duration = api.normaliseDuration(opts.duration_ms);
       if (staticOnly) duration = Math.min(duration, 900);
       var spec = buildScene(effect, color, {
         width: opts.width, transparency: opts.transparency, duration_ms: duration
       });
+      layer.style.setProperty('--edge-duration', duration + 'ms');
       layer.classList.toggle('edge-static', staticOnly);
       // Force one style flush so animations start from a known initial frame.
       void layer.offsetWidth;
@@ -457,7 +458,7 @@
     }
 
     function poll() {
-      if (polling || !notificationsWanted()) return;
+      if (polling || isSleeping() || (journalPrimed && !notificationsWanted())) return;
       polling = true;
       var cursor = lastSeq;
       apiFetch('/edge-lighting/events?since=' + cursor).then(function (res) {
@@ -502,11 +503,12 @@
     }
 
     function applyEvent(ev) {
+      if (ev.created_at && Date.now() - ev.created_at * 1000 > 20000) return null;
       // A notification effect is suppressed when the owner turned off the
       // dedicated notifications toggle, even while the master and lifecycle
       // are on.  The journal cursor still advances so the event is never
       // replayed.
-      if (settings.notify_enabled === false) {
+      if (settings[ev.trigger || 'notify_enabled'] === false) {
         diag('EDGE_LIGHTING_NOTIFICATION_OFF seq=' + (ev && ev.seq));
         return null;
       }
@@ -522,7 +524,7 @@
     function startPolling() {
       if (pollTimer) { poll(); return; }
       poll();
-      pollTimer = setInterval(poll, 2000);
+      pollTimer = setInterval(poll, 1000);
       diag('EDGE_LIGHTING_POLL_START since=' + lastSeq);
     }
     function stopPolling() {
@@ -564,6 +566,7 @@
     }
 
     function announce(saved) {
+      if (!settings.enabled) stop('disabled');
       try {
         global.dispatchEvent(new CustomEvent('nuxel:edge-lighting-changed', {
           detail: { config: clone(settings), capability: status.capability, dnd: status.dnd, saved: !!saved }
@@ -572,15 +575,12 @@
     }
 
     function saveSettings(patch) {
-      var next = api.normaliseSettings(Object.assign({}, settings, patch || {}));
       var req = (global.NuxelBridge && global.NuxelBridge.call)
-        ? global.NuxelBridge.call('edge-lighting', 'set', next)
+        ? global.NuxelBridge.call('edge-lighting', 'set', patch)
         : Promise.resolve(null);
       return Promise.resolve(req).then(function (res) {
         if (res && res.success && res.config) settings = api.normaliseSettings(res.config);
-        else settings = next;
-        // An explicit disable takes effect immediately, including a running effect.
-        if (settings.enabled === false) stop('disabled');
+        else return { ok: false, config: settings, result: res };
         announce(!!(res && res.success));
         return { ok: !!(res && res.success), config: settings, result: res };
       }, function (err) {
@@ -896,7 +896,10 @@
         var b = global.document.body;
         if (b && b.classList) { b.classList.remove('screen-off', 'display-off', 'screen-sleep'); }
         startPolling();
-        if (lifecycleWanted('unlock')) playLifecycle('unlock');
+        // Commit Home navigation before starting the animation clock.
+        raf(function () {
+          if (!isLocked() && lifecycleWanted('unlock')) playLifecycle('unlock');
+        });
       });
       global.document.addEventListener('keydown', function (ev) {
         // Back closes the panel only while the panel is the open surface.
@@ -909,7 +912,7 @@
       global.document.addEventListener('visibilitychange', function () {
         // A85: focus visibility is not display sleep.  Stop polling only when
         // the Nuxel display layer really went to sleep; otherwise keep the
-        // notification journal watch alive (it is a plain 2 s local fetch).
+        // notification journal watch alive (it is a local fetch).
         if (isSleeping()) { closePanel('hidden'); stop('hidden'); stopPolling(); }
         else startPolling();
       });

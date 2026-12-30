@@ -47,7 +47,7 @@ check('Preview overlay gets an explicit top layer', 'edge-preview-requested' in 
 check('Preview top layer is cleared on stop', "root.classList.remove('active', 'edge-preview-requested')" in engine)
 check('Panel-open CSS no longer hides every preview',
       'body.edge-panel-open #nuxel-edge-lighting { visibility: visible; }' in css)
-check('Edge root is above the immersive PWA frame', re.search(r'\.edge-root\s*\{[^}]*z-index:\s*240', css, re.S) is not None)
+check('Edge root is above the immersive PWA frame', re.search(r'\.edge-root\s*\{[^}]*z-index:\s*1000', css, re.S) is not None)
 check('Allow all persists explicit source_mode=all', "save({ source_mode: 'all'" in js)
 check('Per-app selection persists source_mode=allowlist', "save({ source_mode: 'allowlist'" in js)
 check('Allow all refreshes checkboxes from provider config',
@@ -76,7 +76,7 @@ check('Source summary is visible', 'id="sources-summary"' in html and "$('source
 check('All-apps state visibly clears the list', 'id="sources-empty"' in html and 'cb.checked = !allowAll' in js)
 check('Unchecking from All keeps the other apps, checking selects only one',
       'current = cb.checked' in js and "? [app.id]" in js and "id !== app.id" in js)
-check('Asset cache-busting version bumped', 'edge-fx.js?v=p103000d' in html and 'edge-fx.css?v=p103000c' in html)
+check('Asset cache-busting version bumped', 'edge-fx.js?v=edge11' in html and 'edge-fx.css?v=edge11' in html)
 
 print()
 if fails:

@@ -43,8 +43,8 @@ out.lifecycleExplicitOn = api.normaliseSettings({ lifecycle: { screen_off: true 
 console.log(JSON.stringify(out));
 """)
 
-check('eight S10-style effects are registered in order',
-      res['effects'] == ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo'],
+check('eleven S10-style effects are registered in order',
+      res['effects'] == ['basic', 'wave', 'bubble', 'multicolor', 'heart', 'fireworks', 'eclipse', 'echo', 'aurora', 'meteor', 'voltage'],
       res['effects'])
 check('every effect has a human label', sorted(res['labels']) == sorted(res['effects']), res['labels'])
 check('persisted default effect is Wave', res['normalised']['effect'] == 'wave' and res['defaults']['effect'] == 'wave')
@@ -66,7 +66,7 @@ check('app colour mode uses a real registry colour only', res['appReal'] == '#ab
 check('app colour mode never invents a colour', res['appMissing'] == '#3beaa1')
 check('invalid theme accent falls back to the documented accent', res['invalidAccent'] == '#63f0bd')
 check('unsupported screen mode is clamped to screen_on', res['screenModeForced'] == 'screen_on')
-check('all eight effects produce a scene spec', all(res['specs'][e] for e in res['effects']), res['specs'])
+check('all eleven effects produce a scene spec', all(res['specs'][e] for e in res['effects']), res['specs'])
 check('particle budget stays small (<= 10 per frame)',
       all((s['particles'] + s['elements']) <= 12 for s in res['specs'].values()), res['specs'])
 check('unknown effect has no scene', res['unknownSpec'] is None)

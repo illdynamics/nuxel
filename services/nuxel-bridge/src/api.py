@@ -8690,8 +8690,35 @@ def start_edge_lighting_watch():
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning('edge-lighting: event dispatch failed: %s', exc)
 
+    # Radio1 publishes SMS and call signals on the Wayland session bus.
+    # It starts independently of the HTTP bridge and may restart on its own.
+    radio = None
+
+    def _connect_radio():
+        nonlocal radio
+        if radio is not None and radio.get_is_connected():
+            return True
+        try:
+            conn = dbus.bus.BusConnection('unix:path=/run/nuxel-wayland/bus')
+            conn.set_exit_on_disconnect(False)
+            for signal, category, app in (('IncomingCall', 'call.incoming', 'nuxel-dialer'),
+                                          ('SmsReceived', 'sms', 'nuxel-messages')):
+                def on_radio(record_id, category=category, app=app):
+                    _on_added({'id': int(record_id), 'category': category, 'app_id': app})
+                conn.add_signal_receiver(on_radio, signal_name=signal,
+                                         dbus_interface='nl.nuxel.Radio1',
+                                         bus_name='nl.nuxel.Radio1', path='/nl/nuxel/Radio1')
+            radio = conn
+            logger.info('edge-lighting: watching Radio1 incoming calls and SMS')
+        except dbus.DBusException as exc:
+            logger.debug('edge-lighting: waiting for Radio1 bus: %s', exc)
+        return True
+
     def _watch():
         from gi.repository import GLib
+        dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+        _connect_radio()
+        GLib.timeout_add_seconds(5, _connect_radio)
         delay = 2.0
         while True:
             try:

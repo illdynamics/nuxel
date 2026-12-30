@@ -121,7 +121,7 @@ class QuickSettings {
         this._labelNames = {
             wifi: 'WiFi', bluetooth: 'Bluetooth', mobile: 'Mobile', location: 'Location',
             'usb-tether': 'USB Tether', 'bt-tether': 'BT Tether',
-            hotspot: 'Hotspot', 'edge-lighting': 'Edge', dnd: 'DND', flashlight: 'Flash',
+            hotspot: 'Hotspot', 'edge-lighting': 'Edge FX', dnd: 'DND', flashlight: 'Flash',
             rotate: 'Rotate', vpn: 'VPN', zerotier: 'ZT', penguru: 'PenGuru', tor: 'Tor', nfc: 'NFC',
             fingerprint: 'Finger', firewall: 'Firewall', camera: 'Cam',
             microphone: 'Mic', paranoid: 'Para'
@@ -236,7 +236,7 @@ class QuickSettings {
 
         // PWNAGE-103000: Edge panel + Edge lighting.  Both are real surfaces:
         // the panel opens the canonical app/notification sidebar; the lighting
-        // tile previews the display effect (long-press = on/off) and never
+        // tile toggles the display effect and never
         // touches the torch or any notification state.
         const edgePanelTile = document.getElementById('qs-edge-panel');
         if (edgePanelTile) {
@@ -290,27 +290,24 @@ class QuickSettings {
             const on = !!cfg.enabled;
             tile.dataset.enabled = on ? 'true' : 'false';
             const label = tile.querySelector('.qs-label');
-            if (label) label.textContent = 'Edge';
-            tile.title = 'Edge lighting: ' + (api.EFFECT_LABELS[cfg.effect] || cfg.effect) +
-                (on ? ' (tap = preview, long-press = off)' : ' (off; tap = preview, long-press = on)') +
-                ' \u00b7 AMOLED display effect, not an LED';
+            if (label) label.textContent = 'Edge FX';
+            tile.setAttribute('aria-pressed', String(on));
+            tile.title = 'Edge FX ' + (on ? 'on' : 'off') + ' · Tap to toggle';
         };
-        tile.addEventListener('click', () => {
-            if (this._elLongPressFired) { this._elLongPressFired = false; return; }
-            const cfg = api.getSettings();
-            api.preview(cfg.effect);
-            this._osdNotice('Edge lighting preview: ' + (api.EFFECT_LABELS[cfg.effect] || cfg.effect));
-        });
-        this._bindLongPress(tile, () => {
-            this._elLongPressFired = true;
-            const cfg = api.getSettings();
-            api.applySettings({ enabled: !cfg.enabled }).then((res) => {
-                this._osdNotice(cfg.enabled ? 'Edge lighting off' : 'Edge lighting on');
+        let saving = false;
+        tile.addEventListener('click', async () => {
+            if (saving) return;
+            saving = true;
+            try {
+                const res = await api.applySettings({ enabled: !api.getSettings().enabled });
+                this._osdNotice(res.ok ? (res.config.enabled ? 'Edge FX on' : 'Edge FX off') : 'Edge FX could not be saved');
+            } finally {
+                saving = false;
                 sync();
-            });
+            }
         });
         sync();
-        document.addEventListener('nuxel:edge-lighting-changed', sync);
+        window.addEventListener('nuxel:edge-lighting-changed', sync);
     }
 
     // ---- PWNAGE-107000: USB networking / tethering ------------------------

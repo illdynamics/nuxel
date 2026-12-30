@@ -582,6 +582,13 @@
       <h3>Edge lighting</h3>
       <p class="hint">Display effect for incoming notifications (Wave by default, theme accent colour).
         The S10+ has no notification LED and the camera flash is never used for alerts.</p>
+      <fieldset id="edge-triggers" disabled>
+        <legend>Show Edge FX on</legend>
+        <label><input type="checkbox" name="unlock"> Unlock</label>
+        <label><input type="checkbox" name="calls_enabled"> Incoming calls</label>
+        <label><input type="checkbox" name="sms_enabled"> Incoming SMS</label>
+        <label><input type="checkbox" name="notify_enabled"> Other notifications</label>
+      </fieldset>
       <pre id="edge-lighting-state" class="state" role="status">Checking Edge lighting…</pre>
       <p id="edge-lighting-capability" class="hint">—</p>
       <div class="row wrap">
@@ -1186,7 +1193,7 @@
 <script src="../../nuxel-common/statusbar-icons.js?v=p52000"></script>
 <script type="module" src="../../nuxel-common/bridge.js?v=fp-overlay-20261215"></script>
 <script src="settings.js?v=tabfix-20261224"></script>
-<script src="edge-lighting-settings.js?v=p103000"></script>
+<script src="edge-lighting-settings.js?v=edge11"></script>
 <script src="keyboard-settings.js?v=a76"></script>
 <script src="apps-permissions-settings.js?v=pssp-force-1"></script>
 <script src="file-handlers-settings.js?v=p97000"></script>

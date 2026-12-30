@@ -13,8 +13,8 @@
      notification alert raised while an app is open must be visible, and an
      app-initiated preview must be visible over the Edge FX frame itself.  The
      layer is pointer-events:none, so it never steals input from the app.
-     Below the native dock, drawer and lockscreen, which keep their z-index. */
-  z-index: 240;
+     Above the lockscreen and incoming alert overlays, including during wake. */
+  z-index: 1000;
   pointer-events: none;
   /* Full paint containment on the root clipped the particles and masks to a
      13 px slab and made effects look absent.  The root stays unclipped; only
@@ -205,8 +205,36 @@
   100% { opacity: 0; }
 }
 
-/* --- Reduced motion: one short, static edge pulse (no travel) ----------- */
-.edge-static .edge-band { opacity: var(--edge-alpha); animation: edge-static-pulse 850ms ease-in-out both; }
+/* Aurora curtains, a falling comet and alternating electric arcs. */
+.edge-running .edge-fx-aurora {
+  background: linear-gradient(165deg, transparent, #854cff, var(--edge-color), #36ffda, #458aff, transparent);
+  animation: edge-aurora var(--edge-duration) ease-in-out both;
+}
+@keyframes edge-aurora {
+  0%, 100% { opacity: 0; transform: scaleY(.35); }
+  30% { opacity: var(--edge-alpha); transform: translateY(-13%) scaleY(1.25); }
+  70% { opacity: var(--edge-alpha); transform: translateY(13%) scaleY(1.25); }
+}
+.edge-running .edge-fx-meteor {
+  height: 46%;
+  background: linear-gradient(transparent, var(--edge-color) 85%, white 96%, transparent);
+  animation: edge-meteor var(--edge-duration) cubic-bezier(.36,.1,.56,1) both;
+}
+@keyframes edge-meteor {
+  from { opacity: var(--edge-alpha); transform: translateY(-100%); }
+  to { opacity: var(--edge-alpha); transform: translateY(220%); }
+}
+.edge-running .edge-fx-voltage {
+  background: repeating-linear-gradient(155deg, var(--edge-color) 0% 6%, white 7%, transparent 8% 10%);
+  animation: edge-voltage var(--edge-duration) ease-in-out both;
+}
+@keyframes edge-voltage {
+  0%, 100% { opacity: 0; transform: scaleY(.1); }
+  25%, 75% { opacity: var(--edge-alpha); transform: scaleY(1); }
+  50% { opacity: var(--edge-alpha); transform: scaleY(.6) translateY(-15%); }
+}
+/* Particle-only effects also need a visible band in reduced motion. */
+.edge-static .edge-band { background: var(--edge-color); opacity: var(--edge-alpha); animation: edge-static-pulse 850ms ease-in-out both; }
 .edge-static .edge-particle { display: none; }
 @keyframes edge-static-pulse {
   0%   { opacity: 0; }
