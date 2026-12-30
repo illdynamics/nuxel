@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Inside a fresh Fedora 43 aarch64 container with /evidence and /out mounted.
+set -euo pipefail
+test "$(uname -m)" = aarch64
+test "$(rpm -E %fedora)" = 43
+echo "${GITHUB_SHA:-local}"
+df -h /
+while true; do date -u; df -B1 /; sleep 60; done >> /out/storage &
+trap 'kill "$!" || true' EXIT
+dnf -y install rpm-build redhat-rpm-config dnf5-plugins git-core patch tar xz findutils
+git clone --single-branch -b f43 https://src.fedoraproject.org/rpms/firefox.git /src
+cd /src
+git switch --detach 1465e7dfc36e96ec3825c12f3dbed41c426e080d
+git rev-parse HEAD
+echo 'bc4c75cf7bfbd63781433fa28c97cb01f5433acf114b483015cd7abd56ebc807  firefox.spec' | sha256sum -c
+cp /evidence/m23b-r7/firefox-stop-candidate.patch .
+patch --fuzz=0 -p1 < /evidence/m23b-r8/firefox.spec.patch
+echo '3a479d2e8f710e397d645542b418a32d9d9fe9b65eede026d1c12963d673ab6d  firefox.spec' | sha256sum -c
+cp firefox.spec sources firefox-stop-candidate.patch /out/
+while read -r algo file eq hash; do
+  test "$algo" = SHA512 && test "$eq" = '=' || exit 1
+  file=${file:1:-1}
+  curl --retry 3 -fsSL "https://src.fedoraproject.org/repo/pkgs/rpms/firefox/$file/sha512/$hash/$file" -o "$file"
+done < sources
+sha512sum --check sources
+cc=third_party/libwebrtc/modules/video_capture/linux/video_capture_pipewire.cc
+tar -xOJf firefox-157.0.1.source.tar.xz --wildcards "*/$cc" > /tmp/pipewire.cc
+patch -F0 /tmp/pipewire.cc < firefox-stop-candidate.patch
+echo '04b8b7d29cf6fb9672f25b5dac55ca481335a28403a0cb8a7992093102c1f71b  /tmp/pipewire.cc' | sha256sum -c
+dnf -y builddep firefox.spec
+dnf clean all
+rpm -qa | sort > /out/packages
+df -h /
+# Mozilla's 30 GB floor, after dependencies and archives.
+test "$(df -B1 --output=avail / | tail -1)" -ge 30000000000
+rpmbuild -bb --define '_sourcedir /src' --define '_rpmdir /tmp/rpms' firefox.spec
+rpmfile=/tmp/rpms/aarch64/firefox-157.0.1-1.fc43.nuxel.r8.1.aarch64.rpm
+rpm -qip "$rpmfile" > /out/metadata
+rpm -qpR "$rpmfile" > /out/requires
+cp "$rpmfile" /out/
+cd /out
+sha256sum ./*.rpm firefox.spec sources firefox-stop-candidate.patch > SHA256SUMS

@@ -1,0 +1,40 @@
+name: M23B Firefox candidate
+on:
+  workflow_dispatch:
+  # Permit an explicit opt-in on this branch before default-branch registration.
+  push:
+    branches: [cs/pwn-cam-m23]
+    paths: [.github/workflows/m23b-firefox.yml, docs/camera/evidence/m23b-r9/build.sh]
+permissions:
+  contents: read
+jobs:
+  candidate:
+    if: github.repository == 'illdynamics/nuxel' && github.ref == 'refs/heads/cs/pwn-cam-m23' && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[build-firefox]'))
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: docs/camera/evidence
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+      - name: Measure disposable runner and build in Fedora 43
+        run: |
+          mkdir out
+          test "$(uname -m)" = aarch64
+          df -h / /mnt
+          free -h
+          # Only unused preinstalled SDKs on this ephemeral VM.
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / /mnt
+          docker pull fedora:43
+          docker image inspect fedora:43 --format '{{json .RepoDigests}}' > out/image
+          docker run --rm -v "$PWD/docs/camera/evidence:/evidence:ro" -v "$PWD/out:/out" \
+            -e GITHUB_SHA fedora:43 bash /evidence/m23b-r9/build.sh 2>&1 | tee out/build.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: firefox-aarch64-${{ github.sha }}
+          path: out/
+          retention-days: 7
+          compression-level: 0
