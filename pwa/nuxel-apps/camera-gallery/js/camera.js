@@ -649,6 +649,15 @@
         // it and this stale tick would re-attach the preview stream after Home
         // already retired the helper.  Abort a superseded/suspended tick.
         if (suspended || document.hidden || request !== generation) return;
+        if (status && status.preview_allowed === false) {
+          state.permission = 'denied';
+          state.captureVerified = false;
+          stopRecording(true);
+          stopStream();
+          setCaptureDisabled(true);
+          setStatus('Camera permission revoked', 'error');
+          return;
+        }
         // Mission 14 liveness: WebKitGTK fires <img>.load exactly once per
         // multipart/x-mixed-replace connection and then silently swaps the
         // rendered frame for every later part, so onload silence is NOT proof
@@ -665,7 +674,7 @@
         var imgDead = useMjpeg && (!m || !m.alive);
         var clientStalled = useMjpeg && m && m.frames > 0
             && Date.now() - (m.lastFrameMs || 0) > 8000;
-        if (imgDead || (clientStalled && !monotonicAdvanced)) {
+        if (!state.recording && (imgDead || (clientStalled && !monotonicAdvanced))) {
           // Transient feed drop or genuinely dead stream: reconnect silently
           // with a freshly minted token, session stays live.
           invalidatePageBoundToken();
@@ -1007,6 +1016,14 @@
 
     var picker = $('physical-lens');
     if (picker) picker.addEventListener('change', function () { selectRole(picker.value); });
+    // WebKitGTK can dismiss a touch popup without dispatching change.
+    // Cycle the same verified roles through the same guarded switch.
+    var nextLens = $('next-lens');
+    if (nextLens && picker) nextLens.addEventListener('click', function () {
+      if (picker.disabled || !picker.options.length) return;
+      var next = (picker.selectedIndex + 1) % picker.options.length;
+      selectRole(picker.options[next].value);
+    });
 
     // Mission 24A §16: config controls persist through the shared preference
     // contract (bridge camera.set-preferences), never a private inventory.

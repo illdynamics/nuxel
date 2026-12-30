@@ -178,6 +178,9 @@ def main() -> int:
         for decision in ({"duration": "always"}, {"decision": "deny"}):
             with open(path, "w") as fh:
                 json.dump(dict(delegates, camera=decision), fh)
+            status = json.loads(svc.CameraStatus(app))
+            check(status["preview_allowed"] == ("decision" not in decision),
+                  "Camera Web status follows its own grant")
             for cap in delegates:
                 result = json.loads(svc.CheckPermission(app, cap))
                 check(result["granted"] == ("decision" not in decision),

@@ -3852,7 +3852,11 @@ class NuxelBridgeService(dbus.service.Object):
 
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def CameraStatus(self, app_id):
-        return json.dumps(self._camera_status_payload())
+        status = self._camera_status_payload()
+        if app_id == 'org.nuxel.CameraPWA':
+            # A fresh provider marker can belong to a different authorized app.
+            status['preview_allowed'] = self._check_capability(app_id, 'camera:capture')
+        return json.dumps(status)
 
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def CameraRoles(self, app_id):
@@ -3915,6 +3919,10 @@ class NuxelBridgeService(dbus.service.Object):
             cand = os.path.join(repo, sub)
             if os.path.isdir(cand) and cand not in sys.path:
                 sys.path.insert(0, cand)
+        # Installed images package both helpers beside the GTK application.
+        installed = '/usr/lib/nuxel/nuxel-camera-native'
+        if os.path.isdir(installed) and installed not in sys.path:
+            sys.path.append(installed)
         from nuxel_camera_prefs import PreferenceStore
         model = None
         try:

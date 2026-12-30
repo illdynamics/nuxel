@@ -16,7 +16,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; font-family: var(--fon
 .video-preview { width: 100%; height: 100%; object-fit: contain; }
 .video-preview.mirrored { transform: scaleX(-1); }
 .lens-control { display: flex; flex-direction: column; gap: 3px; color: #eee; font-size: 11px; }
-.lens-control select { background: #232c34; color: #fff; border: 1px solid #5a6670;
+.lens-control select { appearance: none; -webkit-appearance: none; background: #232c34; color: #fff; border: 1px solid #5a6670;
   border-radius: 8px; max-width: 46vw; min-height: 36px; font-size: 12px; }
 
 .record-indicator { position: absolute; top: 12px; left: 12px; background: rgba(0,0,0,0.5); padding: 4px 10px; border-radius: 12px; font-size: 13px; display: flex; align-items: center; gap: 6px; }
@@ -83,3 +83,7 @@ html, body { width: 100%; height: 100%; overflow: hidden; font-family: var(--fon
     font-size: 10px;
     line-height: 1.4;
 }
+
+#next-lens { font-size: 13px; padding: 6px; min-width: 62px; min-height: 44px; }
+.camera-top-bar { gap: 5px; }
+.camera-top-bar .active-indicator { font-size: 11px; }

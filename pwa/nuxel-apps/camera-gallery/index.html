@@ -8,7 +8,7 @@
     <meta name="nuxel-app-id" content="org.nuxel.CameraPWA">
     <link rel="manifest" href="manifest.json">
     <title>Camera</title>
-    <link rel="stylesheet" href="css/camera.css?v=mission15-1">
+    <link rel="stylesheet" href="css/camera.css?v=m23b-r9">
     <script src="../../nuxel-common/zoom-policy.js?v=p80000"></script>
 </head>
 <body>
@@ -18,7 +18,7 @@
                 <select id="physical-lens" aria-label="Physical camera lens" disabled></select>
             </label>
             <span id="camera-active-indicator" class="active-indicator hidden" aria-live="polite">&#128247; camera active</span>
-            <span class="cam-badge">Nuxel Camera</span>
+            <button type="button" class="cam-btn" id="next-lens" aria-label="Next physical lens">Next lens</button>
         </div>
 
         <div id="viewfinder" class="viewfinder">
@@ -77,6 +77,6 @@
     <script src="../../nuxel-home/js/host-bridge.js?v=mission15-1"></script>
     <script type="module" src="../../nuxel-common/bridge.js"></script>
     <script src="js/capability-model.js?v=mission23a-1"></script>
-    <script src="js/camera.js?v=mission23a-1"></script>
+    <script src="js/camera.js?v=m23b-r9"></script>
 </body>
 </html>
