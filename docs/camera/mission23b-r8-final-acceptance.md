@@ -32,3 +32,26 @@ matched. Times CET. No power, optical tuning or kernel work.
 R6 COSMIC both-role photos remain under evidence/m23b-r6 at ff4925ba.
 TopLeft tags alone cannot certify mirror direction. Host permissions 30/30,
 Lua access and relink passed, provider 10 passed with four GI skips.
+
+## R8 acceptance matrix · six open groups
+
+| Gate | Result | Evidence and remaining work |
+|---|---|---|
+| 1 Privacy | BLOCKED | 8daa71e1 above plus R7 COSMIC revoke at 599 and global startup block. Simultaneous isolation proven in one direction. Check reverse isolation, fresh COSMIC recovery after its own denial and unrestricted PipeWire paths. The final target hook exempts untagged host clients. No general containment claim. |
+| 2 Native | BLOCKED | R8 photos above. SIFT and affine RANSAC on Snapshot aux screenshot vs save gave 88 horizontal flip inliers vs 7 direct, upright scale 1.50. Main saves agree across apps with 51 direct vs 2 flipped. COSMIC auxiliary matches inconclusive. Absolute handedness and full graceful exit matrix outstanding. |
+| 3 PWA | FAIL | Launcher ACTIVE 10:55:55. Retry produced AttributeError at installed api.py:3909. Restored missing camera and Gallery handlers plus f1a1f19c live policy checks. Locked before GUI retest. Both previews, switching, save geometry, publish, recording, independent playback, deny, revoke, recover and Home/reopen NOT RUN after repair. |
+| 4 Firefox | FAIL | R5 SIGSEGV persists as last physical result. 6039a90a prepared the Fedora patch. Corrected build and both-role consent, video, repeated start/stop and release NOT RUN. |
+| 5 Chrome | BLOCKED | R7 secure guest navigation only. Login collection locked, user bus has no default alias. Ordinary profile, prompts, device enumeration, live video on both roles, denial, revoke, recovery and teardown NOT RUN. |
+| 6 Regressions | BLOCKED | Front pair and RAW DMA-BUF exports at pitches 3648 and 6208 observed. Rear trio, front/rear, GTK, Gallery, recording/audio and browser regression NOT RUN this round. Retain R6 endurance. |
+
+[Build and runtime manifest](evidence/m23b-r8/README.md). Provider on target
+14/14. Host capture 1, provider 7, wiring 6 and orientation 5 passed.
+Bridge suite passed including three stalled preview cases also run against
+installed api.py. These exercise policy handling without physical frames.
+
+Exit front_main, STREAMOFF, four CSIS suspended, zero camera links, no
+verified marker, only managed ISP, no failed units. No matching kernel
+warnings from 10:50 onward. Earlier 10:40:51 boot probes logged -22 for
+6-0010 and 6-002d. All three app grants and state files matched entry,
+XDG Snapshot no and COSMIC yes. Global policy unchanged. Production session
+auto-locked at 10:57. No authentication changes. M18B integration blocked.

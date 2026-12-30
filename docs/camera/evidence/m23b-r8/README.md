@@ -40,3 +40,34 @@ give a 30 GB free floor for a source build. Allow additional room for mock,
 dependencies, PGO, RPMs and logs. Actual peak unknown. Mac 6.8 GiB,
 handset 11 GiB, only internal Mac volume, no matching object tree or registered
 repository runner. R7 downloads together occupy under 230 MiB. No cache purge.
+
+## Rollback and runtime manifest
+
+Recovered /root/m23b-r8/firefox-157.0.1-1.fc43.aarch64.rpm from the
+[Fedora Koji build](https://kojipkgs.fedoraproject.org/packages/firefox/157.0.1/1.fc43/).
+Combined aarch64 payload with its matching data/sigcache/31645531/aarch64
+signature header. rpmkeys -Kv verified key C6E7F081CF80E13146676E88829B606631645531
+and both SHA256 digests. rpm -qp --dump matched rpm -q --dump firefox.
+RPM SHA256 c29695e35d7a6ee97ccc63886437321c313c7d9625ec7ca8a60e129f959eefc0.
+R5 core hash still matches R7. No browser package changed.
+
+The nine R7 artifacts matched at entry. Additional device SHA256 values follow.
+
+| Artifact | SHA256 |
+|---|---|
+| /usr/lib/nuxel/nuxel-bridge/api.py before | 4b58fd32a0f47498fecee76a4ca2f8a247cd9e537ea4f49f61762977c401d59d |
+| api.py after | 8fd07788f1a70144da35f005a758bee44ffb22fbaf5962a3b4c9bac389e6fe80 |
+| bridge.py | 21e3b7532f80c196822d06f95b804bbda78749c65009ab0b21ea23d57cb0cf9f |
+| camera-gallery/js/camera.js | f76a22ca90de6fe3b8d18a2e9b1089d22567c38f43860fd6b485c6c7d2ca888e |
+| nuxel-camera-preview-stream.py | 994ebde20b954ccf717c22b1643e79709aadc3fba561d97328bc698edf89afbc |
+| nuxel_camera_native.py | 806cb51d6f7b72d8315c7adce40678708a5a46b5599458eb0ece948f70e24fc0 |
+| /opt/google/chrome/chrome 157.0.8103.50 | 65eab00291754ed6202768bef157dde14215c5dd4ea2e48d7a0738706ad0e388 |
+
+Flatpak commits Snapshot ea4d2863b3936e46ae3706adedbf5bf5f02e6be2ec9b68e65c0fc97f567994fe
+and COSMIC c290b236dd354eb6db1e76830578d545df152d78448e7261eafc44f86d00a906.
+To reproduce the camera-only HTTP repair insert the f1a1f19c api.py section
+from def _query_session_token up to but excluding def _send_storage_thumbnail
+immediately before def _send_storage_thumbnail in /root/m23b-r8/api.orig,
+including indentation. Restart nuxel-http-bridge. The deployed bridge.py,
+camera.js and surrounding api.py differ from branch source. Preserve the
+non-camera runtime changes. Whole-file parity remains unverified.

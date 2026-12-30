@@ -304,3 +304,8 @@ launcher locked. Snapshot has a canonical deny and XDG no. COSMIC retains
 its original grant. Recheck active revocation, per-app isolation and recovery
 before the PWA and browser runs. Provider idle STREAMOFF on build #2.
 See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
+
+## M23B R8 · 2026-12-30 · incomplete
+
+Resume on an unlocked production session. Verify Camera Web first after the restored handler, then finish native isolation, browser and affected regression rows. Restore front_main and original decisions.
+See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).

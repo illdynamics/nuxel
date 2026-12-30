@@ -355,3 +355,8 @@ R7 reconciled the build #2 manifest and deployed permd and WirePlumber
 corrections. Direct video teardown observed. Preserve all earlier capture
 evidence separately from permission qualification. No new power tests.
 See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
+
+## M23B R8 · 2026-12-30 · incomplete
+
+8daa71e1 records CLI synchronization and isolation. f1a1f19c adds live preview enforcement. 6039a90a pins the unbuilt Firefox candidate.
+See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).

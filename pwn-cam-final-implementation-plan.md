@@ -1385,3 +1385,8 @@ apps and production PWA. Build and test the Firefox listener removal change
 with adequate storage. Verify Chrome with an unlocked keyring and actual
 permission prompts. Complete affected physical regressions before integration.
 See the [R7 checkpoint and gate matrix](docs/camera/mission23b-r7-checkpoint.md).
+
+## M23B R8 · 2026-12-30 · incomplete
+
+Use the R8 evidence for Snapshot recovery. Finish reverse isolation, saved handedness and GUI regressions after unlock. Build the pinned Firefox candidate on Fedora ARM64. Keep integration blocked.
+See the [R8 acceptance matrix](docs/camera/mission23b-r8-final-acceptance.md).

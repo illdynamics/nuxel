@@ -148,3 +148,8 @@ Build #2 verified loaded. R6 endurance retained. R7 has partial physical
 privacy evidence. Production GUI locked, browser video unqualified. M18B
 integration remains blocked.
 See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
+
+## M23B R8 · 2026-12-30 · incomplete
+
+Six groups open. Snapshot recovery and concurrent revocation observed. Camera Web needs graphical retest after HTTP repair. No browser certification.
+See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).

@@ -572,3 +572,8 @@ unproven. Saved orientation and mirror checks remain open for both apps.
 Keep Front auxiliary. R6 qualified exposure and gain, angular FOV remains
 unknown and artistic calibration belongs to M12.
 See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
+
+## M23B R8 · 2026-12-30 · incomplete
+
+The R8 matrix supersedes R7 for non-power acceptance. Gates 1, 2, 5 and 6 blocked. Gates 3 and 4 failed their last graphical runs.
+See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
