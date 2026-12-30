@@ -26,6 +26,16 @@ At C 21:21:07 the grant and state copies for CameraPWA, Snapshot and COSMIC
 matched all six /root/m23b-r8 originals via cmp. XDG devices/camera host yes,
 Snapshot no, COSMIC yes. Only the normal supervised runtime and ISP remained.
 
+Collect a read-only observation with
+`ssh nux 'python3 -' < docs/camera/evidence/m23b-r9/observe.py`.
+Each peer lists the source serial, consumer name, consumer serial and link
+state. Require the current generation, matching owner, role and source
+serial, physical model, active peer and advancing sequence and hash alongside
+the app output. Confirm teardown with the provider journal. For example,
+at C 23:00:16 and 23:00:26 front_main 236118 / 21356 retained the same
+852/467ead04 marker from before STREAMOFF at 22:49:36. Its age increased
+from 646037 to 655396 ms, with zero peers and four suspended receivers.
+
 ### Installed files
 
 Paths relative to /usr. SHA256 measured on C. Later rows supersede earlier copies. Source is the named commit
@@ -97,8 +107,8 @@ limitations are in the [matrix](../../mission23b-r9-final-acceptance.md).
   Core SHA256 4b943cb50290874b5367e0a75aa29591cda9fcc7bf7b1703ab0db9db8d749a13.
 
 **Rollback transaction on C.** At 22:54:13 the stock RPM alone failed its
-transaction test. Installed openh264-2.6.0-2.fc43.aarch64 requires the
-matching Firefox plugin through a conditional Firefox dependency. Staged
+transaction test. With openh264-2.6.0-2.fc43.aarch64 present, Firefox
+requires mozilla-openh264 >= 2.1.1. Staged
 [mozilla-openh264-2.6.0-2.fc43.aarch64](https://codecs.fedoraproject.org/openh264/43/aarch64/Packages/m/mozilla-openh264-2.6.0-2.fc43.aarch64.rpm)
 under `/root/m23b-r9/firefox/` via fedora-cisco-openh264. SHA256
 5a70e8a72700da7682c10df130ed5172c81fc575c5c08d15d7ebf95eb826b3ae.
@@ -169,8 +179,10 @@ Rust 0002a00855ac, LLVM 92292d06ff5e, Platform c7ee145b703a.
 
 Verified with fetch-candidate.py's verify_files and handset sha256sum.
 Private build cache on the Mac at `~/Library/Caches/nuxel/m23b-r9/cosmic-77670cff/`.
-C 22:57 user bundle install and binary comparison passed. Only DRI in
-devices, system stable c290b236dd35 unchanged. Physical results are
+C 22:57 user bundle install and binary comparison passed. At 22:58:54
+a non-graphical shell in the Flatpak confirmed the same executable hash,
+48 ldd rows with none missing, only DRI and no video, media or v4l-subdev
+nodes. System stable c290b236dd35 unchanged. Physical results are
 tracked separately in the acceptance rows.
 
 ### Artifact verification
