@@ -102,7 +102,8 @@ requires and rpm upgrade transaction test before any installation.
 | [e8a70a53](https://github.com/illdynamics/nuxel/actions/runs/52755268305) | FAIL | Cargo 1.100 lock mismatch with Fedora vendored anyhow. Pipeline masked failure. No RPM. |
 | [db8f112f](https://github.com/illdynamics/nuxel/actions/runs/52756186573) | FAIL | Signed Koji Rust 1.98.1, pipefail and artifact guard. SIGKILL in single-unit gkrust after 89 min, missing libxul. Build log SHA256 a93a549d1be4307bc41698e19af8440a29b8cb357f4fb8cd352d0599ceaeaa39. |
 | [ff893bef](https://github.com/illdynamics/nuxel/actions/runs/52828975942) | BLOCKED | 24 GiB runner swap, cgroup diagnostics, propagate mach status. Waiting for ARM64 assignment. |
-| [1fe3c96b](https://github.com/illdynamics/nuxel/actions/runs/52831998720) | BLOCKED | Separate COSMIC test branch. Waiting for ARM64 assignment. |
+| [1fe3c96b](https://github.com/illdynamics/nuxel/actions/runs/52831998720) | BLOCKED | Superseded while queued. No artifact. |
+| [c6484af8](https://github.com/illdynamics/nuxel/actions/runs/52833503178) | BLOCKED | Separate COSMIC test branch, ubuntu-26.04-arm, verified patch postimage. Awaiting runner. |
 
 Second runner had 113 GiB free after SDK cleanup, 109 GiB after dependencies.
 Lowest sampled free space 98,983,817,216 bytes, measured consumption
@@ -118,3 +119,23 @@ and [hotplug patch](cosmic-hotplug.patch) SHA256
 0aa0688f42d6fa23432e25cedfccc6f58ad7746aa7265c71fa1b6e8993e7f4d1.
 Only directly enumerated devices require visible V4L2 paths. Recheck
 authorized PipeWire hotplug, revocation and exit before accepting a candidate.
+
+### Artifact verification
+
+After successful builds, use Python 3.11+ and authenticated gh from the
+repository root with fresh output directories. Check the reviewed commit
+against the run, including any subsequent rebuilds.
+
+```sh
+fetch=docs/camera/evidence/m23b-r9/fetch-candidate.py
+python3 "$fetch" firefox 52828975942 ff893bef "$scratch/firefox"
+python3 "$fetch" cosmic 52833503178 c6484af8 "$scratch/cosmic"
+```
+
+[fetch-candidate.py](fetch-candidate.py) checks run identity, Actions ZIP
+digest, independently pinned inputs and complete package checksums. No
+automatic installation. The first green Firefox run was rejected for
+unexpected spec content. The failed second run and queued retry were also
+rejected. The independent ZIP SHA256 on the second run matched Actions
+5689b0f9f47378fcac373ef85dedc565ca54832384c7f346fec800de84fea47d.
+No successful retrieval of an installable candidate yet.

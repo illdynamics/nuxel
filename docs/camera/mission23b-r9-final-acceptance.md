@@ -36,7 +36,7 @@ where indicated.
 |---|---|---|
 | Snapshot both roles, exit | PASS | 8daa71e1 R8 main and auxiliary saves. B Snapshot 51.0 JPEG 14:58:39 SHA256 79cb3b653f9ab22b96302a611a1202fc5b169f8b05eb5e08f8dadcf4246816f4. C 50edb1f3 21:10:41–21:11:21 0/f773cb1d → 119/694d4a9e → 1215/5f946f61, GUI close, denial restored. |
 | COSMIC both roles, exit | PASS | R8 main and B 3bb0ba39 auxiliary MP_20261230_145924_696.jpg SHA256 e3d8e3a29dcb2ef75f3288b51d189d6a94e6f7ad8c536560507a2895846604b3. B both GUI exits and C standalone COSMIC close released camera. |
-| COSMIC stable hotplug | FAIL | C 50edb1f3 stable 1.12.0. At 21:12:36 0/abab7dee → 478/6e8c3d63. At 21:13:51 startup found camera then dropped it at rescan. /root/m23b-r9/cosprobe.log and cos-exec.log. Same sandbox still enumerated live node 61. Hotplug requires a visible /dev/video2 for PipeWire entries. Candidate 1fe3c96b NOT RUN. |
+| COSMIC stable hotplug | FAIL | C 50edb1f3 stable 1.12.0. At 21:12:36 0/abab7dee → 478/6e8c3d63. At 21:13:51 startup found camera then dropped it at rescan. /root/m23b-r9/cosprobe.log and cos-exec.log. Same sandbox still enumerated live node 61. Hotplug requires a visible /dev/video2 for PipeWire entries. Candidate 1fe3c96b with c6484af8 NOT RUN. |
 | Relative geometry | PASS | B COSMIC auxiliary preview to save had 89 horizontal-flip inliers vs 4 direct. COSMIC and PWA auxiliary saves agreed upright, 72 direct inliers. SIFT height 900, contrast 0.009, ratio 0.74, affine RANSAC 4 px. R8 Snapshot auxiliary 88 flipped vs 7 direct and main saves 51 direct vs 2 flipped. |
 | Absolute saved orientation and handedness | BLOCKED | B stable apps, 3bb0ba39. No confirmed asymmetric reference. Need one known upright word facing front cameras. |
 | Full graceful matrix | BLOCKED | B/C successful X closes above. Complete authorized reconnect and close after correcting stable hotplug, retaining restricted device access. |
@@ -62,7 +62,7 @@ No synthetic inputs, permission overrides, sandbox changes or keyring resets.
 
 | Check | Firefox 157.0.1, 6039a90a / ff893bef | Chrome 157.0.8103.50, dd9688b5 |
 |---|---|---|
-| Entry | FAIL · R5 stock OnStreamProcess video_capture_pipewire.cc:428 RaceDetected. Two ARM64 builds failed, retry awaiting runner. | BLOCKED · B normal-profile navigation returned HTTP 200 then SIGSEGV in xkb_state_update_mask. With persistent keyboard, B 15:06:21 and C 21:22:02 reached Additional Terms. Login collection locked on graphical bus, user default alias /. |
+| Entry | FAIL · R5 stock OnStreamProcess video_capture_pipewire.cc:428 RaceDetected. Two ARM64 builds failed, retry awaiting runner. | BLOCKED · B normal-profile navigation returned HTTP 200 then SIGSEGV in xkb_state_update_mask. With persistent keyboard, B 15:06:21 and C 21:22:02 reached Additional Terms. Login collection locked on graphical bus, user default alias /. After the session locked, the local HTTP server stopped and only the diagnostic browser received TERM. C 21:29:34 no test apps or links, front_main, NRestarts 0. |
 | Candidate or production secure context, prompt and enumeration | NOT RUN · no RPM | BLOCKED · first-run terms need owner decision. R7 guest excluded. |
 | getUserMedia, fresh S5K3J1 and S5K4HA identity | NOT RUN · no RPM | NOT RUN · blocked at first run |
 | Grant, deny, live revoke, restore and recovery | NOT RUN · no RPM | NOT RUN · blocked at first run |
