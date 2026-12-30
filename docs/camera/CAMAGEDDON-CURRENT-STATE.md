@@ -159,5 +159,10 @@ See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
 
 ## M23B R9 · 2026-12-30 · incomplete
 
-Privacy passed on the tested paths. All five sensors streamed through GTK. Five groups remain open. No integration handover.
+Privacy passed on the tested paths. All five sensors streamed through GTK.
+Camera Web f8da3bca saved photos on both front sensors with independent
+preview and photo mirroring. Absolute geometry, COSMIC recovery, Firefox,
+Chrome and the affected regressions keep five groups open. C 23:03 verified
+14 installed files, original permissions, front_main idle and STREAMOFF.
+No integration handover.
 See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).

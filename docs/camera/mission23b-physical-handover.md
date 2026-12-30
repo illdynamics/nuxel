@@ -312,5 +312,14 @@ See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
 
 ## M23B R9 · 2026-12-30 · incomplete
 
-Verify boot, decisions and front_main idle on entry. Remaining work includes the restricted COSMIC hotplug candidate, a known upright word for saved-image checks, owner Chrome setup and both browser matrices. Preserve the signed R8 rollback. See the manifest before deploying anything.
+Boot C was locked at exit, front_main idle, original decisions intact.
+Resume after normal owner unlock. The owner needs to complete Chrome's
+keyring prompt in the production profile and place one upright word
+facing both front lenses for the saved-photo checks. No lighting change.
+
+Check the [manifest](evidence/m23b-r9/README.md) before reusing local
+COSMIC bundle 77670cff. The test ref was removed. Verify rescan, revoke,
+recovery and graceful exit under DRI-only access. Recheck Firefox run
+52828975942. Retain the signed R8 RPM and the matching mozilla-openh264
+dependency for transaction tests. Both browser matrices remain open.
 See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).

@@ -11,11 +11,11 @@ where indicated.
 | Gate | Result | Source and runtime | Remaining dependency |
 |---|---|---|---|
 | 1 Privacy | PASS | A–C, 8daa71e1, c003e9e6, 3bb0ba39, 309086e4, ea03a04d, 50edb1f3 | Tested production policy and clients below. Recheck any changed consumer. |
-| 2 Native applications | FAIL | B/C, 3bb0ba39, ea03a04d, stable Flatpaks | Intermittent COSMIC disconnect. Absolute saved handedness pending. |
+| 2 Native applications | FAIL | B/C, 3bb0ba39, ea03a04d, stable Flatpaks, c6484af8 test build | Stable COSMIC intermittently disconnects. Test build needs physical rescan and exit checks. Absolute saved handedness pending. |
 | 3 Production Camera Web | BLOCKED | B/C, abe71787 through f8da3bca | Absolute saved orientation and handedness need a known physical reference. |
 | 4 Firefox | FAIL | R5 crash, C stock 157.0.1, candidate 6039a90a with ff893bef | Obtain and qualify a working RPM. |
-| 5 Chrome | BLOCKED | B/C Chrome 157.0.8103.50, dd9688b5 | Owner first-run decision and normal keyring access. |
-| 6 Final regression | BLOCKED | B/C, ea03a04d, 6112b8e0, 50edb1f3 | Complete affected application and browser rows. |
+| 5 Chrome | BLOCKED | B/C Chrome 157.0.8103.50, dd9688b5 | First-run screen cleared. Normal keyring setup and unlocked session needed. |
+| 6 Final regression | BLOCKED | B/C, ea03a04d, 6112b8e0, 50edb1f3, f8da3bca | Complete affected application and browser rows. |
 
 ## Privacy
 
@@ -36,7 +36,9 @@ where indicated.
 |---|---|---|
 | Snapshot both roles, exit | PASS | 8daa71e1 R8 main and auxiliary saves. B Snapshot 51.0 JPEG 14:58:39 SHA256 79cb3b653f9ab22b96302a611a1202fc5b169f8b05eb5e08f8dadcf4246816f4. C 50edb1f3 21:10:41–21:11:21 0/f773cb1d → 119/694d4a9e → 1215/5f946f61, GUI close, denial restored. |
 | COSMIC both roles, exit | PASS | R8 main and B 3bb0ba39 auxiliary MP_20261230_145924_696.jpg SHA256 e3d8e3a29dcb2ef75f3288b51d189d6a94e6f7ad8c536560507a2895846604b3. B both GUI exits and C standalone COSMIC close released camera. |
-| COSMIC stable hotplug | FAIL | C 50edb1f3 stable 1.12.0. At 21:12:36 0/abab7dee → 478/6e8c3d63. At 21:13:51 startup found camera then dropped it at rescan. /root/m23b-r9/cosprobe.log and cos-exec.log. Same sandbox still enumerated live node 61. Hotplug requires a visible /dev/video2 for PipeWire entries. Candidate 1fe3c96b with c6484af8 NOT RUN. |
+| COSMIC stable hotplug | FAIL | C 50edb1f3 stable 1.12.0. At 21:12:36 0/abab7dee → 478/6e8c3d63. At 21:13:51 startup found camera then dropped it at rescan. /root/m23b-r9/cosprobe.log and cos-exec.log. Same sandbox still enumerated live node 61. Hotplug requires a visible /dev/video2 for PipeWire entries. |
+| COSMIC test packaging and device restrictions | PASS | C 1fe3c96b, c6484af8. Local aarch64 build [77670cff](evidence/m23b-r9/README.md#local-cosmic-build-on-30-december), verified after installation at 22:57. At 22:58:54 in-sandbox SHA256 7e77585d…, zero missing dependencies, DRI only, no video, media or subdevice nodes. |
+| Candidate rescan, capture, revoke, recovery and exit | NOT RUN | C c6484af8. Session relocked at 22:54:36 before installation. Removed only the test ref at 23:02:44 and verified stable c290b236dd35. Requires a normal unlock. |
 | Relative geometry | PASS | B COSMIC auxiliary preview to save had 89 horizontal-flip inliers vs 4 direct. COSMIC and PWA auxiliary saves agreed upright, 72 direct inliers. SIFT height 900, contrast 0.009, ratio 0.74, affine RANSAC 4 px. R8 Snapshot auxiliary 88 flipped vs 7 direct and main saves 51 direct vs 2 flipped. |
 | Absolute saved orientation and handedness | BLOCKED | B stable apps, 3bb0ba39. No confirmed asymmetric reference. Need one known upright word facing front cameras. |
 | Full graceful matrix | BLOCKED | B/C successful X closes above. Complete authorized reconnect and close after correcting stable hotplug, retaining restricted device access. |
@@ -68,12 +70,13 @@ No synthetic inputs, permission overrides, sandbox changes or keyring resets.
 
 | Check | Firefox 157.0.1, 6039a90a / ff893bef | Chrome 157.0.8103.50, dd9688b5 |
 |---|---|---|
-| Entry | FAIL · R5 stock OnStreamProcess video_capture_pipewire.cc:428 RaceDetected. Two ARM64 builds failed, retry awaiting runner. | BLOCKED · B normal-profile navigation returned HTTP 200 then SIGSEGV in xkb_state_update_mask. With persistent keyboard, B 15:06:21 and C 21:22:02 reached Additional Terms. Login collection locked on graphical bus, user default alias /. After the session locked, the local HTTP server stopped and only the diagnostic browser received TERM. C 21:29:34 no test apps or links, front_main, NRestarts 0. |
-| Candidate or production secure context, prompt and enumeration | NOT RUN · no RPM | BLOCKED · first-run terms need owner decision. R7 guest excluded. |
-| getUserMedia, fresh S5K3J1 and S5K4HA identity | NOT RUN · no RPM | NOT RUN · blocked at first run |
-| Grant, deny, live revoke, restore and recovery | NOT RUN · no RPM | NOT RUN · blocked at first run |
-| Repeated start and stop, prior crash lifecycle | NOT RUN · no RPM | NOT RUN · blocked at first run |
-| Clean browser shutdown after video, provider idle and STREAMOFF | NOT RUN · no RPM | NOT RUN · blocked at first run |
+| Entry | FAIL · R5 stock OnStreamProcess video_capture_pipewire.cc:428 RaceDetected. Two ARM64 builds failed. | BLOCKED · B normal-profile navigation returned HTTP 200 then SIGSEGV in xkb_state_update_mask. With persistent keyboard, B 15:06:21 and C 21:22:02 reached Additional Terms. C normal profile 22:37:30, First Run file 22:38:42, Welcome to Google Chrome and gcr-prompter. Login collection locked on graphical bus, user default alias /. |
+| Candidate or production secure context, prompt and enumeration | NOT RUN · [52828975942](https://github.com/illdynamics/nuxel/actions/runs/52828975942) queued at 22:02 UTC, no runner or RPM. Signed rollback plus plugin transaction test passed C 22:54:47 CET. | BLOCKED · owner keyring prompt, then session locked. Server self-check at 22:37:45 excluded along with R7 guest run. |
+| getUserMedia, fresh S5K3J1 and S5K4HA identity | NOT RUN · no RPM | NOT RUN · keyring |
+| Grant, deny, live revoke, restore and recovery | NOT RUN · no RPM | NOT RUN · keyring |
+| Repeated start and stop, prior crash lifecycle | NOT RUN · no RPM | NOT RUN · keyring |
+| Clean browser shutdown after video, provider idle and STREAMOFF | NOT RUN · no RPM | NOT RUN · keyring |
+| Interrupted test cleanup | NOT RUN · no candidate | FAIL · after relock, SIGTERM to diagnostic main PID 215060 at 23:02:07. Transient unit timed out at 23:02:22. At 23:02:32 no Chrome, crashpad, prompter, test keyboard, loopback listener or unit remained. No successful GUI shutdown claimed. |
 
 ## Affected regression
 
@@ -91,14 +94,15 @@ provider-verified.json. B confirms the prior GTK photo and earlier sequences.
 | Rear main → front main | PASS | 21:20:35 S5K3J1 0x30a1, 75065 / 6788, 132/2a74869a → 376/d6b06089 |
 | GTK preview and photo | PASS | B ea03a04d 15:16:22 S5K3J1 0/230be69c → 479/c1e95d6b, JPEG 73f422d3be4bc739ad9cd3b80e4d625c21cf314a60244d60837cb899b7e4eb2e |
 | GPU ISP and DMA-BUF | PASS | C 50edb1f3 Mali-G76 Panfrost shader ISP, NV12, 12 RAW DMA-BUF exports with pitches 6208, 4032, 4608, 4032, 3648 in switch order. MemFd negotiated for some consumers. |
-| PWA, Gallery, microphone | PASS | B 6112b8e0 preview, JPEG, decoded stereo WebM and 5f603546 Gallery rows above. Absolute geometry separate. |
+| PWA, Gallery, microphone | PASS | B 6112b8e0 preview, decoded stereo WebM and 5f603546 Gallery rows above. C 50edb1f3 main WebM and f8da3bca JPEGs on both roles. Absolute geometry separate. |
 | Permissions, global off and recovery | PASS | B/C 50edb1f3 and privacy rows above. |
 | Independent consumers | FAIL | Snapshot PASS, COSMIC hotplug FAIL on C as above. |
-| Firefox and Chrome | BLOCKED | No candidate RPM or owner first-run decision. |
+| Firefox and Chrome | BLOCKED | No candidate RPM, locked graphical session and unresolved Chrome keyring prompt. |
 | Live kernel and units | PASS | C since 21:00 no camera warnings during exercises. Only NetworkManager-wait-online failed, no camera-related failed unit. No kernel changes. |
 | Entry probe diagnostics | FAIL | B and C boot only. C 20:49:13 gpc1-5 held by 2-0010 and gpc1-4 by 0-0010 caused -22 on 6-0010 and 6-002d. Guarded switching releases conflicting pins. Both sensors physically worked above. IRQ 443 warning refers to ssp-shub-int. |
 | Worker cleanup and idle | PASS | C GTK closed 21:20:55. Provider PID 75090 recorded STREAMOFF 21:21:00, stale 498/8dc27a2a, no links or detached ISP. NRestarts 0. |
-| Affected offline checks | PASS | dd9688b5 host permissions 33, PWA 14, wiring 7, capture 1, provider 7, orientation 5, runtime 19, native 3, switch 2. Portal ownership, bridge, frontend, Lua access/relink, JS, shell, actionlint and diff checks clean. Portal provider 12 plus 4 GI skips on Mac, 16/16 against matching C code. |
+| Affected offline checks | PASS | dd9688b5 through f8da3bca host permissions 33, PWA 15, wiring 7, capture 1, provider 7, orientation 5, runtime 19, native 3, switch 2. Portal ownership, bridge, frontend, Lua access/relink, JS, shell, actionlint and diff checks clean. Portal provider 12 plus 4 GI skips on Mac, 16/16 against matching C code. |
+| Exit on C | PASS | 23:03:12–52, 50edb1f3, f8da3bca, observer db16607c. Approved kernel and runtime, 14/14 current hashes, global policy and six grant/state files byte-identical, XDG host and COSMIC yes, Snapshot no. STREAMOFF 22:49:36, front_main 236118 / 21356, stale 852/467ead04, no links, four suspended CSIS, provider 236091 with supervised runtime and ISP 236136 only, zero restarts. No new camera kernel warnings or failed camera units. Scale 2 restored, session left locked. |
 
 Unchanged R6 endurance retained via R8. Front/front and front/rear 50/50
 each, preview 20/20, auxiliary JPEGs 20/20, 619.68 s recording, 14,869

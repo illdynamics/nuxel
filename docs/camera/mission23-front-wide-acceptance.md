@@ -580,5 +580,15 @@ See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
 
 ## M23B R9 · 2026-12-30 · incomplete
 
-R9 supersedes the R8 gate summary. Gate 1 PASS, 2 FAIL, 3 BLOCKED, 4 FAIL, 5 BLOCKED, 6 BLOCKED. Front auxiliary remains the production label.
+R9 supersedes the R8 gate summary. Front auxiliary remains the production label.
+
+| Gate | State | Last evidence and remaining dependency |
+|---|---|---|
+| 1 Privacy | PASS | B/C 3bb0ba39, 50edb1f3. Reverse isolation, both sockets, global block and recovery. C 23:03 original decisions restored. |
+| 2 Native | FAIL | C stable COSMIC c290b236dd35 dropped a live source on rescan. c6484af8 bundle verified, physical recovery and absolute geometry pending. |
+| 3 Camera Web | BLOCKED | C f8da3bca saved both front JPEGs at 22:48–49. Relative reflection verified. Need an upright asymmetric reference. |
+| 4 Firefox | FAIL | Stock 157.0.1 crashed at PipeWire line 428. ff893bef run 52828975942 queued, no candidate RPM. |
+| 5 Chrome | BLOCKED | C 157.0.8103.50, dd9688b5. First Run file 22:38:42, keyring prompt, relock 22:54:36. |
+| 6 Regression | BLOCKED | C 50edb1f3 five physical roles and f8da3bca front captures. Native and browser rows open. |
+
 See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).

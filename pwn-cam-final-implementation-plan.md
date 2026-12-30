@@ -1393,5 +1393,10 @@ See the [R8 acceptance matrix](docs/camera/mission23b-r8-final-acceptance.md).
 
 ## M23B R9 · 2026-12-30 · incomplete
 
-Keep M23B open. Reuse tested isolation, five physical identities and unaffected R6 endurance. Resolve the COSMIC rescan, absolute geometry and browser gates before final regression sign-off.
+Keep M23B open. Reuse tested isolation, five physical identities and
+unaffected R6 endurance. Camera Web f8da3bca is live. Check absolute
+saved handedness with an upright reference and qualify the restricted
+COSMIC c6484af8 build on an unlocked session. Finish the normal-profile
+Chrome matrix after owner keyring setup and Firefox after ff893bef yields
+a verified RPM. Recheck affected regressions before integration.
 See the [R9 acceptance matrix](docs/camera/mission23b-r9-final-acceptance.md).

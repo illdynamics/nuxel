@@ -363,5 +363,10 @@ See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
 
 ## M23B R9 · 2026-12-30 · incomplete
 
-R9 runs on cs/pwn-cam-m23 above owner 426062e1. Access policy 3bb0ba39, role identity 4c502c6f, GTK ea03a04d, Camera Web 6112b8e0 and native shutdown 50edb1f3 were deployed. Both external candidates remain unqualified.
+R9 runs on cs/pwn-cam-m23 above owner 426062e1. Access policy 3bb0ba39,
+role identity 4c502c6f, GTK ea03a04d, Camera Web 6112b8e0 and native
+shutdown 50edb1f3 were deployed. f8da3bca fixes saved JPEG reflection,
+with physical results in bd35fc51. e428e5f7 records the local COSMIC
+build and signed Firefox rollback test. db16607c records read-only
+observations. Both external candidates remain unqualified.
 See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).

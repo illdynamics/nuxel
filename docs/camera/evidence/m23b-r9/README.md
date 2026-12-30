@@ -183,7 +183,9 @@ C 22:57 user bundle install and binary comparison passed. At 22:58:54
 a non-graphical shell in the Flatpak confirmed the same executable hash,
 48 ldd rows with none missing, only DRI and no video, media or v4l-subdev
 nodes. System stable c290b236dd35 unchanged. Physical results are
-tracked separately in the acceptance rows.
+tracked separately in the acceptance rows. Removed the test ref and
+staging files at 23:02:44–46 after the session relocked. The cached
+bundle remains available for an unlocked retest.
 
 ### Artifact verification
 
@@ -203,4 +205,19 @@ automatic installation. The first green Firefox run was rejected for
 unexpected spec content. The failed second run and queued retry were also
 rejected. The independent ZIP SHA256 on the second run matched Actions
 5689b0f9f47378fcac373ef85dedc565ca54832384c7f346fec800de84fea47d.
-No successful retrieval of an installable candidate yet.
+No successful Actions retrieval of an installable candidate yet.
+
+### C exit verification
+
+At 23:03:12–52 on C, verify_loaded and sha256sum checked the approved
+kernel and runtime and all 14 latest files above, including both f8da3bca
+assets. Global policy matched /root/m23b-r9/original-camera.json and six
+application files matched the R8 originals. XDG decisions unchanged.
+Only the existing NetworkManager-wait-online failure remained. No test
+browser, loopback listener on 18743 or temporary client remained.
+
+The zero-byte camera-capture.active file dates from 22:48:54, when
+50edb1f3 started the native engine. The supervisor retains it until
+engine exit. ISP 236136 retained fd 34 on video2 after idle STREAMOFF
+at 22:49:36. The receiver states, links, frame age and journal distinguish
+this supervised idle state from live capture. No marker was removed by hand.
