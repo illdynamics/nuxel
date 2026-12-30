@@ -93,11 +93,19 @@ limitations are in the [matrix](../../mission23b-r9-final-acceptance.md).
   System Flathub apps, launched with `--nodevice=all --device=dri`.
 * Chrome 157.0.8103.50-1.aarch64 /opt/google/chrome/chrome SHA256
   65eab00291754ed6202768bef157dde14215c5dd4ea2e48d7a0738706ad0e388.
-  [Local browser page](webrtc.html) dd9688b5 SHA256
+  Earlier loopback page dd9688b5 SHA256
   2b666aaa1a827df724257eb2c7057f7cd8984c6b64faf54f66ee97ba1ee2155f.
-  Serve only that file at http://127.0.0.1:18743/ on the handset. Compare
-  presented frames and media time with the linked sensor, changing verified
-  frame hashes and kernel model. Stop tracks and server after testing.
+  [Updated browser page](webrtc.html) SHA256
+  7fd695ec20a8490a6c426922a8d1300254c6e4290cbaae395c0285f2bd1b7a6c.
+  Serve only that file at http://127.0.0.1:18743/ on the handset.
+  For each live role record two changing presented counts, media times and
+  decoded 64×64 RGBA SHA256 prefixes. Correlate with visible movement,
+  active peer, kernel model and advancing provider hashes. Raw and decoded
+  hashes cover different pixels. Stop tracks and server after testing.
+  Host-only check on sandboxed Chrome 159.0.8154.113 verified loopback
+  secure context and enumeration. On an existing physical R6 Snapshot JPEG
+  (e1211aa1…), the helper agreed with Python hashlib (5d7a2dd78abfa605)
+  and cleared the canvas. No video track opened. Handset WebRTC still pending.
 * Fedora firefox-157.0.1-1.fc43.aarch64 /usr/lib64/firefox/libxul.so SHA256
   690a871da5b99163bf0f3d48b4f84ee848212b1477b3c5a55ef1f1394ade4338.
   [R8 rollback](../m23b-r8/README.md) retained under /root/m23b-r8, RPM SHA256

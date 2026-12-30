@@ -9,6 +9,7 @@ pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
 </style>
 <button id="list">List</button> <button id="start">Start</button> <button id="stop">Stop</button>
 <pre id="info"></pre>
+<pre id="sample"></pre>
 <video id="preview" playsinline muted autoplay></video>
 <pre id="events"></pre>
 <script>
@@ -21,6 +22,18 @@ const log = message => {
     '\n' + panel.textContent).split('\n').slice(0,7).join('\n');
 };
 let generation = 0;
+// Hash a small sample of decoded pixels locally. Never send or store images.
+const canvas = document.createElement('canvas');
+canvas.width = 64;
+canvas.height = 64;
+const context = canvas.getContext('2d', {willReadFrequently:true});
+async function pixelDigest(source) {
+  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', pixels));
+  return Array.from(bytes.subarray(0, 8), b => b.toString(16).padStart(2, '0')).join('');
+}
 async function listInputs() {
   const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
   byId('info').textContent = 'Secure context ' + isSecureContext + ' · cameras ' +
@@ -28,6 +41,7 @@ async function listInputs() {
 }
 function stop() {
   generation++;
+  byId('sample').textContent = '';
   const stream = video.srcObject;
   if (stream) {
     stream.getTracks().forEach(t => { t.stop(); log('Stopped ' + t.readyState); });
@@ -44,14 +58,27 @@ async function start() {
   }
   video.srcObject = stream;
   const track = stream.getVideoTracks()[0];
-  track.onended = () => log('Track ended');
-  track.onmute = () => log('Muted');
-  track.onunmute = () => log('Unmuted');
-  log(track.label + ' ' + track.readyState);
-  let last = 0;
-  function frame(now, meta) {
+  let epoch = 0;
+  function state(message) {
     if (generation !== id) return;
-    if (now - last > 1000) {
+    epoch++;
+    byId('sample').textContent = message;
+    log(message);
+  }
+  track.onended = () => state('Track ended');
+  track.onmute = () => state('Muted');
+  track.onunmute = () => state('Unmuted');
+  log(track.label + ' ' + track.readyState);
+  let last = -Infinity;
+  function frame(now, meta) {
+    if (generation !== id || track.readyState !== 'live') return;
+    if (!track.muted && now - last > 1000) {
+      const current = ++epoch;
+      const display = text => {
+        if (generation === id && current === epoch && !track.muted && track.readyState === 'live')
+          byId('sample').textContent = 'Presented ' + meta.presentedFrames + ' · ' + text;
+      };
+      pixelDigest(video).then(display, error => display('Pixel read failed ' + error.name));
       log(meta.width + '×' + meta.height + ' presented ' + meta.presentedFrames +
         ' time ' + meta.mediaTime.toFixed(2));
       last = now;
