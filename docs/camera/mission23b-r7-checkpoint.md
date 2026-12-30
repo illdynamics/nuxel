@@ -28,3 +28,14 @@ restarted nuxel-wayland on wayland-0. Production lock screen visible.
   Sync scope excludes delegate and temporary grants, user-only installations,
   host identities and out-of-band JSON edits. An unavailable store can leave
   decisions divergent. No general sandbox enforcement claim.
+
+## Follow-up
+
+Direct Flatpaks always take the camera-only path even with portal role metadata.
+The Lua regression exercises deleted grants, isolation, direct video teardown,
+audio survival, explicit relinking and missing store. Passed locally. Reloaded
+the two final scripts on the handset. The previous physical run covered direct
+clients without roles. No physical rerun with additional role metadata.
+Global blocked startup exited 1 with "camera privacy policy blocks capture",
+no verified marker. Exact policy restored. Provider restarted with Panfrost,
+12 RAW DMA-BUF exports at pitch 3648 and idle STREAMOFF. Session remains locked.

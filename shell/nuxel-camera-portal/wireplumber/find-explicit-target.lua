@@ -22,16 +22,9 @@
 -- the app creates a bare Stream/Input node on that connection (no media.type,
 -- no target), which stock hooks never link.
 --
--- Permission semantics stay honest:
---  * host portal clients (app_id == "") are always allowed (matches
---    access-portal.lua's non-sandboxed grant).
---  * sandboxed portal clients (app_id set) are resolved only when the
---    org.freedesktop.impl.portal.PermissionStore devices/camera entry for that
---    app id contains "yes" (queried through the portal-permissionstore plugin
---    when loaded; granted when it is not, matching stock WirePlumber).
---  * non-portal bare capture streams get the camera as this system's implicit
---    single-camera resolution; streams with an explicit audio media.class go
---    to the standard device hooks instead.
+-- PermissionStore devices/camera must grant the portal identity, including
+-- the empty host portal identity. Direct Flatpaks need a nonempty identity.
+-- The final hook also checks targets selected by other linking scripts.
 
 lutils = require ("linking-utils")
 cutils = require ("common-utils")

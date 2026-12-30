@@ -83,20 +83,11 @@ end
 
 function updateClientPermissions (client, permissions)
   local client_id = client["bound-id"]
-  local str_prop = nil
-
-  -- Make sure the client is not the portal itself
-  str_prop = client.properties["pipewire.access.portal.is_portal"]
-  if str_prop == "yes" then
-    log:info (client, "client is the portal itself")
-    return
-  end
-
   local props = client.properties
   local aid = props["pipewire.access.portal.app_id"]
   local roles = props["pipewire.access.portal.media_roles"]
   local direct = props["pipewire.sec.flatpak"] == "true"
-  if direct and not roles then
+  if direct then
     -- A direct Flatpak connection may also carry audio. Limit only the
     -- camera source and video streams, leaving client permissions intact.
     local ok = aid and aid ~= "" and hasPermission (permissions, aid, "yes")
@@ -106,6 +97,7 @@ function updateClientPermissions (client, permissions)
     if not ok then destroyClientStreams (client_id) end
     return
   end
+  if props["pipewire.access.portal.is_portal"] == "yes" then return end
   if roles and (parseMediaRoles (roles) & MEDIA_ROLE_CAMERA) ~= 0 then
     local ok = aid ~= nil and hasPermission (permissions, aid, "yes")
     setPermissions (client, ok, ok)
