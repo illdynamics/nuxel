@@ -170,6 +170,20 @@ def main() -> int:
         bridge = load("bridge_under_test", BRIDGE_SRC)
         svc = bridge.NuxelBridgeService(None, "/org/nuxel/Bridge")
 
+        app = "org.nuxel.CameraPWA"
+        os.makedirs(bridge.PERMISSIONS_DIR, exist_ok=True)
+        path = os.path.join(bridge.PERMISSIONS_DIR, app + ".json")
+        delegates = {"camera:preview": {"duration": "session"},
+                     "camera:capture": {"duration": "session"}}
+        for decision in ({"duration": "always"}, {"decision": "deny"}):
+            with open(path, "w") as fh:
+                json.dump(dict(delegates, camera=decision), fh)
+            for cap in delegates:
+                result = json.loads(svc.CheckPermission(app, cap))
+                check(result["granted"] == ("decision" not in decision),
+                      f"{cap} follows live camera decision {decision}")
+        os.unlink(path)
+
         # 1. honest status: no /dev/video nodes in this sandbox -> NO_CAMERA, never verified
         status = bridge.json.loads(svc.CameraStatus("org.nuxel.Camera"))
         check(status.get("capture_verified") is False, "camera status never claims a verified frame")

@@ -386,6 +386,10 @@ class Store(object):
         if cap_id is None:
             return False
         grants = self.get_grants(app_id)
+        # The camera switch also covers existing preview/capture sessions.
+        camera = grants.get("camera")
+        if cap_id == "camera" and isinstance(camera, dict) and camera.get("decision") == "deny":
+            return False
         if capability != cap_id:
             delegate = grants.get(capability)
             if isinstance(delegate, dict):
@@ -412,6 +416,10 @@ class Store(object):
         if cap_id is None:
             return False
         grants = self.get_grants(app_id)
+        # The camera switch also covers existing preview/capture sessions.
+        camera = grants.get("camera")
+        if cap_id == "camera" and isinstance(camera, dict) and camera.get("decision") == "deny":
+            return True
         # A delegate deny (location:read or location:manage) is stored under its
         # own token so revoking one does not silently revoke the other.  The
         # resource deny remains effective for delegates with no explicit allow.

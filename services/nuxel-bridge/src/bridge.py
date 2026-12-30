@@ -3072,6 +3072,10 @@ class NuxelBridgeService(dbus.service.Object):
                     merged[cap] = value
         grants = self.capability_grants.get(app_id, {})
         canonical = resolve_capability(capability)
+        # The registry also lists wire aliases as keys. resolve_capability
+        # can therefore return the delegate itself even after a camera deny.
+        if capability in ('camera:preview', 'camera:capture') and grants.get('camera') == 'deny':
+            return False
         if grants.get(capability) == 'deny' or grants.get(canonical) == 'deny':
             return False
         if self._grant_live(app_id, capability):

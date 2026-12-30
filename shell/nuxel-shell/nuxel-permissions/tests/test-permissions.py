@@ -154,6 +154,20 @@ class TestStore(TempStoreCase):
         self.assertEqual(sorted(revoked), ["contacts", "sms"])
         self.assertEqual(self.store.get_grants("nuxel-messages"), {})
 
+    def test_camera_deny_overrides_session_delegates(self):
+        app = "org.nuxel.CameraPWA"
+        tokens = ("camera:preview", "camera:capture")
+        for token in tokens:
+            self.store.grant(app, token, duration="session")
+        self.store.deny(app, "camera")
+        for token in tokens:
+            self.assertFalse(self.store.is_granted(app, token))
+            self.assertTrue(self.store.is_denied(app, token))
+            self.assertEqual(self.store.decide(app, token)["source"], "explicit-deny")
+        self.store.grant(app, "camera")
+        for token in tokens:
+            self.assertTrue(self.store.is_granted(app, token))
+
     def test_revoke_delegate_is_scoped_to_that_delegate(self):
         """Revoking location:read must not remove the sibling location:manage.
 
