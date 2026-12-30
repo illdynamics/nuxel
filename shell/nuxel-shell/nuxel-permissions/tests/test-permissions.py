@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PERM_DIR = os.path.dirname(HERE)
@@ -93,6 +94,30 @@ class TestRegistry(TempStoreCase):
 
 
 class TestStore(TempStoreCase):
+    def test_camera_portal_decisions(self):
+        app = "org.example.Camera"
+        with patch.object(self.store, "_sync_camera") as sync:
+            self.store.grant(app, "camera")
+            sync.assert_called_with(app, "camera", True)
+            self.store.deny(app, "camera")
+            sync.assert_called_with(app, "camera", False)
+            sync.reset_mock()
+            self.store.revoke(app, "camera")
+            sync.assert_called_once_with(app, "camera", False)
+
+    def test_camera_portal_scope(self):
+        app = "org.example.Camera"
+        with patch("subprocess.run") as run, patch("os.path.isdir", return_value=True):
+            self.store._sync_camera(app, "camera", True)
+            self.store.dir = "/var/lib/nuxel/permissions"
+            for identity, token in [("", "camera"), ("../bad", "camera"),
+                                    (app, "camera:preview"), (app, "microphone")]:
+                self.store._sync_camera(identity, token, True)
+            run.assert_not_called()
+            run.return_value.returncode = 0
+            self.store._sync_camera(app, "camera", False)
+            self.assertEqual(run.call_args.args[0][-3:], [app, "1", "no"])
+
     def test_grant_is_portal_compatible_and_carries_truth(self):
         rec = self.store.grant("nuxel-dialer", "network")
         self.assertEqual(rec["duration"], "always")

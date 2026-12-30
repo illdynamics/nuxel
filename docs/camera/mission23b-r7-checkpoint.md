@@ -1,0 +1,30 @@
+# M23B R7 · 2026-12-30 · incomplete
+
+Entry ff4925bad0bea23d853362c5ff642952477cc121 matched origin. No R6 checkpoint file.
+Kernel 4.14.253-g73727632c863-dirty #2, boot 880653a7-9087-4cf1-991d-251343bf9b37.
+R6 left two apps, two compositors and a manual user bus. Preserved cammon4.log
+and rollback copies in /root/m23b-r7. Stopped the two apps and manual phoc,
+restarted nuxel-wayland on wayland-0. Production lock screen visible.
+
+## Privacy and native matrix
+
+* Snapshot had a canonical deny with devices/camera=yes. Client 84 had portal
+  app_id org.gnome.Snapshot and Camera role despite unrestricted access class.
+  XDG no destroyed its video stream. A video node was still visible afterward.
+* COSMIC client 68 had sec.flatpak=true and its app_id without media_roles.
+  Neither process held a video device FD. All 13 video devices were root 0600.
+  Fix persistent canonical decisions for system Flatpaks in permd and check
+  selected camera targets before linking. Handle direct Flatpak camera permissions
+  separately from audio and process removal of grants.
+* R7 tests used --nodevice=all --device=dri. COSMIC front_main physical
+  seq 114 d2b2583e to 599 02b41ad5. Deny destroyed client 57 video stream
+  at 08:30:58 CET, audio remained, STREAMOFF after 5s. Both apps restarted
+  denied with unchanged 599/hash and no camera link. Snapshot explicitly
+  reported permission denied. Grant Snapshot alone produced a link and fresh
+  1824x1368 RAW generation, then idle after only seq 0. Sustained recovery,
+  live Snapshot revoke, simultaneous isolation and full app matrix remain open.
+  R6 captures retained. No orientation inference from dimensions.
+* Python permission suite 30/30, both Lua hooks parsed and loaded on target.
+  Sync scope excludes delegate and temporary grants, user-only installations,
+  host identities and out-of-band JSON edits. An unavailable store can leave
+  decisions divergent. No general sandbox enforcement claim.

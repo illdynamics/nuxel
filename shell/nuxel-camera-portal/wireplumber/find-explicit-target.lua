@@ -129,17 +129,8 @@ local function portal_camera_allowed (client)
   if app_id == nil then
     return false, "no app_id"
   end
-  -- Host (non-sandboxed) portal clients are always allowed.
-  if app_id == "" then
-    return true, "host client"
-  end
-
   local pps = Plugin.find ("portal-permissionstore")
-  if pps == nil then
-    -- No permission store plugin: match stock WirePlumber behaviour and
-    -- grant; the D-Bus portal layer still enforces OpenPipeWireRemote.
-    return true, "no permissionstore plugin"
-  end
+  if not pps then return false, "no permissionstore plugin" end
 
   local permissions = pps:call ("lookup", "devices", "camera")
   if permissions then
@@ -254,3 +245,32 @@ SimpleEventHook {
 }:register ()
 
 log:info ("nuxel: linking/find-explicit-target + nuxel-camera-fallback hooks registered")
+
+-- An explicit or default target skips the fallback. Check the final choice
+-- too, including replacement nodes created immediately after revocation.
+SimpleEventHook {
+  name = "linking/nuxel-camera-permission",
+  after = { "linking/nuxel-camera-fallback" },
+  before = { "linking/prepare-link" },
+  interests = {
+    EventInterest { Constraint { "event.type", "=", "select-target" } },
+  },
+  execute = function (event)
+    local _, _, si, _, _, target = lutils:unwrap_select_target_event (event)
+    if not target then return end
+    local node = target:get_associated_proxy ("node")
+    if not node or node.properties["media.class"] ~= "Video/Source" or
+        node.properties["media.role"] ~= "Camera" then return end
+    local client = stream_client_of (si)
+    if client then
+      local props = client.properties
+      local direct = props["pipewire.sec.flatpak"] == "true"
+      local aid = props["pipewire.access.portal.app_id"]
+      if not direct and not aid and props["pipewire.access"] ~= "portal" and
+          not props["pipewire.access.portal.media_roles"] then return end
+      if not (direct and aid == "") and portal_camera_allowed (client) then return end
+    end
+    event:set_data ("target", nil)
+    log:notice (si, "Nuxel camera link denied")
+  end
+}:register ()

@@ -539,6 +539,28 @@ class Store(object):
             fh.write(json.dumps(entry, sort_keys=True) + "\n")
 
     # ---- mutations -------------------------------------------------------
+    def _sync_camera(self, app_id, capability, allowed):
+        """Mirror explicit persistent camera decisions for installed Flatpaks.
+
+        Never map a host application to the shared empty portal identity.
+        Leave delegate grants and temporary grants local to their broker.
+        """
+        if (capability != "camera" or self.dir != "/var/lib/nuxel/permissions"
+                or not re.fullmatch(r"[A-Za-z0-9_-]+(?:[.][A-Za-z0-9_-]+){2,}", app_id)
+                or not os.path.isdir("/var/lib/flatpak/app/" + app_id)):
+            return
+        interface = "org.freedesktop.impl.portal.PermissionStore"
+        result = subprocess.run([
+            "/usr/bin/busctl", "--address=unix:path=/run/user/1000/bus",
+            "--timeout=5s", "call", interface,
+            "/org/freedesktop/impl/portal/PermissionStore", interface,
+            "SetPermission", "sbssas", "devices", "true", "camera",
+            app_id, "1", "yes" if allowed else "no",
+        ], capture_output=True, timeout=7)
+        if result.returncode:
+            self.audit("camera-sync-failed", app_id, capability)
+            raise OSError("camera PermissionStore update failed")
+
     def grant(self, app_id, capability, duration="always", evidence=None):
         cap_id, why = self.registry.resolve(capability)
         if cap_id is None:
@@ -603,6 +625,8 @@ class Store(object):
         if capability != cap_id:
             state["grants"][capability] = dict(record, delegate=capability)
         self.write_state(app_id, state)
+        if duration == "always":
+            self._sync_camera(app_id, capability, True)
         self.audit("grant", app_id, cap_id, duration=duration,
                    enforceable=enforce["enforceable"],
                    enforces_against=enforce["enforces_against"])
@@ -629,6 +653,7 @@ class Store(object):
         state = self.get_state(app_id)
         state.setdefault("grants", {})[cap_id] = record
         self.write_state(app_id, state)
+        self._sync_camera(app_id, capability, False)
         self.audit("deny", app_id, cap_id, reason=reason)
         return record
 
@@ -672,6 +697,7 @@ class Store(object):
                 if key == cap_id or self.registry.resolve(key)[0] == cap_id:
                     state_grants.pop(key, None)
         self.write_state(app_id, state)
+        self._sync_camera(app_id, capability, False)
         self.audit("revoke", app_id, cap_id, reason=reason, existed=existed)
         return existed
 
