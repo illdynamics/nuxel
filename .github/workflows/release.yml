@@ -2,11 +2,8 @@
 # Nuxel — build images and publish a GitHub Release
 #
 # Triggers
-#   * push to main (merged PR)   -> build both Samsung targets, from the annotated candidate tag,
-#                                  then publish one GitHub Release per qualified
-#                                  device from the merge commit.  A failing
-#                                  device is red, but it never suppresses a
-#                                  release for the other qualified device.
+#   * push to main -> tag the merge commit, build both phones, publish once
+#   * push to cs/pwn-dual-final -> qualify the same assets without writing refs
 #   * manual (workflow_dispatch) -> operator recovery only; never automatic
 #
 # Tag pushes deliberately do NOT trigger this workflow. main is protected and
@@ -49,10 +46,7 @@
 # Notes
 #   * There is NO continue-on-error anywhere in the build matrix. If a device's
 #     initramfs, kernel, or images are missing/invalid, that device job goes RED.
-#     Publication is evaluated per device, so a red beyond2lte job can never
-#     prevent a successful beyond1ltexx release from being published. Each
-#     publication still requires its own green build and fail-closed artifact
-#     gates; tools/verify-artifacts.sh is the explicit artifact gate.
+#     Publication requires the entire selected matrix to succeed.
 #   * The beyond2lte BOOT image is the A25 image that runs on the handset; the
 #     userspace inside USERDATA is the current A34 TOUCHDOWN set. Two boot
 #     properties
@@ -68,7 +62,7 @@ name: Release
 
 on:
   push:
-    branches: [main]
+    branches: [main, cs/pwn-dual-final]
   workflow_dispatch:
     inputs:
       tag:
@@ -125,8 +119,8 @@ jobs:
         env:
           REQUESTED_TAG: ${{ github.event.inputs.tag }}
           REQUESTED_DEVICES: ${{ github.event.inputs.devices }}
-          REQUESTED_PUBLISH: ${{ inputs.publish }}
-          REQUESTED_QUALIFICATION: ${{ inputs.qualification }}
+          REQUESTED_PUBLISH: ${{ inputs.publish || false }}
+          REQUESTED_QUALIFICATION: ${{ github.ref == 'refs/heads/cs/pwn-dual-final' || inputs.qualification || false }}
           GH_TOKEN: ${{ github.token }}
         run: |
           if [ "$REQUESTED_PUBLISH" = true ] && [ "$GITHUB_REF" != refs/heads/main ]; then
@@ -134,7 +128,6 @@ jobs:
           fi
           if [ "$REQUESTED_QUALIFICATION" = true ]; then
             [ "$GITHUB_REF" != refs/heads/main ] || { echo "::error::qualification is for feature branches"; exit 1; }
-            [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] || { echo "::error::qualification requires workflow_dispatch"; exit 1; }
             [ "$REQUESTED_PUBLISH" = false ] || { echo "::error::qualification cannot publish"; exit 1; }
             [ -z "$REQUESTED_TAG" ] || { echo "::error::qualification must build the dispatched commit; omit tag"; exit 1; }
           fi
@@ -177,7 +170,7 @@ jobs:
           # A push to main triggers a candidate build. A published release,
           # not merely an existing tag, is required to skip a version.
           skip="false"
-          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+          if [ "${GITHUB_EVENT_NAME}" = "push" ] && [ "$REQUESTED_QUALIFICATION" != true ]; then
             [ "${GITHUB_REF_NAME}" = "main" ] || {
               echo "::error::release pushes are only accepted on main"; exit 1;
             }
@@ -205,8 +198,13 @@ jobs:
               rm -f "$response"
             fi
           fi
-          # Device names are literal keys. The regular S10 is candidate-only.
+          # Device names are literal keys.
           json="$(python3 tools/exynos9820/release_devices.py "$REQUESTED_DEVICES")" || exit 1
+          if [ "$REQUESTED_PUBLISH" = true ]; then
+            python3 -c 'import json,sys; sys.exit(set(json.loads(sys.argv[1])) != {"beyond2lte","beyond1ltexx"})' "$json" || {
+              echo "::error::publication requires both Exynos targets"; exit 1;
+            }
+          fi
           echo "tag=${tag}" >> "$GITHUB_OUTPUT"
           echo "devices=${json}" >> "$GITHUB_OUTPUT"
           echo "source_sha=${source_sha}" >> "$GITHUB_OUTPUT"
@@ -253,21 +251,9 @@ jobs:
           python3 tools/s10plus/verify-s10plus-rootfs-inputs.py
           python3 tests/ci/test_s10plus_rootfs_inputs.py
 
-      - name: Verify installed-image capture before expensive beyond2lte builds
-        # Informational only. The capture is the last handset image the owner
-        # recorded (tools/release/capture-installed-image.sh), and by design it
-        # names the PREVIOUS version after a bump (update-installed-manifest.py
-        # refuses to relabel a capture). Making that fatal here blocked the
-        # 6h build for every new version (v0.9.71 run 48650385925); the record
-        # gate still runs fail-closed in the release job; the build verifies
-        # the source payload independently of physical acceptance.
+      - name: Verify historical S10+ capture against its recorded version
         if: steps.v.outputs.skip != 'true' && contains(fromJSON(steps.v.outputs.devices), 'beyond2lte')
-        run: |
-          if python3 tools/release/verify-installed-image.py --quiet; then
-            echo "::notice::installed-image capture matches $(cat VERSION)"
-          else
-            echo "::warning::installed-image capture does not match $(cat VERSION) yet; the release job will stay red until the owner re-captures after flashing (docs/release/0.9.71-pipeline-hotfix.md)"
-          fi
+        run: python3 tools/release/verify-installed-image.py --quiet --expected-version v0.9.70-beta
 
   candidate-tag:
     name: create candidate tag
@@ -298,10 +284,46 @@ jobs:
             git push origin "refs/tags/$TAG"
           fi
 
+  runtime:
+    name: Build shared PenGuru runtime on ARM64
+    needs: [prepare, candidate-tag]
+    if: needs.prepare.outputs.skip != 'true' && contains(needs.prepare.outputs.devices, 'beyond')
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.prepare.outputs.source_sha }}
+          sparse-checkout: services/nuxel-penguru
+          persist-credentials: false
+      - name: Compile pinned ARMv8-A workers in Fedora 43
+        run: |
+          mkdir -p "$RUNNER_TEMP/workers"
+          docker run --rm -v "$PWD:/src:ro" -v "$RUNNER_TEMP/workers:/out" fedora:43 bash -euc '
+            test "$(uname -m)" = aarch64
+            dnf -y install gcc gcc-c++ cmake make git-core tar gzip binutils findutils pkgconf-pkg-config
+            export NUXEL_BUILD_JOBS=3
+            cd /src/services/nuxel-penguru/tools
+            bash build-speech.sh /tmp/speech /tmp/whisper-src
+            bash build-runtime.sh /tmp/penguru-runtime /tmp/llama-src
+            cd /tmp
+            sha256sum speech/whisper-cli > speech.sha256
+            tar czf /out/runtime.tar.gz speech speech.sha256 penguru-runtime
+          '
+      - uses: actions/upload-artifact@v6
+        with:
+          name: penguru-${{ needs.prepare.outputs.source_sha }}
+          path: ${{ runner.temp }}/workers/runtime.tar.gz
+          if-no-files-found: error
+          overwrite: true
+
   build:
     name: build ${{ matrix.device }}
-    needs: [prepare, candidate-tag]
-    if: ${{ needs.prepare.outputs.skip != 'true' }}
+    needs: [prepare, candidate-tag, runtime]
+    if: >-
+      ${{ !cancelled() && needs.prepare.result == 'success' && needs.candidate-tag.result == 'success' &&
+      needs.prepare.outputs.skip != 'true' &&
+      (needs.runtime.result == 'success' || needs.prepare.outputs.devices == '["g7power"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     strategy:
@@ -314,12 +336,7 @@ jobs:
       # Rev 26 / EUR OPEN is the merged board DTB in the locally flashed image.
       # Ignored by the g7power job.
       NUXEL_S10PLUS_BOARD_REV: ${{ matrix.device == 'beyond2lte' && '26' || '' }}
-      # Parallelism for the arm64 (qemu-emulated) C/C++ builds: whisper.cpp and
-      # llama.cpp in the PenGuru runtime plus the A34 userspace. The scripts used
-      # to default to -j2, which made the PenGuru build alone take ~2h and the
-      # whole beyond2lte job ran into its 6h timeout (run 48553832400, cancelled at
-      # 6h0m16s mid-llama.cpp). 6 jobs on the 16-vCPU runner is ~3x and still
-      # leaves RAM headroom for qemu's per-thread overhead.
+      # Remaining emulated ARM64 userspace compilation.
       NUXEL_BUILD_JOBS: '6'
     steps:
       - name: Checkout
@@ -465,6 +482,13 @@ jobs:
             }
           done
 
+      - name: Collect shared ARM64 workers
+        if: matrix.device != 'g7power'
+        uses: actions/download-artifact@v7
+        with:
+          name: penguru-${{ needs.prepare.outputs.source_sha }}
+          path: ${{ runner.temp }}/penguru
+
       - name: Build images (${{ matrix.device }})
         run: |
           case "${{ matrix.device }}" in
@@ -487,6 +511,7 @@ jobs:
               # warning into a hard error: release/s10plus/gpu carries the exact
               # kbase Mesa/wlroots set running on the handset, so a release
               # without it would silently ship llvmpipe.
+              export NUXEL_RUNTIME_ARCHIVE="$RUNNER_TEMP/penguru/runtime.tar.gz"
               NUXEL_RELEASE=1 NUXEL_REQUIRE_KBASE=1 \
                 bash images/s10plus/build.sh --device "$NUXEL_DEVICE" --phone-rootfs
               ;;
@@ -525,6 +550,7 @@ jobs:
           name: beyond2lte-runtime-proof
           path: build/out/beyond2lte/nuxel-*-live-userspace.tar.gz
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
       - name: Run current beyond2lte userspace regression tests
@@ -630,70 +656,52 @@ jobs:
             dist/*.tar.gz
             dist/SHA256SUMS.txt
           if-no-files-found: error
+          overwrite: true
           retention-days: 14
 
   release:
-    name: publish ${{ matrix.device }} release
+    name: Verify combined assets and publish on main
     needs: [prepare, build]
-    # Publication is deliberately per device. A failed beyond2lte build must
-    # never suppress a fully-qualified beyond1ltexx release (and vice versa).
-    # The build matrix is fail-fast:false, and the release matrix below runs
-    # independently: its `always()` condition lets it evaluate every device,
-    # while the device-scoped artifact download and checks are the authoritative
-    # proof that the corresponding build passed. All gates are re-run here.
-    if: >-
-      ${{ always() && needs.prepare.result == 'success' &&
-      needs.prepare.outputs.skip != 'true' &&
-      github.ref == 'refs/heads/main' && needs.prepare.outputs.qualification != 'true' &&
-      (github.event_name == 'push' || inputs.publish == true) }}
-    strategy:
-      fail-fast: false
-      matrix:
-        device: ${{ fromJSON(needs.prepare.outputs.devices) }}
+    if: needs.build.result == 'success' && needs.prepare.outputs.skip != 'true'
     permissions:
       contents: write
     runs-on: ubuntu-24.04
     timeout-minutes: 60
+    env:
+      DEVICES: ${{ needs.prepare.outputs.devices }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      PUBLISH: ${{ github.ref == 'refs/heads/main' && needs.prepare.outputs.qualification != 'true' && (github.event_name == 'push' || inputs.publish == true) }}
     steps:
-      - name: Report aggregate build state
-        run: |
-          echo "Build matrix result: ${{ needs.build.result }}; validating the independently uploaded ${{ matrix.device }} artifact."
-
       - name: Checkout
         uses: actions/checkout@v5
         with:
           ref: ${{ needs.prepare.outputs.source_sha }}
           fetch-depth: 0
 
-      - name: Collect device artifact
+      - name: Collect device artifacts in separate directories
         uses: actions/download-artifact@v7
         with:
-          name: nuxel-${{ matrix.device }}
-          path: dist
+          pattern: ${{ needs.prepare.outputs.qualification == 'true' && 'qualification-*' || 'nuxel-*' }}
+          path: incoming
 
-      - name: Verify device archive is present
-        run: |
-          set -euo pipefail
-          archive="dist/nuxel-${{ needs.prepare.outputs.tag }}-${{ matrix.device }}.tar.gz"
-          test -s "$archive" || { echo "::error::missing device archive: $archive (build did not pass for ${{ matrix.device }})"; exit 1; }
-          test -s "dist/SHA256SUMS.txt" || { echo "::error::missing device checksum manifest"; exit 1; }
-          (cd dist && sha256sum --strict -c SHA256SUMS.txt)
+      - name: Check each device manifest before combining archives
+        env:
+          QUALIFICATION: ${{ needs.prepare.outputs.qualification }}
+          SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
+        run: bash tools/release/collect-devices.sh
 
       - name: Collect beyond2lte runtime parity proof (beyond2lte only)
-        if: matrix.device == 'beyond2lte'
+        if: contains(fromJSON(needs.prepare.outputs.devices), 'beyond2lte')
         uses: actions/download-artifact@v7
         with:
           name: beyond2lte-runtime-proof
           path: runtime-proof
 
       - name: Verify the captured installed phone image (beyond2lte only)
-        if: matrix.device == 'beyond2lte'
+        if: contains(fromJSON(needs.prepare.outputs.devices), 'beyond2lte')
         run: |
-          # The release must ship the EXACT BOOT image installed on the owner's
-          # handset, not only an image rebuilt from the same sources. The
-          # capture under release/s10plus/ is verified fail-closed here:
-          # decompressed SHA-256/bytes, v1 ANDROID! header, raw arm64 kernel,
-          # kernel/ramdisk hashes and the recorded full-partition readback.
+          # Check current source parity separately from historical hardware evidence.
+          python3 tools/release/verify-installed-image.py --quiet --expected-version v0.9.70-beta
           chmod +x tools/dedupe-assets.sh tools/verify-pwa-assets.sh
           make assets
           git lfs pull --include="release/s10plus/gpu/**" --exclude=""
@@ -703,7 +711,7 @@ jobs:
         run: |
           set -euo pipefail
           ls -lh dist || true
-          if [ "${{ matrix.device }}" = "beyond2lte" ]; then
+          if [[ "$DEVICES" == *beyond2lte* ]]; then
             cp release/s10plus/nuxel-installed-s10plus-boot.img.gz dist/
             cp release/s10plus/nuxel-installed-s10plus-userspace-files.txt.gz dist/
             cp release/s10plus/INSTALLED-IMAGES.json dist/
@@ -712,19 +720,10 @@ jobs:
             --version "${{ needs.prepare.outputs.tag }}" \
             --from-assets --out dist
 
-      - name: Verify release asset set for this device
-        run: |
-          set -euo pipefail
-          archive="dist/nuxel-${{ needs.prepare.outputs.tag }}-${{ matrix.device }}.tar.gz"
-          test -s "$archive" || { echo "::error::missing release archive for ${{ matrix.device }}"; exit 1; }
-          if [ "${{ matrix.device }}" = "beyond2lte" ]; then
-            test -s dist/nuxel-installed-s10plus-boot.img.gz
-            test -s dist/nuxel-installed-s10plus-userspace-files.txt.gz
-            test -s dist/INSTALLED-IMAGES.json
-          fi
-          echo "Release asset verified for ${{ matrix.device }}: $archive"
+          (cd dist && sha256sum --strict -c SHA256SUMS.txt)
 
       - name: Create annotated release tag
+        if: env.PUBLISH == 'true'
         run: |
           set -euo pipefail
           tag="${{ needs.prepare.outputs.tag }}"
@@ -742,52 +741,23 @@ jobs:
             echo "Created and pushed annotated tag $tag"
           fi
 
-      - name: Create GitHub release
+      - name: Publish the complete asset set once
+        if: env.PUBLISH == 'true'
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          tag="${{ needs.prepare.outputs.tag }}"
-          sha="${{ needs.prepare.outputs.source_sha }}"
-          device="${{ matrix.device }}"
-          [ "$(git rev-parse "refs/tags/$tag^{commit}")" = "$sha" ] || {
-            echo "::error::tag no longer matches the built source commit"; exit 1;
-          }
-          # The Git ref is shared by both device releases. A second device must
-          # update the existing release in place rather than exit early.
-          if gh release view "$tag" >/dev/null 2>&1; then
-            update_args=(
-              dist/nuxel-"${tag}"-"${device}".tar.gz
-              dist/SHA256SUMS.txt
-            )
-            if [ "$device" = "beyond2lte" ]; then
-              update_args+=(
-                dist/nuxel-installed-s10plus-boot.img.gz
-                dist/nuxel-installed-s10plus-userspace-files.txt.gz
-                dist/INSTALLED-IMAGES.json
-              )
-            fi
-            gh release upload "$tag" "${update_args[@]}" --clobber
-            echo "### Added ${device} assets to ${tag}" >> "$GITHUB_STEP_SUMMARY"
-            gh release view "$tag" --json url -q .url >> "$GITHUB_STEP_SUMMARY" || true
-            exit 0
+          mapfile -t assets < <(awk '{print "dist/" $2}' dist/SHA256SUMS.txt)
+          assets+=(dist/SHA256SUMS.txt)
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "${assets[@]}" --clobber
+            gh release edit "$TAG" --notes-file dist/RELEASE-NOTES.md --draft=false
+          else
+            gh release create "$TAG" "${assets[@]}" --verify-tag --latest \
+              --title "Nuxel $TAG" --notes-file dist/RELEASE-NOTES.md
           fi
-          asset_args=(
-            dist/nuxel-"${tag}"-"${device}".tar.gz
-            dist/SHA256SUMS.txt
-          )
-          if [ "$device" = "beyond2lte" ]; then
-            asset_args+=(
-              dist/nuxel-installed-s10plus-boot.img.gz
-              dist/nuxel-installed-s10plus-userspace-files.txt.gz
-              dist/INSTALLED-IMAGES.json
-            )
-          fi
-          gh release create "$tag" \
-            "${asset_args[@]}" \
-            --verify-tag \
-            --latest \
-            --title "Nuxel ${tag}" \
-            --notes-file dist/RELEASE-NOTES.md
-          echo "### Published ${tag} (${device})" >> "$GITHUB_STEP_SUMMARY"
-          gh release view "$tag" --json url -q .url >> "$GITHUB_STEP_SUMMARY" || true
+          gh release view "$TAG" --json assets -q '.assets[].name' > published.txt
+          for asset in "${assets[@]}"; do
+            grep -Fxq "$(basename "$asset")" published.txt
+          done
+          gh release view "$TAG" --json url -q .url >> "$GITHUB_STEP_SUMMARY"

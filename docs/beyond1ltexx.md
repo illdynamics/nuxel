@@ -2,7 +2,7 @@
 
 **Experimental. No physical boot or recovery write has been verified for this port.**
 Do not use the Plus image or any installed-phone capture. The release workflow
-keeps this package in Actions until hardware testing is complete. An annotated
+publishes the experimental archive alongside the S10+ after both builds pass. An annotated
 tag alone does not establish that the build succeeded.
 
 **Use a trusted USB host only.** The current diagnostic initramfs starts an

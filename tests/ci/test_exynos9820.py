@@ -52,14 +52,54 @@ class ExynosTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release_devices.resolve(bad)
         workflow = (ROOT / ".github/workflows/release.yml").read_text()
-        self.assertIn("name: nuxel-${{ matrix.device }}", workflow)
+        self.assertIn("runs-on: ubuntu-24.04-arm", workflow)
+        self.assertIn("NUXEL_RUNTIME_ARCHIVE=", workflow)
         self.assertIn("matrix.device == 'beyond2lte' && '26' || ''", workflow)
         self.assertIn("default: 'beyond2lte beyond1ltexx'", workflow)
-        # Publication is per device: one device failure must not gate the
-        # other device's independently verified release artifact.
-        self.assertIn("name: publish ${{ matrix.device }} release", workflow)
-        self.assertIn("strategy:\n      fail-fast: false\n      matrix:\n        device: ${{ fromJSON(needs.prepare.outputs.devices) }}", workflow)
-        self.assertIn("gh release upload", workflow)
+        publisher = workflow.split("\n  release:\n")[1]
+        self.assertIn("needs.build.result == 'success'", publisher)
+        self.assertNotIn("always()", publisher)
+        self.assertNotIn("matrix.device", publisher)
+        self.assertIn("github.ref == 'refs/heads/main'", publisher)
+        self.assertIn("bash tools/release/collect-devices.sh", publisher)
+        self.assertEqual(publisher.count("gh release create"), 1)
+        self.assertIn("fail-fast: false", workflow)
+        self.assertIn("gh release upload", publisher)
+
+    def test_dual_release_collection(self):
+        import hashlib
+        tag = (ROOT / "VERSION").read_text().strip()
+        devices = release_devices.resolve("")
+        for qualification in ("true", "false"):
+            with self.subTest(qualification=qualification), tempfile.TemporaryDirectory() as work:
+                base = Path(work)
+                env = dict(os.environ, DEVICES=json.dumps(devices), TAG=tag,
+                           QUALIFICATION=qualification, SOURCE_SHA="abc")
+                def collect():
+                    return subprocess.run(["bash", ROOT / "tools/release/collect-devices.sh"],
+                                          env=env, cwd=work, capture_output=True)
+                for device in devices:
+                    name = f"qualification-{device}-abc" if qualification == "true" else f"nuxel-{device}"
+                    folder = base / "incoming" / name
+                    folder.mkdir(parents=True)
+                    archive = folder / f"nuxel-{tag}-{device}.tar.gz"
+                    archive.write_bytes(device.encode())
+                    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
+                    (folder / "SHA256SUMS.txt").write_text(f"{digest}  {archive.name}\n")
+                first = next((base / "incoming").glob(f"*/nuxel-{tag}-{devices[0]}.tar.gz"))
+                data = first.read_bytes()
+                first.unlink()
+                self.assertNotEqual(collect().returncode, 0)
+                first.write_bytes(b"corrupt")
+                self.assertNotEqual(collect().returncode, 0)
+                first.write_bytes(data)
+                result = collect()
+                self.assertEqual(result.returncode, 0, result.stderr)
+                subprocess.run(["bash", ROOT / "tools/package-release.sh", "--version", tag,
+                                "--from-assets", "--out", str(base / "dist")], cwd=work, check=True)
+                sums = (base / "dist/SHA256SUMS.txt").read_text()
+                for device in devices:
+                    self.assertIn(f"nuxel-{tag}-{device}.tar.gz", sums)
 
     def test_sms_staging(self):
         names = ("nuxel-radiod", "nuxel-radio-bridge", "nuxel-messages")
