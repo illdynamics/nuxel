@@ -26,6 +26,29 @@ class Wiring(unittest.TestCase):
         for r in m['modes']: self.assertFalse(r['id'].endswith('-B05'))
         p=next(x for x in m['blocked_rows'] if x['id']=='4HA-B05')
         self.assertEqual(p['authorization'],'MODULE_COMPATIBILITY_REQUIRED')
+    def test_gtk_camera_requires_portal_fd(self):
+        from unittest.mock import Mock
+        with tempfile.TemporaryDirectory() as t:
+            g = load_gtk(pathlib.Path(t)/'p.json')
+            g.Gio, g.GLib = Mock(), Mock()
+            bus = g.Gio.bus_get_sync.return_value
+            reply, fds = Mock(), Mock()
+            reply.unpack.return_value = (1,)
+            fds.get_length.return_value = 2
+            fds.get.return_value = 17
+            call = bus.call_with_unix_fd_list_sync
+            call.return_value = (reply, fds)
+            self.assertEqual(g.camera_remote(), 17)
+            self.assertEqual(call.call_args.args[2:4], ('org.freedesktop.portal.Camera', 'OpenPipeWireRemote'))
+            fds.get.assert_called_once_with(1)
+            for handle in (-1, 2):
+                reply.unpack.return_value = (handle,)
+                with self.assertRaises(RuntimeError):
+                    g.camera_remote()
+            call.side_effect = PermissionError
+            with self.assertRaises(PermissionError):
+                g.camera_remote()
+
     def test_gtk_labels_cannot_claim_wide(self):
         with tempfile.TemporaryDirectory() as t:
             g=load_gtk(pathlib.Path(t)/'p.json'); roles=dict(g.wired_roles(g.CAMERA_MODEL))

@@ -97,7 +97,16 @@ function updateClientPermissions (client, permissions)
     if not ok then destroyClientStreams (client_id) end
     return
   end
-  if props["pipewire.access.portal.is_portal"] == "yes" then return end
+  -- The desktop portal monitors availability separately from camera
+  -- handoffs. Discovery needs read access only, never a capture link.
+  local marker = props["pipewire.access.portal.is_portal"]
+  if (marker == "true" or marker == "yes") and props["portal.monitor"] == "Camera"
+      and not aid and not roles then
+    for node in nodes_om:iterate () do
+      client:update_permissions { [node["bound-id"]] = "r" }
+    end
+    return
+  end
   if aid ~= nil and roles and (parseMediaRoles (roles) & MEDIA_ROLE_CAMERA) ~= 0 then
     local ok = aid ~= nil and hasPermission (permissions, aid, "yes")
     setPermissions (client, ok, ok)

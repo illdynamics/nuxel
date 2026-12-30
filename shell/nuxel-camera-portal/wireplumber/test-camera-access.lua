@@ -86,6 +86,12 @@ for _, uid in ipairs({"1000", "unknown"}) do
   assert(host.permissions[42] == "-" and not host.permissions[9])
   assert(not allowed(capture))
 end
+props["pipewire.access.portal.is_portal"] = "true"
+props["portal.monitor"] = "Camera"
+updateClientPermissions(host, grants)
+assert(host.permissions[42] == "r" and not allowed(capture))
+props["pipewire.access.portal.is_portal"] = nil
+props["portal.monitor"] = nil
 props["pipewire.sec.uid"] = "0"
 host.permissions = {}
 updateClientPermissions(host, grants)

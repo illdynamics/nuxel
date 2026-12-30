@@ -215,6 +215,20 @@ def bridge_call(method, *args):
     return json.loads(raw.unpack()[0])
 
 
+def camera_remote():
+    """Request the desktop portal's restricted connection after app consent."""
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    reply, fds = bus.call_with_unix_fd_list_sync(
+        "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Camera", "OpenPipeWireRemote",
+        GLib.Variant("(a{sv})", ({},)), GLib.VariantType.new("(h)"),
+        Gio.DBusCallFlags.NONE, 5000, None, None)
+    handle, = reply.unpack()
+    if fds is None or handle < 0 or handle >= fds.get_length():
+        raise RuntimeError("Camera portal returned no connection")
+    return fds.get(handle)
+
+
 def authorize(record):
     caps = ["camera:capture", "microphone"] if record else ["camera:capture"]
     for cap in caps:
@@ -874,6 +888,8 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
     def _async(self, work, done):
         generation = self._generation
 
+        # Continuous rendering can starve default-idle callbacks beyond
+        # the policy deadline. Deliver with the same priority as polling.
         def deliver(value, error):
             if self._generation == generation:
                 if error:
@@ -886,9 +902,10 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             try:
                 result = work()
             except Exception as exc:
-                GLib.idle_add(deliver, None, str(exc) or "Camera operation failed")
+                GLib.idle_add(deliver, None, str(exc) or "Camera operation failed",
+                              priority=GLib.PRIORITY_DEFAULT)
             else:
-                GLib.idle_add(deliver, result, None)
+                GLib.idle_add(deliver, result, None, priority=GLib.PRIORITY_DEFAULT)
         threading.Thread(target=worker, daemon=True).start()
 
     def _async_staged(self, work, done, failed):
@@ -932,9 +949,14 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                                "nuxel-camera-provider.service"]).returncode != 0:
                 time.sleep(0.25)
                 continue
-            listed = subprocess.run(["/usr/bin/pw-cli", "ls", "Node"],
-                                    capture_output=True, text=True, timeout=5)
-            if STREAM_NODE in (listed.stdout or ""):
+            # Untagged pw-cli clients must not see the camera source.
+            props = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            present = props.call_sync(
+                "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                "org.freedesktop.DBus.Properties", "Get",
+                GLib.Variant("(ss)", ("org.freedesktop.portal.Camera", "IsCameraPresent")),
+                None, Gio.DBusCallFlags.NONE, 2000, None)
+            if present.unpack()[0]:
                 return
             time.sleep(0.25)
         raise RuntimeError("Camera provider did not publish its PipeWire node")
@@ -969,9 +991,12 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             target = self._target_preview_mode()
             if CAMERA_MODEL is not None and target:
                 self._transactional_switch(target)
-            self._stream = Gst.parse_launch(preview_pipe + record_pipe)
-            self._stream.get_by_name("camera").set_property("target-object", STREAM_NODE)
             self._ensure_provider()
+            self._stream = Gst.parse_launch(preview_pipe + record_pipe)
+            source = self._stream.get_by_name("camera")
+            self._remote_fd = camera_remote()
+            source.set_property("fd", self._remote_fd)
+            source.set_property("target-object", STREAM_NODE)
             if mic:
                 # Mission 15: prefer the same-filesystem staging dir so long
                 # clips are published by name (CameraCaptureFile) rather than
@@ -1272,6 +1297,9 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         if self._stream is not None:
             self._stream.set_state(self._gst.State.NULL)
             self._stream = None
+            if getattr(self, "_remote_fd", None) is not None:
+                os.close(self._remote_fd)
+                self._remote_fd = None
             # Provider lifecycle is owned by the idle-streamoff policy and
             # the next _start() generation.  Do not stop it from generic
             # widget teardown (which would race child teardown in PipeWire).
