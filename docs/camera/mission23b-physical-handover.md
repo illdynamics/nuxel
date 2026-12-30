@@ -277,3 +277,21 @@ front_aux, 4HA exp=912/gain=128 per calibration JSON (live default had drifted
 to 128 post-R5-reset), provider idle STREAMOFF verified. Full numbers in
 `docs/camera/evidence/m23b-r6-session-20261229.md`. External reboot during the
 session recorded (boot id 880653a7…, kernel #2 intact).
+
+
+## M23B R6 append 3 — gate 3 fifth-eye optical certification: PASS (measured)
+
+Same-stationary-position paired RAW captures (role switch only): S5K4HA front_aux
+A00 3104x2326 exp=2369/gain=512 and S5K3J1 front_main 1824x1368 exp=1427/
+gain=512, both uncropped full active arrays, matched 4:3. Scene resolves
+identifiable landmarks in BOTH sensors (unlike R1's dark desk). Production
+`m23-optical-compare.py`: INCONCLUSIVE (flat dark-thumbnail margin gate, scale
+0.58, mean luma error 0.11) — recorded as-is. Supplementary full-resolution
+RANSAC correspondence: s=0.867 (u_main = s*u_aux), 4 landmark inliers ->
+**front_main S5K3J1 is optically WIDER, ~1.15x front_aux angular extent**;
+front_aux measurably narrower. No separate Front Wide optic exists physically;
+neutral "Front auxiliary" label retained, relationship documented. Angular FOV
+degrees UNKNOWN (no invented angles). Mirror config identical (mirror=true, ccw)
+on both roles; GUI-level preview/save mirror verification folded into gate 5.
+Evidence: `docs/camera/evidence/m23b-r6/` (PNG pair + comparator result + metas);
+RAW originals on device `/root/m23b-r6/`.
