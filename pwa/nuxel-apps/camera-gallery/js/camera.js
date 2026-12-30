@@ -207,14 +207,16 @@
   }
 
   function previewMirrorFlip() {
-    // Canonical mounting correction is applied at the provider boundary (front
-    // cameras arrive pre-mirrored). User mirroring applies on top of that in
-    // final upright image coordinates, so a CSS flip is only needed when the
-    // user preference differs from the canonical state for this role. This
-    // prevents double mirroring on front cameras (§13).
+    return mirrorFlip('mirror_preview');
+  }
+
+  function mirrorFlip(preference) {
+    // Both transports deliver the provider's upright, pre-mirrored front
+    // image. Compute each output independently from that same source.
     var entry = currentEntry();
-    var want = entry ? Boolean(entry.mirror_preview) : false;
     var canonicalMirrored = !!state.role && state.role.indexOf('front') === 0;
+    var want = entry && typeof entry[preference] === 'boolean'
+      ? entry[preference] : canonicalMirrored && preference === 'mirror_preview';
     return want !== canonicalMirrored;
   }
 
@@ -792,6 +794,8 @@
       canvas.width = mjpegLive ? img.naturalWidth : video.videoWidth;
       canvas.height = mjpegLive ? img.naturalHeight : video.videoHeight;
       var ctx = canvas.getContext('2d');
+      // drawImage reads the source pixels, independent of the viewfinder CSS.
+      if (mirrorFlip('mirror_photo')) ctx.setTransform(-1, 0, 0, 1, canvas.width, 0);
       ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
       // toBlob -> ArrayBuffer -> base64 (bounded), never an ever-growing data-URL array.
       var blob = await new Promise(function (resolve) {

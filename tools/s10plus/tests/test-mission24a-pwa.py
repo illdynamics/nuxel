@@ -82,6 +82,32 @@ class PwaWiring(unittest.TestCase):
         # Both transports (getUserMedia video + MJPEG img) get the mirror class.
         self.assertIn("'video-preview', 'preview-stream'", js)
 
+    @unittest.skipUnless(shutil.which('node'), 'node unavailable on host')
+    def test_photo_and_preview_use_independent_transforms(self):
+        # Exercise only geometry, without starting a stream or requesting access.
+        script = """
+        const fs = require('fs'), assert = require('assert/strict');
+        const js = fs.readFileSync(process.argv[1], 'utf8');
+        const state = {};
+        const prefs = js.slice(js.indexOf('function currentEntry('), js.indexOf('function modeOptionLabel('));
+        const flip = js.slice(js.indexOf('function previewMirrorFlip('), js.indexOf('function applyPreviewMirror('));
+        const photo = js.slice(js.indexOf('async function capturePhoto('));
+        const transform = photo.slice(photo.indexOf("var ctx = canvas.getContext("), photo.indexOf('ctx.drawImage('));
+        const read = new Function('state', 'canvas', prefs + flip + transform + 'return previewMirrorFlip();');
+        for (const role of ['front_main', 'front_aux', 'rear_main', 'rear_wide', 'rear_tele']) {
+            const front = role.startsWith('front');
+            for (const preview of [true, false]) for (const photo of [true, false]) {
+                state.role = role;
+                state.prefs = {[role]: {mirror_preview: preview, mirror_photo: photo}};
+                const calls = [];
+                const canvas = {width: 1080, getContext: () => ({setTransform: (...m) => calls.push(m)})};
+                assert.equal(read(state, canvas), preview !== front);
+                assert.deepEqual(calls, photo !== front ? [[-1, 0, 0, 1, 1080, 0]] : []);
+            }
+        }
+        """
+        subprocess.run(['node', '-e', script, str(CAMERA_JS)], check=True)
+
     def test_select_role_reloads_per_camera_preferences(self):
         js = read(CAMERA_JS)
         # The selectRole finally block must reload this role's config (§13/§16).
