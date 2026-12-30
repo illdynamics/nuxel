@@ -27,6 +27,15 @@ jobs:
           free -h
           # Only unused preinstalled SDKs on this ephemeral VM.
           sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          # A single gkrust codegen unit was killed on the 16 GB runner.
+          # Keep the Fedora compiler flags and use only this VM's free disk.
+          test "$(df -B1 --output=avail / | tail -1)" -ge 91000000000
+          sudo install -m 600 /dev/null /m23b.swap
+          sudo fallocate -l 24G /m23b.swap
+          sudo mkswap /m23b.swap
+          sudo swapon /m23b.swap
+          swapon --show
+          free -h
           df -h / /mnt
           docker pull fedora:43
           docker image inspect fedora:43 --format '{{json .RepoDigests}}' > out/image

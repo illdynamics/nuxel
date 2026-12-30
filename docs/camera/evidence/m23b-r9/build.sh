@@ -5,7 +5,13 @@ test "$(uname -m)" = aarch64
 test "$(rpm -E %fedora)" = 43
 echo "${GITHUB_SHA:-local}"
 df -h /
-while true; do date -u; df -B1 /; sleep 60; done >> /out/storage &
+while true; do
+  date -u
+  df -B1 /
+  grep -E '^(MemAvailable|SwapFree|SwapTotal):' /proc/meminfo
+  cat /sys/fs/cgroup/memory.{peak,events,swap.current} 2>/dev/null || true
+  sleep 60
+done >> /out/storage &
 trap 'kill "$!" || true' EXIT
 dnf -y install rpm-build redhat-rpm-config dnf5-plugins git-core patch tar xz findutils
 git clone --single-branch -b f43 https://src.fedoraproject.org/rpms/firefox.git /src
@@ -16,6 +22,10 @@ echo 'bc4c75cf7bfbd63781433fa28c97cb01f5433acf114b483015cd7abd56ebc807  firefox.
 cp /evidence/m23b-r7/firefox-stop-candidate.patch .
 patch --fuzz=0 -p1 < /evidence/m23b-r8/firefox.spec.patch
 echo '3a479d2e8f710e397d645542b418a32d9d9fe9b65eede026d1c12963d673ab6d  firefox.spec' | sha256sum -c
+# Avoid masking a failed mach build with cat's status in the Fedora spec.
+grep -Fxq './mach build -v 2>&1 | cat - || exit 1' firefox.spec
+sed -i 's|^\./mach build -v 2>\&1 .*|./mach build -v 2>\&1|' firefox.spec
+grep -Fxq './mach build -v 2>&1' firefox.spec
 cp firefox.spec sources firefox-stop-candidate.patch /out/
 while read -r algo file eq hash; do
   test "$algo" = SHA512 && test "$eq" = '=' || exit 1
