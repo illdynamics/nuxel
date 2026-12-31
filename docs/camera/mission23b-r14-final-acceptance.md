@@ -94,3 +94,30 @@ were 08816bb9d4e869c3 and 0b918332fb1a510a. The visible subject was
 upright in the wider portrait view. At 12:57:12.635 the R9 observer
 identified active Chrome peer 43123 on serial 42664, owner 364309,
 front_aux, 6-0010 S5K4HA model 0x48ab and the fourth receiver active.
+
+## G5 decision · PASS with the PipeWire launch option
+
+| Mandatory row | Result | Observation (CET) |
+| --- | --- | --- |
+| Production profile and secure context | PASS | UID 1000, real Default Keyring, loopback isSecureContext true |
+| Enumeration and consent | PASS | One hidden input before grant, Chrome prompt, owner decision, one labelled Nuxel-Camera after grant |
+| Front-main getUserMedia and upright video | PASS | S5K3J1, peer 41664, increasing decoded count and time, changing pixels |
+| Live revoke and denial | PASS | Site control, Track ended, STREAMOFF, NotAllowedError and no peers |
+| Reset, fresh permission and recovery | PASS | Ask, hidden label, native prompt and owner grant |
+| Auxiliary getUserMedia and upright video | PASS | S5K4HA, peer 43123, increasing decoded count and time, changing pixels |
+| Repeated Start and Stop | PASS | Live starts at 12:49:30, 12:53:26, 12:56:54 and 12:57:15. Stopped ended on page hide at 12:51:55 and on Stop at 12:57:13. Live withdrawal tested separately. |
+| GUI close, process exit and idle | PASS | 12:51:55 clean exit 0 after capture, STREAMOFF at 12:52:00 and zero peers at 12:52:06 |
+
+The auxiliary Stop at 12:57:13 ended a live track at 19.382 s. Restart
+two seconds later reached 1,418 presented frames at 59.31 s by 12:58:14.
+After SSH returned, the server log confirmed both transitions at 13:01:47.
+The auxiliary receiver was still active then. SSH dropped during cleanup.
+The previous boot's journal records system reboot at 13:02:08. The agent
+issued no reboot command. The final process exit status was lost, so the
+clean shutdown row relies exclusively on the earlier measured exit.
+The reboot supplies no evidence for that row.
+
+Qualification covers the [tested launcher](evidence/m23b-r14/launch-chrome.sh)
+and stock profile. The package's unmodified default invocation did not
+expose the camera in this test. No global browser flags, desktop entries,
+hardware node permissions or browser security settings were changed.
