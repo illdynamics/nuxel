@@ -4,6 +4,9 @@
  * Output completion is counted only for the exact output commit drawn into.
  */
 #include <inttypes.h>
+#include <jansson.h>
+#include <fcntl.h>
+#include <sys/stat.h>
 #include <stdio.h>
 #include <string.h>
 #include <unistd.h>
@@ -25,6 +28,7 @@ struct nuxel_surface_evidence {
   uint64_t draws, completed, discarded;
   uint64_t dmabuf_draws, dmabuf_completed;
   bool pending, current_imported_dmabuf, pending_dmabuf;
+  bool boot_lock;
   struct wlr_buffer *watched_buffer;
 };
 static struct nuxel_surface_evidence nuxel_surfaces[NUXEL_EVIDENCE_SLOTS];
@@ -91,6 +95,42 @@ static bool nuxel_evidence_is_home_toplevel(struct wlr_surface *surface) {
   return toplevel && g_strcmp0(toplevel->app_id, "nuxel-pwa-host") == 0;
 }
 
+/* The window hint orders a repaint, never grants trust. Check the actual
+ * Wayland client, executable and process generation, and read the private
+ * provider state afresh for the composition going to the panel. */
+bool nuxel_boot_lock_surface(struct wlr_surface *surface);
+bool nuxel_boot_lock_surface(struct wlr_surface *surface) {
+  for (size_t i = 0; i < NUXEL_EVIDENCE_SLOTS; i++) {
+    struct nuxel_surface_evidence *e = &nuxel_surfaces[i];
+    if (e->surface != surface) continue;
+    if (!e->boot_lock || !e->current_imported_dmabuf || !nuxel_evidence_is_home_toplevel(surface) ||
+        !e->client_start_ticks || nuxel_evidence_start_ticks(e->pid) != e->client_start_ticks)
+      return false;
+    uid_t uid;
+    wl_client_get_credentials(wl_resource_get_client(surface->resource), NULL, &uid, NULL);
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%d/exe", e->pid);
+    struct stat client, home;
+    if (uid != 0 || stat(path, &client) || stat("/usr/lib/nuxel/nuxel-pwa-host", &home) ||
+        home.st_uid != 0 || (home.st_mode & 0022) || client.st_dev != home.st_dev ||
+        client.st_ino != home.st_ino) return false;
+    int fd = open("/run/nuxel/security/lock-state.json", O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK);
+    if (fd < 0) return false;
+    struct stat st;
+    json_t *state = NULL;
+    if (!fstat(fd, &st) && S_ISREG(st.st_mode) && st.st_uid == 0 &&
+        !(st.st_mode & 0077) && st.st_size > 0 && st.st_size < 4096)
+      state = json_loadfd(fd, JSON_REJECT_DUPLICATES, NULL);
+    close(fd);
+    bool locked = state && json_is_true(json_object_get(state, "locked")) &&
+      json_integer_value(json_object_get(state, "schema_version")) == 1 &&
+      g_strcmp0(json_string_value(json_object_get(state, "owner")), "security_provider") == 0;
+    json_decref(state);
+    return locked;
+  }
+  return false;
+}
+
 static void nuxel_evidence_detach_output(struct nuxel_surface_evidence *e) {
   if (!e->output) return;
   wl_list_remove(&e->present.link);
@@ -118,6 +158,8 @@ static void nuxel_evidence_commit(struct wl_listener *listener, void *data) {
   struct nuxel_surface_evidence *e = wl_container_of(listener, e, commit);
   struct wlr_surface *s = e->surface;
   if (!(s->current.committed & WLR_SURFACE_STATE_BUFFER)) return;
+  /* A previous lock repaint cannot authorize a later unmarked import. */
+  e->boot_lock = false;
   e->current_imported_dmabuf = false;
   struct wlr_buffer *buffer = s->current.buffer;
   if (!buffer && s->buffer) buffer = s->buffer->source;
@@ -129,6 +171,9 @@ static void nuxel_evidence_commit(struct wl_listener *listener, void *data) {
     if (s->buffer && s->buffer->source == buffer && s->buffer->texture) {
       e->imports++;
       e->current_imported_dmabuf = true;
+      struct wlr_xdg_toplevel *top = wlr_xdg_toplevel_try_from_wlr_surface(s);
+      if (top && g_strcmp0(top->title, "Nuxel Home (boot lock)") == 0)
+        e->boot_lock = true;
       /* Measure this buffer's lifetime: count when the compositor releases
        * it back to the producer. Guard against double-attachment. */
       if (!e->watched_buffer) {

@@ -100,7 +100,7 @@ dnf -y --installroot="$STAGE" --releasever=43 --use-host-config \
     python3 python3-pip python3-cryptography python3-dbus python3-gobject phosh phoc stevia stevia-phosh-osk-provider seatd \
     NetworkManager NetworkManager-wifi wpa_supplicant libnl3 libnl3-cli iw wireless-regdb ModemManager geoclue2 geoclue2-demos bluez bluez-deprecated bluez-obexd \
     mesa-dri-drivers mesa-libEGL mesa-libgbm libinput \
-    gtk3 webkit2gtk4.1 gtk4 libadwaita glib-networking libproxy \
+    gtk3 webkit2gtk4.1 jansson gtk4 libadwaita glib-networking libproxy \
     pipewire wireplumber pipewire-utils alsa-lib pulseaudio-libs opencore-amr vo-amrwbenc sqlite-libs mpg123 mpv \
     pipewire-gstreamer gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good \
     flatpak pulseaudio-utils \
@@ -249,11 +249,16 @@ gcc $CFLAGS_COMMON $(pkg-config --cflags wayland-client) \
 # A45 PWA host: the current terminal-window close + host-action fixes, the
 # lockscreen/navdock actions, and the lockhead indicator reader (sysfs + /proc,
 # with an event-driven uevent refresh).  The source is deliberately compiled from
-# tools/s10plus/a45 so the image and the live deployment cannot drift.
-gcc $CFLAGS_COMMON $(pkg-config --cflags gtk+-3.0 webkit2gtk-4.1) \
-    -I /nuxel/tools/s10plus/a45 -I /nuxel/tools/s10plus/a33 -o "$B/nuxel-pwa-host" \
-    /nuxel/tools/s10plus/a45/nuxel-pwa-host.c \
-    $(pkg-config --libs gtk+-3.0 webkit2gtk-4.1) -lutil
+# tools/s10plus/a45 in development. Release images install the host built
+# with the same boot handoff protocol as the manifest's Phoc and wlroots.
+if [ "$GPU_REQUIRED" = 1 ]; then
+    install -m 0755 "$(dirname "$GPU_MANIFEST")/nuxel-pwa-host" "$B/nuxel-pwa-host"
+else
+    gcc $CFLAGS_COMMON $(pkg-config --cflags gtk+-3.0 webkit2gtk-4.1) \
+        -I /nuxel/tools/s10plus/a45 -I /nuxel/tools/s10plus/a33 -o "$B/nuxel-pwa-host" \
+        /nuxel/tools/s10plus/a45/nuxel-pwa-host.c \
+        $(pkg-config --libs gtk+-3.0 webkit2gtk-4.1) -lutil -lz
+fi
 
 # PWNAGE-54000: the three GTK4/libadwaita phone apps are built from the
 # repository source, not copied from a developer machine.  They share the
@@ -1071,6 +1076,17 @@ install -d "$STAGE/etc/systemd/system/avahi-daemon.service.d"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/avahi-daemon.service.d/10-nuxel-boot-order.conf \
     "$STAGE/etc/systemd/system/avahi-daemon.service.d/10-nuxel-boot-order.conf"
 install -d "$STAGE/etc/systemd/system/zerotier-one.service.d"
+install -Dm0755 /nuxel/services/nuxel-remote-access/bin/nuxel-wait-zerotier \
+    "$STAGE/usr/libexec/nuxel/nuxel-wait-zerotier"
+install -Dm0644 /nuxel/services/nuxel-remote-access/systemd/sshd.service.d/30-nuxel-zerotier.conf \
+    "$STAGE/etc/systemd/system/sshd.service.d/30-nuxel-zerotier.conf"
+# Only the native CP and fingerprint consumers pull in the shared EFS gate.
+install -Dm0755 /nuxel/tools/fingerprint/runtime/nuxel-efs-readonly \
+    "$STAGE/usr/libexec/nuxel/nuxel-efs-readonly"
+install -Dm0644 /nuxel/tools/fingerprint/runtime/nuxel-efs-readonly.service \
+    "$STAGE/etc/systemd/system/nuxel-efs-readonly.service"
+install -Dm0644 /nuxel/tools/fingerprint/runtime/20-efs-ordering.conf \
+    "$STAGE/etc/systemd/system/nuxel-fp-ree-runtime.service.d/20-efs-ordering.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/zerotier-one.service.d/10-nuxel-tun.conf \
     "$STAGE/etc/systemd/system/zerotier-one.service.d/10-nuxel-tun.conf"
 install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-agent.service \

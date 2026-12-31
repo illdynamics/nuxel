@@ -32,6 +32,7 @@ PATCHES=(
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-surface-evidence.diff
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-render-cpu-readback.diff
+  tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-boot-lock.diff
 )
 for patch in "${PATCHES[@]}"; do
   patch --batch --forward --fuzz=0 -d "$WORK/src" -p1 < "$ROOT/$patch"
@@ -54,6 +55,7 @@ ninja -C "$WORK/build" -j "${BUILD_JOBS:-2}"
 DESTDIR="$OUT/rootfs" meson install -C "$WORK/build" --no-rebuild
 install -m 0755 "$OUT/rootfs/usr/sbin/phoc" "$OUT/phoc"
 nm -D "$OUT/phoc" | grep 'U wlr_nuxel_decon_authorize'
+nm -D "$OUT/phoc" | grep 'U wlr_nuxel_decon_authorize_boot$'
 nm -D "$OUT/phoc" | grep 'U wlr_linux_dmabuf_v1_create_with_formats'
 {
   printf 'phoc_version=%s\nphoc_archive_sha256=%s\n' "$PHOC_VERSION" "$PHOC_ARCHIVE_SHA256"

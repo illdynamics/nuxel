@@ -62,6 +62,8 @@ with tarfile.open(payload, 'r:gz') as tf:
         'services/nuxel-s10/systemd/nuxel-egl-guard.service',
         'services/nuxel-s10/systemd/nuxel-wl-fb.service.d/30-native-decon-clean-skip.conf',
         'services/nuxel-session/systemd/nuxel-wayland.service',
+        'services/nuxel-remote-access/bin/nuxel-wait-zerotier',
+        'tools/s10plus/a45/nuxel-session.sh',
         'services/nuxel-session/systemd/nuxel-wayland.service.d/50-kbase-egl.conf',
         'services/nuxel-bridge/src/bridge.py',
         'services/nuxel-bridge/src/api.py',
@@ -72,6 +74,7 @@ with tarfile.open(payload, 'r:gz') as tf:
     gpu_rel = 'release/s10plus/gpu/'
     gpu_manifest = json.loads((root / (gpu_rel + 'gpu-manifest.json')).read_text())
     by_source = {entry['source']: entry['sha256'] for entry in entries}
+    assert by_source['tools/s10plus/a45/nuxel-session.sh'] == by_source[gpu_rel + 'nuxel-session.sh'], 'GPU session copy diverged'
     for name in ('gpu-manifest.json', 'SHA256SUMS'):
         rel = gpu_rel + name
         required.add(rel)

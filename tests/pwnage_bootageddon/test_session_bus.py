@@ -19,7 +19,10 @@ def test_consumers_follow_session_bus(directory):
     assert "ConditionPathExists=/run/user/1000/bus" in text.split("[Service]")[0]
     assert bus < session.index("systemctl --no-block start " + name) < launcher
     assert bus < session.index("systemctl --no-block start nuxel-radio-bridge.service") < launcher
-    assert "nuxel-callaudio-bridge.service" not in session
+    relay = "nuxel-callaudio-bridge.service"
+    enabled = session.index("if [ -e /etc/systemd/system/multi-user.target.wants/" + relay + " ]; then")
+    assert bus < enabled < session.index("systemctl --no-block start " + relay) < session.index("  fi", enabled)
+    assert not (ROOT / "services/nuxel-callaudio-bridge/systemd" / relay).exists()
     assert session.index("nuxel-security-state-rpc 20") < session.index("starting supervised shell chrome")
     frontend = session.index("$PORTAL_ENVV /usr/libexec/xdg-desktop-portal ")
     for backend in ("nuxel", "gtk"):

@@ -353,6 +353,12 @@ if [ -S "$USER_BUS" ]; then
   # starting an already-active unit is a no-op).
   systemctl --no-block start nuxel-consent-agent.service 2>/dev/null || \
     say "consent agent unavailable; permission prompts will be denied"
+  # A boot-only update can precede the Radio1 presentation migration.
+  # Respect the old relay only where it is still installed and enabled.
+  if [ -e /etc/systemd/system/multi-user.target.wants/nuxel-callaudio-bridge.service ]; then
+    systemctl --no-block start nuxel-callaudio-bridge.service 2>/dev/null || \
+      say "enabled legacy callaudio bridge unavailable"
+  fi
   # PWNAGE-R34: the per-user Radio1 bridge must be live before Home launches
   # nuxel-messages/nuxel-dialer.  The two session buses use EXTERNAL auth, so
   # uid-1000 apps cannot join the root compositor bus where radiod lives; the

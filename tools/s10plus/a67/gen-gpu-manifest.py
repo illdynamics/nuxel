@@ -25,6 +25,7 @@ FILES = [
     ("libwlroots-0.19.so", "/usr/lib64/libwlroots-0.19.so", "0644",
      "elf-shared-library", "libwlroots-0.19.so", True),
     ("phoc", "/usr/sbin/phoc", "0755", "elf-executable", None, True),
+    ("nuxel-pwa-host", "/usr/lib/nuxel/nuxel-pwa-host", "0755", "elf-executable", None, True),
     # Native WebKitGTK 4.1 + JavaScriptCore generation built with the
     # kbase-dmabuf patch (AcceleratedBackingStore surfaceless import +
     # glFinish DMA-BUF synchronization). Stock Fedora RPMs lack this fix.
@@ -155,6 +156,12 @@ def main():
             "fedora_release": pins.get("FEDORA_RELEASE"),
         },
         "build": {
+            "nuxel-pwa-host": {
+                "path": "tools/s10plus/a45/nuxel-pwa-host.c",
+                "sha256": sha256(ROOT / "tools/s10plus/a45/nuxel-pwa-host.c"),
+                "pkg_config": ["gtk+-3.0", "webkit2gtk-4.1"],
+                "libs": ["util", "z"],
+            },
             "phoc": {
                 "version": pins["PHOC_VERSION"],
                 "archive": pins["PHOC_URL"],
@@ -170,6 +177,7 @@ def main():
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff",
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-surface-evidence.diff",
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-render-cpu-readback.diff",
+                        "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-boot-lock.diff",
                         "tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h",
                     )
                 ],

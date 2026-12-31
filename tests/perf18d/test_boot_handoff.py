@@ -15,9 +15,13 @@ NATIVE = ROOT / "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c"
 def test_native_handoff_is_before_any_framebuffer_open():
     source = NATIVE.read_text()
     create = source.split("struct wlr_backend *wlr_nuxel_decon_backend_create(", 1)[1]
-    assert create.index("nuxel_display_acquire(") < create.index("boot_panel_handoff()")
-    assert create.index("boot_panel_handoff()") < create.index('open("/dev/fb0"')
-    assert 'if (!boot_panel_handoff()) goto error;' in create
+    assert create.index("nuxel_display_acquire(") < create.index("boot_panel_handoff(b)")
+    assert 'if (!b->boot_pending && !boot_panel_handoff(b)) goto error;' in create
+    assert 'open("/dev/fb0"' not in create
+    assert 'b->black_needed=!b->boot_pending' in create
+    submit = source.split("static bool submit(", 1)[1].split("struct decon_win_config_data", 1)[0]
+    assert submit.index("producer->ready") < submit.index("boot_panel_handoff(b)")
+    assert "if (!buffer || !producer || !b->generation" in submit
 
 
 def test_native_handoff_helpers(tmp_path):
@@ -26,7 +30,7 @@ def test_native_handoff_helpers(tmp_path):
     text = NATIVE.read_text()
     # Extract the production helper bodies, not a separately maintained model.
     helpers = text[text.index("static bool boot_stop_marker("):
-                   text.index("static bool boot_panel_handoff(")]
+                   text.index("static int boot_panel_listener(")]
     program = tmp_path / "handoff.c"
     program.write_text(r'''
 #define _GNU_SOURCE
@@ -105,19 +109,14 @@ int main(int argc, char **argv) {
     assert victim.read_text() == "unchanged"
 
 
-def test_native_stop_requested_before_fb_open():
-    """The old handoff requested the stop marker and then immediately opened
-    fb0, before a compositor-authorized lockscreen buffer could retire.  The
-    stop request is now only the requested-transition state; the actual panel
-    takeover must wait in submit() for a retired, current-generation secure
-    buffer."""
+def test_panel_file_stays_alive_and_only_retirement_records_the_lock():
     source = NATIVE.read_text()
-    create = source.split("struct wlr_backend *wlr_nuxel_decon_backend_create(", 1)[1]
-    assert create.index("boot_panel_handoff()") < create.index('open("/dev/fb0"')
-    # A safe takeover must be gated by the first retired authorized buffer.
-    assert "boot_panel_stop_painters" in source
-    assert "first_retire_ms" in source
-    # The stop request is split from the panel-open path and documented as a
-    # requested-transition state; the full native takeover remains a source
-    # prerequisite, not a claimed physical PASS.
-    assert "the first half of the handover" in source
+    transfer = source.split("static bool boot_panel_handoff(", 1)[1].split("return true;", 1)[0]
+    assert transfer.index("boot_panel_listener()") < transfer.index("boot_stop_marker(")
+    assert transfer.index("boot_panel_stop_painters(") < transfer.index("boot_panel_receive(")
+    assert transfer.index("boot_panel_receive(") < transfer.index('open("/dev/fb0"')
+    assert "brightness_write(0)" not in transfer.split("if (b->boot_transfer) {")[-1].split("} else")[0]
+    wake = source.split("static bool finish_wake(struct decon_backend *b) {", 1)[1]
+    assert wake.index("pending_generation != b->generation") < wake.index("brightness_write(")
+    assert wake.index("brightness_write(") < wake.index("b->boot_lock_ms = monotonic_ms();")
+    assert source.count("b->boot_pending = false;") == 1
