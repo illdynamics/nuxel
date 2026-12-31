@@ -199,17 +199,27 @@ def test_partial_log_and_home_log_do_not_prove_readiness(monkeypatch):
     assert doc["nfc"]["core_reset_rsp"] is None
 
 
+def cold_fixture():
+    doc = _fake_profile(4, 50, None, None, 0)
+    doc["identity"].update(boot_mode="NORMAL", touchscreen_registered=True)
+    doc.update(boot_kind="cold", previous_id="previous", battery={"capacity": 69}, timeline={"T0": None, "T13": None})
+    obs = {"boot_id": "abc", "off_interval": dict(
+        continuous=True, seconds=0, clock="video:a", source="verified shutdown",
+        uncertainty_s=.02), "events": {
+        "T0": dict(seconds=61, clock="video:a", source="button", uncertainty_s=.02),
+        "T13": dict(seconds=82, clock="video:a", source="touch response", uncertainty_s=.03),
+    }}
+    return doc, obs
+
+
 def test_observations_bound_to_boot_clock_and_kind():
     import pytest
-    doc = _fake_profile(4, 50, None, None, 0)
-    doc.update(boot_kind="cold", timeline={"T0": None, "T13": None})
-    obs = {"boot_id": "wrong", "events": {
-        "T0": dict(seconds=1, clock="video:a", source="button", uncertainty_s=.02),
-        "T13": dict(seconds=22, clock="video:b", source="touch response", uncertainty_s=.03),
-    }}
+    doc, obs = cold_fixture()
+    obs["boot_id"] = "wrong"
     with pytest.raises(ValueError, match="boot ID"):
         MOD.apply_observations(doc, obs)
     obs["boot_id"] = "abc"
+    obs["events"]["T13"]["clock"] = "video:b"
     with pytest.raises(ValueError, match="clock"):
         MOD.apply_observations(doc, obs)
     obs["events"]["T13"]["clock"] = "video:a"
@@ -220,3 +230,58 @@ def test_observations_bound_to_boot_clock_and_kind():
     metrics = MOD.compare_runs([doc])
     assert metrics["baseline-cold"]["power_to_responsive_lockscreen_s"]["worst"] == 21
     assert "21.000" in MOD.render_compare(metrics)
+
+
+def test_cold_review_requires_normal_autonomous_power_cycle():
+    import pytest
+    for changes in ({"boot_mode": "CHARGER_LPM"}, {"touchscreen_registered": False},
+                    {"boot_mode": None}):
+        doc, obs = cold_fixture()
+        doc["identity"].update(changes)
+        with pytest.raises(ValueError, match="NORMAL"):
+            MOD.apply_observations(doc, obs)
+    for changes in ({"previous_id": "abc"}, {"boot_kind": "warm"}, {"battery": {"capacity": 96}}):
+        doc, obs = cold_fixture()
+        doc.update(changes)
+        with pytest.raises(ValueError):
+            MOD.apply_observations(doc, obs)
+
+
+def test_cold_off_interval_includes_uncertainty_and_is_rechecked():
+    import pytest
+    doc, obs = cold_fixture()
+    for changes in ({"continuous": False}, {"seconds": 1}, {"clock": "host:b"},
+                    {"seconds": float("nan")}):
+        with pytest.raises(ValueError):
+            MOD.apply_observations(doc, dict(obs, off_interval=dict(obs["off_interval"], **changes)))
+    with pytest.raises(ValueError, match="continuous"):
+        MOD.compare_runs([doc])
+    MOD.apply_observations(doc, obs)
+    doc["timings"]["power_to_responsive_lockscreen_s"] = 12
+    with pytest.raises(ValueError, match="timing"):
+        MOD.compare_runs([doc])
+    doc["identity"]["boot_mode"] = "CHARGER_LPM"
+    with pytest.raises(ValueError, match="NORMAL"):
+        MOD.compare_runs([doc])
+
+
+def test_dmesg_markers_keep_original_clock_and_do_not_claim_visibility():
+    import runpy
+    capture = runpy.run_path(os.path.join(ROOT, "tools", "bootageddon", "capture-boot.py"))
+    doc = {"timeline": {"T3": None, "T4": None, "T7": None}}
+    capture["attach_markers"](doc, """
+[    2.280889] nuxel-init: NUXEL_MARKER INITRAMFS_EXECUTED
+[    2.382273] nuxel-init: NUXEL_MARKER ROOTFS_MOUNTED
+[    2.555555] nuxel-console: /dev/ttyGS0 ready - live channel UP
+[    2.555558] nuxel-console: /dev/ttyGS0 ready - live channel UP
+[    3.780068] NUXEL_ANIM_MARKER FIRST_FRAME_COMMITTED
+[    7.498397] host kernel: nuxel-init: NUXEL_MARKER MP4_FIRST_FRAME_READY
+[   55.447127] NUXEL_ANIM_MARKER ANIMATION_STOPPED
+""")
+    assert doc["timeline"]["T3"]["seconds"] == 2.280889
+    assert doc["timeline"]["T4"]["seconds"] == 2.382273
+    assert doc["timeline"]["T7"] is None
+    assert doc["kernel_markers_s"]["console_ready"] == 2.555555
+    assert doc["kernel_markers_s"]["animation_commit"] == 3.780068
+    assert doc["kernel_markers_s"]["animation_stopped"] == 55.447127
+    assert "animation_observed" not in doc["kernel_markers_s"]

@@ -496,7 +496,14 @@ def collect_storage():
 # ---------------------------------------------------------------------------
 
 def collect_identity():
+    guard = dict(line.split("=", 1) for line in
+                 (_read("/run/nuxel-bootmode.state") or "").splitlines()
+                 if "=" in line)
     out = {
+        "boot_mode": guard.get("BOOTMODE"),
+        "touchscreen_registered": {"1": True, "0": False}.get(
+            guard.get("SEC_TOUCHSCREEN_REGISTERED")),
+        "kernel_build": platform.version(),
         "collected_at_utc": datetime.now(timezone.utc).isoformat(),
         "hostname": platform.node(),
         "kernel": platform.release(),
@@ -639,6 +646,11 @@ def compare_runs(runs):
             if not boot_id or boot_id in seen:
                 raise ValueError("missing or duplicate matrix boot ID")
             seen.add(boot_id)
+            if kind == "cold":
+                elapsed, uncertainty = cold_interval(doc, doc["timeline"], doc.get("off_interval"))
+                if (elapsed != doc["timings"].get("power_to_responsive_lockscreen_s")
+                        or uncertainty != doc["timings"].get("power_to_touch_uncertainty_s")):
+                    raise ValueError("cold timing does not match reviewed evidence")
         g = doc.get("configuration") or doc.get("group") or "run"
         if kind:
             g = f"{g}-{kind}"
@@ -849,6 +861,44 @@ def render_compare(stats):
 # CLI
 # ---------------------------------------------------------------------------
 
+def cold_interval(doc, events, off):
+    """Require independent, continuous observation from shutdown through T0."""
+    ident = doc["identity"]
+    if doc.get("boot_kind") != "cold" or not doc.get("previous_id") or (
+            doc["previous_id"] == ident["boot"]["boot_id"]):
+        raise ValueError("cold observation requires a new boot ID")
+    if ident.get("boot_mode") != "NORMAL" or ident.get("touchscreen_registered") is not True:
+        raise ValueError("NORMAL boot and registered touchscreen required")
+    capacity = doc.get("battery", {}).get("capacity")
+    if type(capacity) is not int or not 40 <= capacity <= 80:
+        raise ValueError("battery outside 40–80% or unavailable")
+    if not isinstance(off, dict) or off.get("continuous") is not True:
+        raise ValueError("continuous off observation required")
+    start, touch = events.get("T0"), events.get("T13")
+    for event in (off, start, touch):
+        validate_event("cold interval", event)
+    if not (off["clock"] == start["clock"] == touch["clock"]
+            and re.fullmatch(r"(video|host|external):\S+", start["clock"])):
+        raise ValueError("shutdown, power and touch need the same independent clock")
+    if start["seconds"] - off["seconds"] - start["uncertainty_s"] - off["uncertainty_s"] < 60:
+        raise ValueError("cannot establish 60 seconds continuously off")
+    elapsed = float(touch["seconds"] - start["seconds"])
+    uncertainty = start["uncertainty_s"] + touch["uncertainty_s"]
+    if elapsed <= uncertainty:
+        raise ValueError("touch must follow physical power-on")
+    return elapsed, uncertainty
+
+
+def validate_event(name, event):
+    if not isinstance(event, dict) or not all(
+            isinstance(event.get(k), str) and event[k].strip() for k in ("source", "clock")):
+        raise ValueError(f"{name} needs a source and clock")
+    for key in ("seconds", "uncertainty_s"):
+        value = event.get(key)
+        if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+            raise ValueError(f"invalid {key} for {name}")
+
+
 def apply_observations(doc, observations):
     """Attach reviewed events to one boot without mixing unrelated clocks."""
     if not observations.get("boot_id") or observations["boot_id"] != doc["identity"]["boot"]["boot_id"]:
@@ -857,23 +907,12 @@ def apply_observations(doc, observations):
     for name, event in events.items():
         if name not in doc["timeline"] or doc["timeline"][name] is not None:
             raise ValueError(f"unknown or already measured event {name}")
-        if not all(isinstance(event.get(k), str) and event[k].strip() for k in ("source", "clock")):
-            raise ValueError("each event needs a source and clock")
-        for key in ("seconds", "uncertainty_s"):
-            value = event.get(key)
-            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
-                raise ValueError(f"invalid {key} for {name}")
-    if not {"T0", "T13"} <= events.keys():
-        raise ValueError("T0 and T13 required")
-    start, touch = events["T0"], events["T13"]
-    if start["clock"] != touch["clock"] or not start["clock"].startswith(("video:", "host:", "external:")):
-        raise ValueError("power and touch need the same independent clock")
-    elapsed = float(touch["seconds"] - start["seconds"])
-    if elapsed <= 0 or doc.get("boot_kind") != "cold":
-        raise ValueError("physical power-to-touch requires a positive cold boot interval")
+        validate_event(name, event)
+    elapsed, uncertainty = cold_interval(doc, events, observations.get("off_interval"))
+    doc["off_interval"] = observations["off_interval"]
     doc["timeline"].update(events)
     doc["timings"]["power_to_responsive_lockscreen_s"] = elapsed
-    doc["timings"]["power_to_touch_uncertainty_s"] = start["uncertainty_s"] + touch["uncertainty_s"]
+    doc["timings"]["power_to_touch_uncertainty_s"] = uncertainty
 
 
 def _load_run(path):

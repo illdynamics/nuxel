@@ -3,6 +3,7 @@
 import argparse
 import json
 from pathlib import Path
+import re
 import subprocess
 import time
 
@@ -27,6 +28,34 @@ def clock_sample():
     boot_id, device = json.loads(result)
     return dict(boot_id=boot_id, device_ns=device, host_before_ns=start,
                 host_after_ns=end, offset_min_ns=start-device, offset_max_ns=end-device)
+
+
+def kernel_markers(log):
+    """First occurrence on the original dmesg clock, never journal ingestion time."""
+    markers = {
+        "nuxel-init: NUXEL_MARKER INITRAMFS_EXECUTED": "initramfs",
+        "nuxel-init: NUXEL_MARKER ROOTFS_MOUNTED": "root_mounted",
+        "nuxel-console: /dev/ttyGS0 ready - live channel UP": "console_ready",
+        "nuxel-init: NUXEL_MARKER LIVE_CONSOLE_TTY_READY": "console_observed",
+        "NUXEL_ANIM_MARKER FIRST_FRAME_COMMITTED": "animation_commit",
+        "nuxel-init: NUXEL_MARKER MP4_FIRST_FRAME_READY": "animation_observed",
+        "NUXEL_ANIM_MARKER ANIMATION_STOPPED": "animation_stopped",
+    }
+    found = {}
+    for line in log.splitlines():
+        match = re.fullmatch(r"\[\s*(\d+\.\d+)\]\s+(.+)", line)
+        if match and match[2] in markers:
+            found.setdefault(markers[match[2]], float(match[1]))
+    return found
+
+
+def attach_markers(doc, log):
+    markers = doc["kernel_markers_s"] = kernel_markers(log)
+    # A committed animation frame does not establish a visible T7.
+    for point, key in (("T3", "initramfs"), ("T4", "root_mounted")):
+        if key in markers:
+            doc["timeline"][point] = dict(seconds=markers[key], clock="device-monotonic",
+                                          source="dmesg nuxel-init " + key)
 
 
 def main():
@@ -69,7 +98,8 @@ def main():
     doc = json.loads((out / "profile.json").read_text())
     if doc["identity"]["boot"]["boot_id"] != first["boot_id"]:
         raise SystemExit("profile boot ID mismatch")
-    doc.update(boot_kind=args.kind, clock_samples=[first, last])
+    attach_markers(doc, (out / "kernel.log").read_text(errors="replace"))
+    doc.update(boot_kind=args.kind, previous_id=args.previous_id, clock_samples=[first, last])
     (out / "profile.json").write_text(json.dumps(doc, indent=2) + "\n")
     print(first["boot_id"], "captured; external timing and readiness evidence required")
 
