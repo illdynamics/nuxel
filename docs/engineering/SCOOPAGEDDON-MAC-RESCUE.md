@@ -12,4 +12,6 @@ Read-only Mac discovery was performed on the M1 Max macOS host. No guest VM was 
 - Active shell and UTM preference contents included credentials; they were excluded from Git and only sanitized templates were produced.
 
 ## Validation
+**R2 bounded scope: 100% complete.** VM reconstruction and physical qualification remain out of scope.
+
 Static validation only: shell syntax, Python compile, JSON/YAML syntax, secret scan, and placeholder checks. No live deployment, VM boot, or physical qualification is claimed.

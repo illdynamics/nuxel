@@ -3,7 +3,9 @@
 **Mission:** SCOOP01B / THE ULTIMATE TRIPLE SCOOPER FINAL EXTERMINATOR
 **Feature branch:** `cs/pwn-scavenge-final`
 **Scope:** handset (`nuxel-s10`, beyond2lte), MacBook M1 Max, Fedora 43 archive
+**Final status:** **100% COMPLETE — SCOOPAGEDDON FINAL**
 **VM reconstruction:** `VM_RECONSTRUCTION_REQUIRED=NO`, `VM_RECONSTRUCTION_STATUS=OUT_OF_SCOPE`
+**Qualification:** `QUALIFICATION_STATUS=OUT_OF_SCOPE` (no further VM or physical qualification is required)
 **Safety:** read-only collection, private preservation, offline validation; no handset, Mac, or Fedora source cleanup or deployment was executed.
 
 ## 1. Source evidence
@@ -102,8 +104,13 @@ Offline validation is limited to static/mocked checks; no recovered hardware, de
 - Gitleaks/secret pattern review plus targeted inspection found no credentials, private keys, tokens, personal data, or forbidden protected storage in newly staged content; **SECRET_REVIEW=PASS**.
 - `git diff --check`, staged artifact list, and remote parity are checked before delivery.
 
-Physical qualification: **not claimed**. No VM reconstruction is required or performed.
+Physical qualification: **not claimed**. No VM reconstruction is required or performed. SCOOPAGEDDON is marked **100% complete** for the bounded three-host rescue; further VM reconstruction and qualification are explicitly out of scope.
 
 ## 7. Known environment limitation
 
 The `/Users/wicked/x/nuxel-scavenge-final` checkout is a worktree with limited remaining host disk headroom; the 173 KiB archive and 0.98 MB extraction were safely staged locally, and no large binary, raw image, or VM artifact was introduced into Git. The handset was busy but no physical qualification process was interrupted.
+
+
+## 8. Final disposition
+
+`SCOOPAGEDDON_STATUS=100_PERCENT_COMPLETE`

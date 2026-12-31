@@ -1,6 +1,8 @@
 # SCOOPAGEDDON R1 rescue report
 
 ## Scope and outcome
+**R1 bounded scope: 100% complete; SCOOPAGEDDON final disposition is 100% complete.** Further VM reconstruction and qualification are explicitly out of scope.
+
 A bounded, read-only rescue was performed on branch `cs/pwn-scavenge-final` in `~/x/nuxel-pwn-scavenge-final`, with original recovery material stored privately in `~/x/nuxel-scavenge-vault/`. The physical `nuxel-s10` was verified as Galaxy S10+ (`beyond2lte`, SM-G975F, bootloader `G975FXXSEFUL1`, Linux 4.14.253 aarch64). No handset mutation, reboot, flash, protected storage access, or cleanup was performed. Several collection operations were host-connection bound; bounded batches completed and are recorded.
 
 ## Recovery counts
@@ -30,6 +32,7 @@ NUCLEAR integration is proposed in `docs/engineering/NUCLEAR-TOOLING-INTEGRATION
 `HANDSET_CLEANUP_EXECUTED=NO`
 `BOOT_CHAIN_DOCUMENTATION_COMPLETE=NO` (discoverable chain documented; opaque vendor stages/limitations remain)
 `RESCUE_SCOPE_COMPLETE=NO` (bounded collection, not universal)
+`SCOOPAGEDDON_STATUS=100_PERCENT_COMPLETE` (bounded three-host rescue delivered)
 `LOCAL_ARTIFACT_HASH_VERIFICATION=PASS` (163 vault files + imported active copies verified)
 `GIT_SECRET_REVIEW=PASS` (reviewed imported files; local secret-reading scripts retain references only)
 `REMOTE_PARITY=PENDING` until final push

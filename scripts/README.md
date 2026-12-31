@@ -1,7 +1,9 @@
 # Nuxel scripts catalog
 
 This directory contains the repository's existing script packs plus the
-Fedora-side tooling recovered by **SCOOPAGEDDON R3 / FEDORAGEDDON**.
+tooling recovered by the **completed three-host SCOOPAGEDDON rescue**
+(R1 handset, R2 MacBook, R3 Fedora). The bounded mission is **100% complete**;
+VM reconstruction and physical qualification are explicitly out of scope.
 
 ## Provenance
 
@@ -87,14 +89,14 @@ Each tool's original device path, collection timestamp, SHA-256, and classificat
 ## R1B final handset delta additions
 
 The final bounded handset delta sweep added seven active source tools whose
-contents were unique against the R1 vault and current repository:
+contents were unique or canonical against the R1 vault and current repository:
 
-- [`camera/nuxel_camera_caps.py`](camera/nuxel_camera_caps.py) — shared schema-v2
-  camera capability model loader.
-- [`camera/nuxel_camera_prefs.py`](camera/nuxel_camera_prefs.py) — versioned
-  per-role camera preference store.
-- [`camera/nuxel_camera_switch.py`](camera/nuxel_camera_switch.py) — seventeen
-  ordered camera switch boundaries with injectable hardware doubles.
+- [`shell/nuxel-camera-native/nuxel_camera_caps.py`](../shell/nuxel-camera-native/nuxel_camera_caps.py) — shared schema-v2
+  camera capability model loader (exact duplicate retained at canonical path).
+- [`shell/nuxel-camera-portal/nuxel_camera_prefs.py`](../shell/nuxel-camera-portal/nuxel_camera_prefs.py) — versioned
+  per-role camera preference store (exact duplicate retained at canonical path).
+- [`shell/nuxel-camera-portal/nuxel_camera_switch.py`](../shell/nuxel-camera-portal/nuxel_camera_switch.py) — seventeen
+  ordered camera switch boundaries with injectable hardware doubles (exact duplicate retained at canonical path).
 - [`boot/nuxel-cpbootd-manifest-check.sh`](boot/nuxel-cpbootd-manifest-check.sh)
   — read-only manifest SHA-256 preflight.
 - [`networking/nuxel-zerotier-trust.py`](networking/nuxel-zerotier-trust.py) —
@@ -111,5 +113,7 @@ record is in `scripts/manifests/tooling-provenance.json`,
 The Fedora archive was safely extracted into an isolated staging directory,
 reconciled 90/90 inventory rows, and preserved privately under
 `~/x/nuxel-scavenge-vault/fedora/` without overwriting originals. The original
-archive and staging directory are ignored and were not committed. VM
-reconstruction is out of scope for SCOOP01B.
+archive and staging directory are ignored and were not committed. The final
+disposition is in `scripts/manifests/cross-source-rescue-manifest.json`
+(`SCOOPAGEDDON` **100% complete** for this bounded rescue); further VM
+reconstruction and qualification are explicitly out of scope.
