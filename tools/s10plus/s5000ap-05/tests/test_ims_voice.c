@@ -150,6 +150,22 @@ static void test_sdp_parse(void)
     CHECK(strstr(ans, "m=audio 0 RTP/AVP 8") != NULL);
     CHECK(strstr(ans, "a=rtpmap:8 PCMA/8000") != NULL);
     CHECK(strstr(ans, "a=sendrecv") != NULL);
+    /* PT 8 must survive both an unnamed static m= entry and an explicit
+     * a=rtpmap:8 PCMA/8000 line (real KPN offers use the explicit form). */
+    struct sdp_session s3;
+    const char pt8_explicit[] =
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio 1234 RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\na=sendrecv\r\n";
+    CHECK(sdp_parse(pt8_explicit, sizeof pt8_explicit - 1, &s3));
+    CHECK(s3.ncodecs == 1 && s3.codecs[0].id == SDP_CODEC_PCMA && s3.codecs[0].pt == 8);
+    /* The field SDP uses a tab/space between the fmtp PT and parameters. */
+    struct sdp_session s4;
+    const char fmtp_space[] =
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio 1234 RTP/AVP 100\r\na=rtpmap:100 AMR/8000/1\r\n"
+        "a=fmtp:100  mode-change-period=2;octet-align=1\r\na=sendrecv\r\n";
+    CHECK(sdp_parse(fmtp_space, sizeof fmtp_space - 1, &s4));
+    CHECK(s4.ncodecs == 1 && s4.codecs[0].id == SDP_CODEC_AMR_NB && s4.codecs[0].octet_align);
     /* PCMA has no fmtp; the answer must NOT emit a bogus AMR fmtp line. */
     CHECK(strstr(ans, "fmtp:8") == NULL);
     struct sdp_session s2;

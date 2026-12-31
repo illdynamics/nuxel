@@ -67,7 +67,8 @@ static bool parse_fmtp_pt(const char *v, unsigned *pt, const char **params)
     unsigned long p = strtoul(v, &end, 10);
     if (end == v || p > 127) return false;
     *pt = (unsigned)p;
-    *params = (*end == ' ') ? end + 1 : end;
+    while (*end == ' ' || *end == '\t') end++;
+    *params = end;
     return true;
 }
 
@@ -225,7 +226,8 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
                 c->id = SDP_CODEC_NONE;
                 c->pt = (uint8_t)p;
                 if (p == SDP_PCMA_PT) {
-                    /* G.711 A-law is fixed at 8 kHz; no rtpmap required. */
+                    /* Static PT 8 is already a known A-law codec.  An
+                     * explicit rtpmap/8 below may still confirm it. */
                     c->id = SDP_CODEC_PCMA;
                     c->clock = SDP_PCMA_CLOCK;
                 }
@@ -258,6 +260,15 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
                         bool listed = false;
                         for (unsigned i = 0; i < out->n_media_pts; i++)
                             if (out->media_pts[i] == (uint8_t)pt) { listed = true; break; }
+                        /* PT 8 is already resolved from m=; an explicit
+                         * a=rtpmap:8 must validate rather than be dropped
+                         * because there is no SDP_CODEC_NONE placeholder. */
+                        if (idx < 0 && pt == SDP_PCMA_PT) {
+                            for (unsigned i = 0; i < out->ncodecs; i++)
+                                if (out->codecs[i].pt == SDP_PCMA_PT &&
+                                    out->codecs[i].id == SDP_CODEC_PCMA)
+                                    { idx = (int)i; break; }
+                        }
                         if (idx >= 0 && listed) {
                             struct sdp_codec *c = &out->codecs[idx];
                             if (!strcasecmp(p, "AMR") && clk == SDP_AMR_NB_CLOCK && pt > 95) {
@@ -417,8 +428,12 @@ static bool append_rtpmap(char *out, size_t cap, size_t *n, const struct sdp_cod
     if (c->id == SDP_CODEC_AMR_WB) name = "AMR-WB";
     else if (c->id == SDP_CODEC_PCMA) name = "PCMA";
     else name = "AMR";
-    int k = snprintf(out + *n, cap - *n, "a=rtpmap:%u %s/%u/1\r\n", (unsigned)c->pt,
-                     name, (unsigned)c->clock);
+    /* Static IANA payload types (PT 8 = PCMA/8000) use the 2-field form;
+     * the /1 channel-count suffix is optional but some MGWs are stricter
+     * than RFC 4566 and expect the canonical PCMA/8000 spelling. */
+    int k = snprintf(out + *n, cap - *n, "a=rtpmap:%u %s/%u%s\r\n", (unsigned)c->pt,
+                     name, (unsigned)c->clock,
+                     c->id == SDP_CODEC_PCMA ? "" : "/1");
     if (k < 0 || (size_t)k >= cap - *n) return false;
     *n += (size_t)k;
     return true;

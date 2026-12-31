@@ -1309,7 +1309,8 @@ static void test_incoming_dynamic_amr_pt(void)
         /* PCMA is preferred: answer must select PT 8, not AMR 100/96. */
         CHECK(m && strstr(m, "RTP/AVP 8") != NULL);
         CHECK(strstr((char *)ok.data, "RTP/AVP 100") == NULL);
-        CHECK(strstr((char *)ok.data, "a=rtpmap:8 PCMA/8000") != NULL);
+        CHECK(strstr((char *)ok.data, "a=rtpmap:8 PCMA/8000\r\n") != NULL);
+        CHECK(strstr((char *)ok.data, "a=rtpmap:8 PCMA/8000/1") == NULL);
         CHECK(strstr((char *)ok.data, "octet-align=1") == NULL);
         CHECK(strstr((char *)ok.data, "to-tag") == NULL);
     }
@@ -1359,7 +1360,8 @@ static void test_incoming_pcma_only_accepted(void)
         char *m = strstr((char *)ok.data, "m=audio ");
         CHECK(m != NULL);
         CHECK(m && strstr(m, "RTP/AVP 8") != NULL);
-        CHECK(strstr((char *)ok.data, "a=rtpmap:8 PCMA/8000") != NULL);
+        CHECK(strstr((char *)ok.data, "a=rtpmap:8 PCMA/8000\r\n") != NULL);
+        CHECK(strstr((char *)ok.data, "a=rtpmap:8 PCMA/8000/1") == NULL);
         CHECK(strstr((char *)ok.data, "a=fmtp:8") == NULL);
     }
     h_teardown(h);
