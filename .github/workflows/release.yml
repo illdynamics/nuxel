@@ -461,7 +461,7 @@ jobs:
         if: matrix.device == 'beyond2lte' || matrix.device == 'beyond1ltexx'
         run: |
           # The Fedora phone rootfs builder installs nuxel-radiod,
-          # nuxel-radio-bridge and nuxel-messages from repo bytes; it does not
+          # nuxel-radio-bridge, nuxel-ofono-bridge and nuxel-messages from repo bytes; it does not
           # compile them.  They contain the SMS delivery fixes (announce on the
           # 200 OK, always announce a new SMS, bridge upstream resolution,
           # Messages sync watchdog), so rebuild them from this checkout - and
@@ -477,15 +477,15 @@ jobs:
             -c 'set -euo pipefail
                 dnf -y install --setopt=install_weak_deps=False \
                   git file gcc pkgconf-pkg-config systemd-devel sqlite-devel \
-                  alsa-lib-devel pulseaudio-libs-devel opencore-amr-devel \
+                  alsa-lib-devel pulseaudio-libs-devel opencore-amr-devel vo-amrwbenc-devel glib2-devel \
                   gtk4-devel libadwaita-devel json-glib-devel >/dev/null
                 cd /nuxel
                 # The checkout is owned by runner:docker; keep the code Werror
                 # clean without touching its ownership.
                 git config --global --add safe.directory /nuxel
                 bash tools/s10plus/a43/build-sms-userspace.sh /nuxel/build/out'
-          # Prove the three binaries were really produced by this step.
-          for b in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
+          # Prove the four telephony binaries were really produced by this step.
+          for b in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge nuxel-messages; do
             test -s "build/out/$b" && test -x "build/out/$b" || { echo "::error::missing build/out/$b"; exit 1; }
             file "build/out/$b"
             LC_ALL=C aarch64-linux-gnu-readelf -h "build/out/$b" | grep -Eq 'Machine:[[:space:]]+AArch64' || {

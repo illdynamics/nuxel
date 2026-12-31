@@ -54,6 +54,7 @@
 #include "ims_sip.h"   /* ims_base64_decode for the 401 AKA nonce (RAND||AUTN) */
 #include "ims_security.h" /* ipsec-3gpp SA install from USIM CK/IK */
 #include "call_manager.h"  /* native VoLTE call manager (dialog + RTP) */
+#include "ear_guard.h"
 #include "audio_call.h"    /* native full-duplex call audio (ALSA helper) */
 #include "amr_codec.h"     /* AMR codec availability (truthful WB advertisement) */
 
@@ -5307,6 +5308,7 @@ static bool volte_boot(void)
     struct audio_call_cfg acfg;
     memset(&acfg, 0, sizeof acfg);
     acfg.codec = AUDIO_CALL_NB;
+    acfg.volume = 20; /* initial digital attenuation, independent of media */
     g.volte_audio = audio_call_open(&acfg);
     if (!g.volte_audio) {
         diag("voice_audio_unavailable", NULL);
@@ -5429,11 +5431,49 @@ static bool volte_emergency_number(const char *number)
     return false;
 }
 
+/* A temporary systemd drop-in scopes this restriction to qualification.
+ * Missing, stale or malformed permits never authorize an attempt. */
+static const char *ear_origin;
+
+static bool ear_sender(sd_bus_message *m, const char *app)
+{
+    sd_bus_creds *creds = NULL;
+    pid_t pid;
+    int rc = sd_bus_query_sender_creds(m, SD_BUS_CREDS_PID, &creds);
+    if (rc >= 0) rc = sd_bus_creds_get_pid(creds, &pid);
+    sd_bus_creds_unref(creds);
+    if (rc < 0 || !app) return false;
+    char path[64];
+    snprintf(path, sizeof path, "/proc/%ld/exe", (long)pid);
+    const char *expected = !strcmp(app, "nuxel-phone")
+        ? "/usr/libexec/nuxel/nuxel-radio-bridge"
+        : "/usr/libexec/nuxel/nuxel-ofono-bridge";
+    struct stat actual, allowed;
+    return !stat(path, &actual) && !stat(expected, &allowed) &&
+           actual.st_dev == allowed.st_dev && actual.st_ino == allowed.st_ino;
+}
+
+static bool ear_dial_allowed(sd_bus_message *m, const char *app, const char *number)
+{
+    const char *guard = getenv("NUXEL_EAR_TEST");
+    if (!guard) return true;
+    struct cm_call_info existing;
+    if (strcmp(guard, "1") ||
+        !ear_take_permit("/run/nuxel-radio/ear-allow", app, number, now_ms()) ||
+        !ear_sender(m, app) || audio_lease_fd < 0 || getenv("NUXEL_VOICE_FIXTURE") ||
+        (g.volte && cm_list(g.volte, &existing, 1))) return false;
+    g.acceptance.enabled = false;
+    ear_origin = app;
+    return true;
+}
+
 static int method_dial(sd_bus_message *m,void *u,sd_bus_error *e)
 {
     (void)u;int r=require_control(m,e);if(r<0)return r;
     const char *number;
     if(sd_bus_message_read(m,"s",&number)<0)return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Phone number required");
+    if (!ear_dial_allowed(m, "nuxel-phone", number))
+        return sd_bus_error_set(e, SD_BUS_ERROR_ACCESS_DENIED, "No matching owner-approved GUI attempt");
     /* Emergency service is a separate, safety-critical workstream. It is NOT
      * implemented and must never be originated by this stack. */
     if (volte_emergency_number(number))
@@ -5468,6 +5508,8 @@ static int method_dial_with_id(sd_bus_message *m,void *u,sd_bus_error *e)
     (void)u;int r=require_control(m,e);if(r<0)return r;
     const char *number;
     if(sd_bus_message_read(m,"s",&number)<0)return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Phone number required");
+    if (!ear_dial_allowed(m, "gnome-calls", number))
+        return sd_bus_error_set(e, SD_BUS_ERROR_ACCESS_DENIED, "No matching owner-approved GUI attempt");
     if (volte_emergency_number(number))
         return sd_bus_error_set(e,SD_BUS_ERROR_NOT_SUPPORTED,"Emergency-call procedure is not implemented");
     struct fmt_tx_frame check;
@@ -5609,11 +5651,14 @@ static int method_acceptance_begin(sd_bus_message *m, void *u, sd_bus_error *e)
         return sd_bus_error_set(e, SD_BUS_ERROR_INVALID_ARGS, "Invalid acceptance candidate");
     enum rtp_audio_route requested;
     if (!cm_route_parse(route, &requested) || !g.volte_audio ||
+        !audio_call_route_verified(g.volte_audio) ||
         audio_call_current_route(g.volte_audio) != requested)
         return sd_bus_error_set(e, SD_BUS_ERROR_FAILED, "Requested audio route is not confirmed");
     struct cm_call_info info[CM_MAX_CALLS];
     unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
-    if (n != 1 || info[0].id != call_id || info[0].state != CM_ACTIVE ||
+    if (!getenv("NUXEL_EAR_TEST") || g.acceptance.enabled || !ear_origin ||
+        n != 1 || info[0].id != call_id || info[0].state != CM_ACTIVE ||
+        info[0].direction != CM_DIR_OUTGOING || strcmp(info[0].number, "1200") ||
         info[0].route != requested)
         return sd_bus_error_set(e, SD_BUS_ERROR_FAILED, "Acceptance requires exactly one matching active call");
     g.acceptance.enabled = true;
@@ -5645,6 +5690,7 @@ static int method_acceptance_end(sd_bus_message *m, void *u, sd_bus_error *e)
               "\"action\":\"end\",\"round\":%u,\"call_id\":%u,\"consumed\":%s",
               g.acceptance.round, g.acceptance.call_id, g.acceptance.consumed ? "true" : "false");
     g.acceptance.enabled = false;
+    ear_origin = NULL;
     g.acceptance.consumed = true;
     return sd_bus_reply_method_return(m, "b", 1);
 }
@@ -5655,7 +5701,10 @@ static int method_send_dtmf(sd_bus_message *m,void *u,sd_bus_error *e)
     const char *digit;
     if (sd_bus_message_read(m,"s",&digit)<0 || !digit || !digit[0] || strlen(digit) > 8)
         return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"DTMF digits required");
-    diagf("dialer_dtmf_pressed", "\"digits\":\"%s\"", digit);
+    if (getenv("NUXEL_EAR_TEST") &&
+        (!g.acceptance.enabled || !ear_sender(m, ear_origin) || digit[1] ||
+         (*digit != '*' && *digit != '#')))
+        return sd_bus_error_set(e, SD_BUS_ERROR_ACCESS_DENIED, "No matching local decision window");
 
     /* Acceptance interception: '*' PASS and '#' FAIL are LOCAL owner decisions
      * for the current acceptance session.  They are NEVER transmitted to the
@@ -5671,6 +5720,7 @@ static int method_send_dtmf(sd_bus_message *m,void *u,sd_bus_error *e)
             info[0].state == CM_ACTIVE &&
             cm_route_parse(g.acceptance.route, &requested) &&
             info[0].route == requested && g.volte_audio &&
+            audio_call_route_verified(g.volte_audio) &&
             audio_call_current_route(g.volte_audio) == requested;
 
         if (!active_ok) {
@@ -5685,6 +5735,15 @@ static int method_send_dtmf(sd_bus_message *m,void *u,sd_bus_error *e)
                   cur_round, cur_call);
             return sd_bus_reply_method_return(m, "b", 1);
         }
+        /* A late star cannot certify an expired acoustic trial, even if the
+         * host journal poll is delayed. Keep test keys local until End. */
+        if (now_ms() - g.acceptance.mono_start_ms >= 30000u) {
+            g.acceptance.consumed = true;
+            diagf("owner_audio_acceptance_rejected",
+                  "\"round\":%u,\"call_id\":%u,\"reason\":\"decision_timeout\"",
+                  cur_round, cur_call);
+            return sd_bus_reply_method_return(m, "b", 1);
+        }
         bool pass = (digit[0] == '*');
         g.acceptance.consumed = true;
         g.acceptance.last_decision_call = cur_call;
@@ -5692,7 +5751,7 @@ static int method_send_dtmf(sd_bus_message *m,void *u,sd_bus_error *e)
         diagf("owner_audio_acceptance",
               "\"round\":%u,\"attempt\":%u,\"call_id\":%u,\"result\":\"%s\","
               "\"route\":\"%s\",\"route_confirmed\":\"%s\",\"candidate\":\"%s\","
-              "\"session\":%llu,\"mono\":%llu\"",
+              "\"session\":%llu,\"mono\":%llu",
               cur_round, g.acceptance.attempt, cur_call, pass ? "PASS" : "FAIL",
               g.acceptance.route, g.acceptance.route_confirmed, g.acceptance.candidate,
               (unsigned long long)g.acceptance.session_id,
@@ -5728,6 +5787,26 @@ static int method_set_mute(sd_bus_message *m,void *u,sd_bus_error *e)
     return sd_bus_reply_method_return(m,"b",1);
 }
 
+/* Software attenuation only. Do not write amplifier registers or the
+ * shared media sink. An active unambiguous leg and verified route are required. */
+static int method_set_call_volume(sd_bus_message *m, void *u, sd_bus_error *e)
+{
+    (void)u;
+    int r = require_control(m, e);
+    if (r < 0) return r;
+    uint32_t level;
+    if (sd_bus_message_read(m, "u", &level) <= 0 || level > 100)
+        return sd_bus_error_set(e, SD_BUS_ERROR_INVALID_ARGS, "Expected 0..100");
+    struct cm_call_info info[CM_MAX_CALLS];
+    unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
+    unsigned active = 0;
+    for (unsigned i = 0; i < n; i++) active += info[i].state == CM_ACTIVE;
+    if (active != 1 || !audio_call_route_verified(g.volte_audio))
+        return sd_bus_error_set(e, SD_BUS_ERROR_FAILED, "No verified active call");
+    audio_call_cm_set_volume(g.volte_audio, (int)level);
+    return sd_bus_reply_method_return(m, "b", 1);
+}
+
 /* SetAudioRoute("earpiece"|"speaker") -> (b applied). True only when the
  * production audio backend confirmed the hardware route; on failure the
  * confirmed route is unchanged and the caller must not show the new route. */
@@ -5744,25 +5823,23 @@ static int method_set_audio_route(sd_bus_message *m,void *u,sd_bus_error *e)
         return sd_bus_error_set(e,SD_BUS_ERROR_NOT_SUPPORTED,"audio route not supported");
     struct cm_call_info info[CM_MAX_CALLS];
     unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
-    bool applied = false, had_call = false;
+    /* The API has no leg ID. Never fan an explicit speaker request out
+     * to a held call or to an unanswered incoming offer. */
+    unsigned target = 0;
     for (unsigned i = 0; i < n; i++) {
-        /* Accept every live call phase, including dialing/proceeding/ringing/
-         * connecting, so the owner can select speaker while the callee's phone
-         * is still ringing.  cm_set_route stores the route on the call and it
-         * is re-applied to the media plane on connect, so an early selection is
-         * never lost; only a genuinely absent call is a failure. */
+        if (info[i].direction == CM_DIR_INCOMING && info[i].state == CM_RINGING) continue;
         switch (info[i].state) {
         case CM_DIALING: case CM_PROCEEDING: case CM_RINGING:
-        case CM_INCOMING: case CM_CONNECTING: case CM_ACTIVE: case CM_HELD:
+        case CM_CONNECTING: case CM_ACTIVE:
+            if (target) return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Ambiguous audio owner");
+            target = info[i].id;
             break;
-        default:
-            continue;
+        default: break;
         }
-        had_call = true;
-        if (cm_set_route(g.volte, info[i].id, route)) applied = true;
     }
-    if (!had_call)
+    if (!target)
         return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"No IMS call to route");
+    bool applied = cm_set_route(g.volte, target, route);
     fprintf(stderr,"{\"svc\":\"nuxel-radiod\",\"event\":\"voice_audio_route\",\"route\":\"%s\",\"applied\":%s}\n",
             cm_route_name(route), applied ? "true" : "false");
     return sd_bus_reply_method_return(m,"b",applied ? 1 : 0);
@@ -5859,7 +5936,18 @@ static int method_get_voice_status(sd_bus_message *m,void *u,sd_bus_error *e)
         (g.volte_ready && ims_sip_tr_registered(&g.sip_tr)) ? "available" : "unavailable",
         active};
     for(size_t i=0;i<sizeof keys/sizeof keys[0] && r>=0;i++)r=sd_bus_message_append(reply,"{ss}",keys[i],vals[i]);
+    if(r>=0)r=sd_bus_message_append(reply,"{ss}","audio_route_verified",
+        strcmp(active, "idle") && audio_call_route_verified(g.volte_audio) &&
+        audio_call_current_route(g.volte_audio) == route ? "true" : "false");
+    if (r >= 0 && getenv("NUXEL_EAR_TEST")) {
+        r = sd_bus_message_append(reply, "{ss}", "ear_guard",
+            !strcmp(getenv("NUXEL_EAR_TEST"), "1") ? "1200-only" : "blocked");
+        if (r >= 0 && ear_origin && n == 1 && info[0].direction == CM_DIR_OUTGOING)
+            r = sd_bus_message_append(reply, "{ss}", "ear_origin", ear_origin);
+    }
     char value[32];
+    snprintf(value, sizeof value, "%u", audio_call_volume(g.volte_audio));
+    if (r >= 0) r = sd_bus_message_append(reply, "{ss}", "audio_volume", value);
     if(g.cs_registration_valid)snprintf(value,sizeof value,"%u",g.cs_registration.reject_cause);else snprintf(value,sizeof value,"unknown");
     if(r>=0)r=sd_bus_message_append(reply,"{ss}","registration_cause",value);
     snprintf(value,sizeof value,"%d",g.calls.result);
@@ -6018,6 +6106,7 @@ static const sd_bus_vtable radiod_vtable[] = {
     SD_BUS_METHOD("HoldCall", "", "b", method_hold_call, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("ResumeCall", "", "b", method_resume_call, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("SendDtmf", "s", "b", method_send_dtmf, SD_BUS_VTABLE_UNPRIVILEGED),
+    SD_BUS_METHOD("SetCallVolume", "u", "b", method_set_call_volume, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("SetMute", "b", "b", method_set_mute, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("SetAudioRoute", "s", "b", method_set_audio_route, SD_BUS_VTABLE_UNPRIVILEGED),
     SD_BUS_METHOD("AcceptanceBegin", "uuss", "b", method_acceptance_begin, SD_BUS_VTABLE_UNPRIVILEGED),

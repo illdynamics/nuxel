@@ -190,6 +190,7 @@ static struct cm_call *alloc_call(struct cm *m)
                 E->calls[i].route =
                     (dr && (!strcmp(dr, "speaker") || !strcmp(dr, "loudspeaker")))
                     ? RTP_ROUTE_SPEAKER : RTP_ROUTE_EARPIECE;
+                E->calls[i].speaker = E->calls[i].route == RTP_ROUTE_SPEAKER;
             }
             E->calls[i].media_fd = -1;
             return &E->calls[i];
@@ -209,7 +210,10 @@ static void media_stop(struct cm *m, struct cm_call *c)
         c->media_fd = -1;
     }
     c->media_started = false;
-    if (E->ops.audio.close) E->ops.audio.close(E->ops.audio_user);
+    /* Rejecting an unanswered waiting leg must not tear down the active
+     * session. Incoming audio is acquired only after answer. */
+    if ((c->direction != CM_DIR_INCOMING || c->answered_here) && E->ops.audio.close)
+        E->ops.audio.close(E->ops.audio_user);
 }
 
 static void call_end(struct cm *m, struct cm_call *c, enum cm_state st, int code,
@@ -508,7 +512,10 @@ static bool media_open(struct cm *m, struct cm_call *c, const struct sdp_session
             }
         }
     }
-    enum rtp_media_codec ck = chosen.id == SDP_CODEC_AMR_WB ? RTP_CODEC_AMR_WB : RTP_CODEC_AMR_NB;
+    enum rtp_media_codec ck;
+    if (chosen.id == SDP_CODEC_AMR_WB) ck = RTP_CODEC_AMR_WB;
+    else if (chosen.id == SDP_CODEC_PCMA) ck = RTP_CODEC_PCMA;
+    else ck = RTP_CODEC_AMR_NB;
     struct rtp_media_ops rops;
     memset(&rops, 0, sizeof rops);
     rops.fd = fd;
@@ -591,8 +598,10 @@ static bool cm_on_sdp(void *user, unsigned handle, const char *sdp, size_t sdp_l
                 local.port = p;
                 if (inet_pton(local.family, got, local.addr) != 1) return false;
                 if (sdp_remote_addr(&s, &raddr)) {
-                    enum rtp_media_codec ck = neg.chosen[0].id == SDP_CODEC_AMR_WB
-                                            ? RTP_CODEC_AMR_WB : RTP_CODEC_AMR_NB;
+                    enum rtp_media_codec ck;
+                    if (neg.chosen[0].id == SDP_CODEC_AMR_WB) ck = RTP_CODEC_AMR_WB;
+                    else if (neg.chosen[0].id == SDP_CODEC_PCMA) ck = RTP_CODEC_PCMA;
+                    else ck = RTP_CODEC_AMR_NB;
                     struct rtp_media_ops rops;
                     memset(&rops, 0, sizeof rops);
                     rops.fd = c->media_fd;
@@ -892,10 +901,10 @@ static bool cm_dial_impl(struct cm *m, const char *number, uint64_t now_ms,
     if (E->ops.audio.set_route) {
         enum rtp_audio_route prev = c->route;
         if (!E->ops.audio.set_route(E->ops.audio_user, c->route)) {
-            c->route = (prev == RTP_ROUTE_SPEAKER) ? RTP_ROUTE_EARPIECE : RTP_ROUTE_SPEAKER;
-            c->speaker = c->route == RTP_ROUTE_SPEAKER;
-            if (c->media) rtp_media_set_route(c->media, c->route);
-            (void)E->ops.audio.set_route(E->ops.audio_user, c->route);
+            /* Never silently switch a private handset call to loudspeaker.
+             * Keep the requested policy for a later explicit retry; the
+             * backend logs the failure and must not claim acoustic success. */
+            fprintf(stderr, "{\"event\":\"call_initial_route_failed\",\"route\":\"%s\"}\n", cm_route_name(prev));
         }
     }
     E->stats.dials++;
@@ -915,59 +924,24 @@ bool cm_dial_with_id(struct cm *m, const char *number, uint64_t now_ms,
     return cm_dial_impl(m, number, now_ms, out_id);
 }
 
-static size_t local_answer_sdp(struct cm_impl *E, void *cm_ptr, struct cm_call *c, char *out, size_t cap)
-{
-    bool ipv6 = false;
-    const char *addr = local_media_addr((struct cm *)cm_ptr, &ipv6);
-    uint16_t lport = 0;
-    if (c->media_fd >= 0) {
-        struct sockaddr_storage ss;
-        socklen_t sl = sizeof ss;
-        if (getsockname(c->media_fd, (void *)&ss, &sl) == 0) {
-            if (ss.ss_family == AF_INET) lport = ((struct sockaddr_in *)(void *)&ss)->sin_port;
-            else lport = ((struct sockaddr_in6 *)(void *)&ss)->sin6_port;
-            lport = (uint16_t)((lport >> 8) | (lport << 8));
-        }
-    }
-    struct sdp_answer_cfg a;
-    memset(&a, 0, sizeof a);
-    a.addr = addr;
-    a.port = lport;
-    a.ipv6 = ipv6;
-    a.ptime = E->cfg.ptime ? E->cfg.ptime : 20;
-    a.dir = SDP_SENDRECV;
-    a.origin_user = "nuxel";
-    a.session_id = 0x4e55584du ^ c->id;
-    a.accept[0].id = SDP_CODEC_AMR_NB;
-    a.accept[0].pt = 98;
-    a.accept[0].clock = 8000;
-    a.naccept = 1;
-    if (E->cfg.amr_wb && c->media) {
-        a.accept[1].id = SDP_CODEC_AMR_WB;
-        a.accept[1].pt = 99;
-        a.accept[1].clock = 16000;
-        a.naccept = 2;
-    }
-    return sdp_build_answer(&a, out, cap);
-}
-
 bool cm_answer(struct cm *m, unsigned id)
 {
 
     struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
     if (!c || c->direction != CM_DIR_INCOMING) return false;
     if (c->state != CM_INCOMING && c->state != CM_RINGING) return false;
-    /* The answer SDP was prepared in cm_on_sdp and stored on the dialog side;
-     * the dialog engine rebuilds it via media.on_sdp when answering? Simpler:
-     * ask the dialog engine to answer with the stored body. */
-    char body[1024];
-    size_t bl = c->sdp_answer_len ? c->sdp_answer_len : local_answer_sdp(E, m, c, body, sizeof body);
-    if (!bl) return false;
-    const char *bp = c->sdp_answer_len ? c->sdp_answer : body;
-    if (!ims_dialog_answer(&E->dialog, c->handle, bp, bl)) return false;
+    /* cm_on_sdp() prepared the answering SDP for exactly this offer during
+     * IMS_EV_INCOMING_INVITE. If negotiation failed (no codec both sides
+     * speak) cm_answer must refuse: a 200 OK without a valid answer SDP is
+     * what leaves the caller and our dialog stuck in "Connecting". */
+    if (!c->sdp_answer_len)
+        return false;
+    if (!ims_dialog_answer(&E->dialog, c->handle, c->sdp_answer, c->sdp_answer_len)) return false;
     /* Stop local ringing when the owner answers. Start full-duplex RTP only
      * on IMS_EV_ANSWERED (the peer ACK), not while the 200 is in flight. */
     if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, false);
+    /* An incoming offer must not take the receiver or mic while ringing. */
+    if (E->ops.audio.open) E->ops.audio.open(E->ops.audio_user);
     c->answered_here = true;
     c->state = CM_CONNECTING;
     E->stats.answered++;
@@ -1000,11 +974,23 @@ bool cm_hangup(struct cm *m, unsigned id)
 
     struct cm_impl *E = impl(m);    struct cm_call *c = resolve_call(m, id);
     if (!c) return false;
+    /* Exactly one answer transaction: while ANSWERING and after ACTIVE the
+     * state is neither INCOMING nor RINGING, so a duplicate answer is refused
+     * by cm_answer() instead of emitting a second 200 OK. */
     if (c->direction == CM_DIR_INCOMING &&
         (c->state == CM_INCOMING || c->state == CM_RINGING))
         return cm_reject(m, id);
-    if (c->state == CM_ACTIVE || c->state == CM_HELD ||
-        (c->direction == CM_DIR_INCOMING && c->state == CM_CONNECTING)) {
+    if (c->state == CM_CONNECTING && c->answered_here &&
+        c->direction == CM_DIR_INCOMING) {
+        /* ANSWERING (200 sent, no ACK yet): RFC 3261 15 requires an
+         * in-dialog BYE. Release the local call either way; the BYE is the
+         * carrier-side cleanup. */
+        (void)ims_dialog_bye(&E->dialog, c->handle);
+        E->stats.hangups++;
+        call_end(m, c, CM_ENDED, 200, "hangup", 0);
+        return true;
+    }
+    if (c->state == CM_ACTIVE || c->state == CM_HELD) {
         if (!ims_dialog_bye(&E->dialog, c->handle)) return false;
         E->stats.hangups++;
         call_end(m, c, CM_ENDED, 200, "hangup", 0);
@@ -1165,11 +1151,10 @@ enum cm_state cm_state_of(const struct cm *m, unsigned id)
 
 /* ---------- engine glue ---------- */
 
-void cm_feed_sip(struct cm *m, const void *msg, size_t len, uint64_t now_ms)
+static void cm_dispatch_events(struct cm *m, uint64_t now_ms)
 {
 
     struct cm_impl *E = impl(m);    if (!m) return;
-    (void)ims_dialog_feed(&E->dialog, msg, len, now_ms);
     struct ims_dialog_event ev;
     while (ims_dialog_next_event(&E->dialog, &ev)) {
         struct cm_call *c = find_by_handle(m, ev.handle);
@@ -1198,16 +1183,27 @@ void cm_feed_sip(struct cm *m, const void *msg, size_t len, uint64_t now_ms)
             snprintf(nc->remote_uri, sizeof nc->remote_uri, "%s", ev.peer);
             /* The SDP answer for this dialog is produced by on_sdp(); the CM
              * must open the media socket before the answer is 200-oped. */
+            bool answer_sdp_ok = false;
             if (ev.has_sdp && ev.sdp_len) {
                 char ab[1024];
                 size_t abl = 0;
-                (void)cm_on_sdp(m, ev.handle, ev.sdp, ev.sdp_len, 0, 0,
-                                ab, sizeof ab, &abl);
+                answer_sdp_ok = cm_on_sdp(m, ev.handle, ev.sdp, ev.sdp_len, 0, 0,
+                                          ab, sizeof ab, &abl);
             }
             snprintf(nc->name, sizeof nc->name, "%s",
                      ims_dialog_remote_display(&E->dialog, ev.handle));
+            if (!answer_sdp_ok) {
+                /* Reject before ringing. Release only this offer's media. */
+                media_stop(m, nc);
+                nc->state = CM_FAILED;
+                nc->last_code = 488;
+                snprintf(nc->reason, sizeof nc->reason, "%s", "sdp-codec-mismatch");
+                emit_state(m, nc, now_ms);
+                (void)ims_dialog_reject(&E->dialog, ev.handle, 488);
+                nc->used = false;
+                break;
+            }
             if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, true);
-            if (E->ops.audio.open) E->ops.audio.open(E->ops.audio_user);
             emit_state(m, nc, now_ms);
             break;
         }
@@ -1240,8 +1236,12 @@ void cm_feed_sip(struct cm *m, const void *msg, size_t len, uint64_t now_ms)
             break;
         case IMS_EV_OUTGOING_FAILED:
             if (c) {
-                c->state = CM_FAILED;
-                call_end(m, c, CM_FAILED, ev.code, ev.reason, now_ms);
+                /* ANSWERING failed: stop any lingering ringtone. A 408 here
+                 * means the peer never ACKed our 200 OK (Timer H). */
+                ring_off(E);
+                call_end(m, c, CM_FAILED, ev.code,
+                         ev.code == 408 ? "no network ACK after answer" : ev.reason,
+                         now_ms);
             }
             break;
         case IMS_EV_OUTGOING_CANCELLED:
@@ -1278,6 +1278,13 @@ void cm_feed_sip(struct cm *m, const void *msg, size_t len, uint64_t now_ms)
     }
 }
 
+void cm_feed_sip(struct cm *m, const void *msg, size_t len, uint64_t now_ms)
+{
+    if (!m) return;
+    (void)ims_dialog_feed(&impl(m)->dialog, msg, len, now_ms);
+    cm_dispatch_events(m, now_ms);
+}
+
 void cm_flush_sip(struct cm *m, cm_send_sip_fn send, void *user)
 {
 
@@ -1293,9 +1300,16 @@ void cm_tick(struct cm *m, uint64_t now_ms)
 
     struct cm_impl *E = impl(m);    if (!m) return;
     ims_dialog_tick(&E->dialog, now_ms);
+    cm_dispatch_events(m, now_ms);
     for (unsigned i = 0; i < CM_MAX_CALLS; i++) {
         struct cm_call *c = &E->calls[i];
-        if (!c->used || !c->media) continue;
+        if (!c->used) continue;
+        /* ANSWERING has exactly one authority for "never established": the
+         * dialog's RFC 3261 Timer H on the answered INVITE server transaction
+         * (64*T1 = 32 s). It retransmits the 200 OK and then reports 408 here
+         * as IMS_EV_OUTGOING_FAILED; a second, shorter timer in the call manager
+         * would race that transaction and release the dialog slot under it. */
+        if (!c->media) continue;
         /* ONE tick per 20 ms slot.  This loop used to run rx+tick TWICE per
          * slot, which doubled the RTP cadence: tx_tick's catch-up loop then
          * emitted two 20 ms frames every period (2x audio, underruns on the

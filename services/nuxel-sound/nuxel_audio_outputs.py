@@ -457,11 +457,6 @@ def choose_output(endpoints: Iterable[Dict[str, Any]], mode: str,
             "fallback": True}
 
 
-def call_active() -> bool:
-    return any(_active_marker(Path(path)) for path in
-               ("/run/nuxel-radio/call-audio.state", "/run/nuxel-call-audio.state"))
-
-
 def _active_marker(path: Path) -> bool:
     """Defer to the radio owner. Only a demonstrably dead PID is stale."""
     try:
@@ -679,6 +674,21 @@ class PactlBackend:
         return any(_sink_name(s) == name for s in self.list_sinks())
 
 
+def call_active() -> bool:
+    """Return true while a live telephony process owns the call mixer.
+
+    Accept both the new PrivateTmp-safe path in /run/nuxel-radio and the
+    legacy marker. A marker without an owner PID stays fail-closed; a marker
+    whose owner process has exited is stale so multimedia can recover.
+    """
+    marker_root = os.environ.get("NUXEL_CALL_STATE_ROOT")
+    paths = ((Path(marker_root) / "call-audio.state", Path(marker_root) / "legacy.state")
+             if marker_root else
+             (Path("/run/nuxel-radio/call-audio.state"),
+              Path("/run/nuxel-call-audio.state")))
+    return any(_active_marker(path) for path in paths)
+
+
 class AudioOutputManager:
     """Single owner of output discovery, routing mode and route application."""
 
@@ -853,9 +863,13 @@ class AudioOutputManager:
             # the JBL/headset has its own much louder transducer.  Never blast
             # a newly connected Bluetooth output at full scale; preserve the
             # device's own level when it already has a safe listening level.
+            target_vol = target.get("volume_percent")
             old_vol = min(old_vol if old_vol is not None else 50,
-                          target.get("volume_percent") or 50, 50)
-            old_vol = max(old_vol, 10)
+                          target_vol if target_vol is not None else 50, 50)
+            # Preserve explicit silence; only lift a non-zero transition to a
+            # quiet, still-audible starting point.
+            if old_vol > 0:
+                old_vol = max(old_vol, 10)
         old_mute = bool(old.get("mute", False))
         # Neither an explicit zero on the destination nor a silent previous
         # output is missing data. Retain silence across headset changes.
@@ -957,8 +971,17 @@ class AudioOutputManager:
 
     # ---- reconciliation --------------------------------------------------
     def _reconcile_locked(self) -> Dict[str, Any]:
+        # A live call owns the RDMA1/ABOX/codec route. Do not re-select,
+        # unmute or move multimedia streams during it (USB hotplug included).
         if call_active():
             self._last_route = {"success": False, "error": "CALL_ACTIVE"}
+            self._last_decision = {
+                "reason_code": "call-active",
+                "reason": "telephony call active; multimedia routing deferred",
+                "fallback": False,
+                "at": time.time(),
+            }
+            self._publish_locked()
             return self.status()
         self._backend_available = bool(self.backend.available())
         hdmi = (self.hdmi_reader or self.read_hdmi_status)()

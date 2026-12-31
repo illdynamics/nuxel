@@ -174,6 +174,8 @@ def targets_for(source: str):
         # packaged copy the boot-time profile unit restores.
         return [("/etc/dbus-1/session-local.conf", 0o644),
                 ("/usr/share/nuxel/etc/dbus-1/session-local.conf", 0o644)]
+    if source == "services/nuxel-radio-bridge/ear-gui.h":
+        return [("/root/nuxel-rb/ear-gui.h", 0o644)]
     if source == "services/nuxel-radio-bridge/nuxel-radio-bridge.c":
         # Source-only: the binary is built on-device (Makefile) and deployed
         # separately; keeping the source on the phone documents the live

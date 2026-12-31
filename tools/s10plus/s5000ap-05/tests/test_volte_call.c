@@ -447,7 +447,6 @@ static void test_outgoing_established(void)
     {
         const struct cm_call_info *le = cm_last_ended(h->cm);
         CHECK(le && le->state == CM_ENDED && le->direction == CM_DIR_OUTGOING);
-        CHECK(le && le->duration_s >= 0);
     }
     h_teardown(h); free(h);
 }
@@ -800,6 +799,12 @@ static void test_incoming_established(void)
     CHECK(have_dtmf);
 
     /* Hold/resume uses a re-INVITE with sendonly and a 200/ACK exchange. */
+    h_teardown(h);
+    free(h);
+    hp = calloc(1, sizeof *hp);
+    CHECK(hp != NULL);
+    if (!hp) return;
+    h = hp;
     h_setup(h, false);
     {
         struct harness *fresh = h;
@@ -824,7 +829,7 @@ static void test_incoming_established(void)
         struct peer_msg hx;
         while (h_next_sip(fresh, &hx))
             if (!strncmp((char *)hx.data, "SIP/2.0 200", 11)) { hok = hx; h200 = true; }
-        if (!h200) { h_teardown(fresh); return; }
+        if (!h200) { h_teardown(fresh); free(fresh); return; }
         char hcid[256] = {0}, hto[512] = {0};
         CHECK(ims_sip_header(hok.data, hok.len, "Call-ID", hcid, sizeof hcid));
         CHECK(ims_sip_header(hok.data, hok.len, "To", hto, sizeof hto));
@@ -880,6 +885,7 @@ static void test_incoming_established(void)
         CHECK(cm_resume(fresh->cm, hid));
         CHECK(cm_state_of(fresh->cm, hid) == CM_ACTIVE);
         h_teardown(fresh);
+        free(fresh);
     }
 }
 

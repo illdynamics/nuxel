@@ -484,6 +484,19 @@ DEV_LOOPBACK_BYPASS = (
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
 BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.92-beta')
 
+
+def _call_volume_rpc_level(params):
+    """Validate an HTTP call-volume level before the D-Bus uint boundary."""
+    params = params if isinstance(params, dict) else {}
+    raw = params.get("level", params.get("volume", 20))
+    if isinstance(raw, bool):
+        return 101
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return 101
+    return value if 0 <= value <= 100 else 101
+
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
 APP_REGISTRY_PATH = os.environ.get('NUXEL_APP_REGISTRY', '/etc/nuxel/app-registry/app_registry.json')
@@ -4949,6 +4962,15 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("permissions", "list"): "GetAppCapabilities",
         ("sms", "list"): "SmsGetMessages",
         ("call", "end"): "CallEnd",
+        ("call", "status"): "CallGetStatus",
+        ("call", "calls"): "CallGetCalls",
+        ("call", "answer"): "CallAnswer",
+        ("call", "mute"): "CallSetMute",
+        ("call", "set-mute"): "CallSetMute",
+        ("call", "audio-route"): "CallSetAudioRoute",
+        ("call", "set-audio-route"): "CallSetAudioRoute",
+        ("call", "volume"): "CallSetVolume",
+        ("call", "set-volume"): "CallSetVolume",
         ("location", "status"): "GetLocation",
         ("location", "request"): "GetLocation",
         ("location", "get-status"): "LocationGetStatus",
@@ -5022,8 +5044,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # which is exactly the "native service unavailable" the dialer shows.
         "CallGetStatus": lambda app_id, params: [app_id],
         "CallGetCalls": lambda app_id, params: [app_id],
-        "CallSetMute": lambda app_id, params: [app_id, bool((params or {}).get("muted", False))],
-        "CallSetAudioRoute": lambda app_id, params: [app_id, str((params or {}).get("route", "earpiece"))],
+        "CallSetMute": lambda app_id, params: [app_id, bool((params or {}).get("muted", (params or {}).get("mute", False))) if isinstance(params, dict) else False],
+        "CallSetAudioRoute": lambda app_id, params: [app_id, str(params.get("route", "earpiece")) if isinstance(params, dict) else "earpiece"],
+        "CallSetVolume": lambda app_id, params: [app_id, _call_volume_rpc_level(params)],
         "SmsSend": lambda app_id, params: [app_id, params.get("number", ""), params.get("text", "")],
         "SendNotification": lambda app_id, params: [app_id, params.get("title", ""), params.get("body", "")],
         "CameraStatus": lambda app_id, params: [app_id],
@@ -7719,6 +7742,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         namespace = body.get('namespace', '')
         verb = body.get('verb', '')
         params = body.get('params', {}) or {}
+        if namespace == 'lock-controls':
+            import lock_controls
+            return lock_controls.handle(app_id, verb, params)
         if namespace == 'penguru':
             import penguru_api
             return penguru_api.handle(app_id, self._session_token(), verb, params)

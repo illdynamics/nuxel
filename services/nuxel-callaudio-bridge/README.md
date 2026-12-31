@@ -35,12 +35,15 @@ installed `callaudiod` package at
 | `SelectMode(u)` | `u -> b` | tracks voice-call mode truthfully (return true) |
 | `EnableSpeaker(b)` | `b -> b` | `SetAudioRoute("speaker"|"earpiece")` |
 | `MuteMic(b)` | `b -> b` | `SetMute(bool)` |
-| `AudioMode` (read) | `u` | 1 (voice call) |
+| `AudioMode` (read) | `u` | last accepted mode (0 default / 1 voice call) |
 | `SpeakerState` (read) | `u` | 1/0 from confirmed route |
 | `MicState` (read) | `u` | 1/0 from confirmed mute |
 
-Truthfulness: each state value reflects what radiod actually confirmed, never an
-optimistic UI guess. A rejected route change leaves the previous state intact.
+Handset-first candidate policy: SpeakerState initializes off and refreshes from
+Radio1Bridge GetVoiceStatus for an active call. An accepted explicit toggle emits
+PropertiesChanged; a rejected toggle leaves the previous state intact. During a
+provider outage the bridge retains its last known state. Neither this state nor a
+successful mixer write is physical acoustic evidence.
 
 ## Deployment
 

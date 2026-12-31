@@ -102,7 +102,7 @@ class ExynosTests(unittest.TestCase):
                     self.assertIn(f"nuxel-{tag}-{device}.tar.gz", sums)
 
     def test_sms_staging(self):
-        names = ("nuxel-radiod", "nuxel-radio-bridge", "nuxel-messages")
+        names = ("nuxel-radiod", "nuxel-radio-bridge", "nuxel-ofono-bridge", "nuxel-messages")
         with tempfile.TemporaryDirectory() as tmp:
             repo, stage = Path(tmp) / "src", Path(tmp) / "root"
             out = repo / "build/out"
