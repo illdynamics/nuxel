@@ -1383,19 +1383,26 @@ static int pw_publisher_start(const char *node_name, const char *dev,
             SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
             SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps), 0);
         params[0] = spa_pod_builder_pop(&b, &frame);
+        /* The cadence-neutral fallback format must still carry a declared
+         * rate: a rate-less Format leaves stock GStreamer pipewiresrc with
+         * unfixed caps (framerate 0/1) and the pipeline never leaves PAUSED.
+         * Cadence-neutrality is preserved by keeping the DRM modifier off;
+         * consumers may still re-negotiate their own preview cadence. */
         params[1] = spa_pod_builder_add_object(&b,
             SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
             SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
             SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
             SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
-            SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size));
+            SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
+            SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
         nparams = 2;
     } else params[0] = spa_pod_builder_add_object(&b,
         SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
         SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
         SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
         SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
-        SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size));
+        SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
+        SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
     pw_thread_loop_lock(pw_loop);
     uint32_t flags = PW_STREAM_FLAG_DRIVER | PW_STREAM_FLAG_RT_PROCESS;
     if (gpu_enabled) flags |= PW_STREAM_FLAG_ALLOC_BUFFERS;

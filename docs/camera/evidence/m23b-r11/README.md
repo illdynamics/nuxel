@@ -181,3 +181,94 @@ context (loaded ~01:57) had a working grant and real UI shutter. Bridge-level
 capture verbs pass with the bootstrap token regardless. Session-scoped grants
 do not survive WebKit restart; re-grant via Settings→Privacy→Camera or portal
 prompt. Not a privacy regression (fail-closed), documented as PWA UX defect.
+
+## G2 — COSMIC native camera: R11 overnight closure (07:45 CET)
+
+### Touch injection root cause and fix chain
+
+1. **phoc enumerates input devices only at startup.** The session runs
+   `WLR_LIBINPUT_NO_DEVICES=1` with `LD_PRELOAD=/usr/lib/nuxel/libnuxel-libinput-path.so`,
+   which scans `/dev/input/event*` once, filters by capability (PROP_DIRECT + MT axes or
+   BTN_TOUCH+ABS_X/Y), force-assigns seat0 and adds survivors via `libinput_path_add_device`.
+   Any uinput device created after phoc start is invisible until `systemctl restart
+   nuxel-wayland.service` runs AFTER the device exists. `udevadm trigger` does not help.
+2. **Session injectors emit coordinate-less taps.** Instances spawned by
+   `/usr/lib/nuxel/nuxel-session.sh` from `/tmp/touch.in` send only TRACKING_ID/BTN_TOUCH/SYN;
+   libinput anchors them at (0,0) — hence the historically "dead" shutter taps.
+3. **Custom C injector** `tools/s10plus/r11-direct-touch.c` (handset build `/root/m23b-r11/r11-touch`,
+   Mac copy committed): replicates the production uinput sequence exactly on its own FIFO
+   (`/tmp/touch2.in`, argv[1]) so session injectors are untouched. Kernel 4.14 specifics:
+   `UI_DEV_CREATE` takes the setup struct POINTER (python arg=0 → EINVAL); `_IOW`=0x40 direction;
+   `struct uinput_setup` = 88 B; UI_ABS_SETUP payload `<HHiiiiii`.
+4. **libinput rejection found and fixed:** journal showed a repeating
+   `[libinput] event13 - r11-direct-touch: kernel bug: device has min == max on ABS_MT_TOUCH_MAJOR`.
+   The injector set the 0x30 abs bit but never issued UI_ABS_SETUP for it (default min=max=0).
+   Fix: `setabs(u, 0x30, 0, 255)`. After rebuild + phoc restart, phoc holds `/dev/input/event13`
+   (fd 41) and `libinput debug-events --device /dev/input/event13` shows DEVICE_ADDED seat0 cap:t
+   with TOUCH_DOWN/FRAME/UP at exact coordinates. Raw-event dd proof: MTPosX=0x156(342),
+   MTPosY=0x4e7(1255), TRACKING_ID, BTN_TOUCH down/up sequence intact.
+
+### GUI capture qualification (candidate deployment 77670cff…, branch m23b-r9)
+
+- **rear_main s5k2l4**: journal CIS probe `s5k-cis 0-0010: s5k2l4: model 0x20c4 revision 0xa102`.
+  Seven GUI shutter captures via injected taps (torch max 15/15, dark owner environment):
+  `nuxel-20261231T071132Z-rear-main-s5k2l4-gui-capture-torchmax.jpg` among them. All 909x1361,
+  EXIF Orientation normal, per-frame noise advance + consistent hot pixel = genuine sensor output.
+- **front_main s5k3j1**: live CIS probe at role switch `s5k-cis 2-0010: s5k3j1: model 0x30a1 revision 0xa101`.
+  GUI capture `nuxel-20261231T071832Z-front-main-s5k3j1-gui-capture.jpg` (near-black, hot pixels).
+- **front_aux s5k4ha**: live CIS probe at role switch `s5k-cis 6-0010: s5k4ha: model 0x48ab`.
+  This resolves the boot-diagnostic s5k4h7 discrepancy in favour of s5k4ha (authoritative runtime probe).
+  GUI captures `nuxel-20261231T071958Z-front-aux-s5k4ha-gui-capture.jpg` (grainy blue-cast dark scene,
+  exactly the M12-excluded-but-acceptable genuine darkness) and post-fix host-side captures below.
+- Preview liveness per session proven by snapshot-pair pixel advance (e.g. 514,308 px >Δ2 at 1.2 s
+  spacing on fresh rear_main session; 195,178 px on front_aux).
+
+### Pictures tmpfs trap — defect found and fixed
+
+GUI captures were saving into a sandbox-internal `~/Pictures/Camera` that was NOT bound to the host:
+flatpak's `xdg-pictures` permission emitted no bind for the root user session (sandbox `/root/Pictures`
+lived on the bwrap tmpfs; mountinfo showed zero Pictures/Videos entries). Photos were effectively lost
+on app exit. Recovery workaround proven live: extract via `/proc/<cosmic-pid>/root/root/Pictures/Camera/`.
+**Production fix applied:** `flatpak override --user io.github.cosmic_utils.camera --filesystem=/root/Pictures
+--filesystem=/root/Videos` → mountinfo now shows ext4 sda31 binds; GUI capture lands directly on host storage:
+`nuxel-20261231T072441Z-front-aux-s5k4ha-host-pictures-bind.jpg`.
+
+### Hotplug recovery — stale socket-fd bind root cause + fix
+
+Known stable defect scenario reproduced: `systemctl restart nuxel-audio-session` under a running COSMIC.
+- Without the runtime-dir bind: app survives but camera never returns — sandbox pipewire-0 was a stale
+  socket fd from boot (inode 45391 @ 00:51) while the host daemon recreated its socket (inode 8320251 @ 07:25);
+  in-sandbox pw-dump failed continuously; preview frozen (0 px advance). The candidate's discovery logic was
+  irrelevant — the bind itself was dead.
+- **Fix:** `flatpak override --user io.github.cosmic_utils.camera --filesystem=/run/nuxel-wayland` (directory-level
+  bind). Repeated hotplug: COSMIC logged transient "Current camera disconnected", then frames resumed with NO
+  relaunch — snapshot advance 188,557 px pre-hotplug → 188,158 px post → 187,045 px sustained; fresh capture
+  saved to host Pictures. Hotplug recovery row: PASS with this packaging fix.
+
+### Live revocation and restoration (provider-level)
+
+COSMIC accesses the camera via the restricted direct PipeWire path (`devices=dri`, `xdg-run/pipewire-0:ro`),
+not the portal permission store (no `io.github.cosmic_utils.camera` entry in /var/lib/nuxel/permissions —
+the six original permission files remain untouched). Enforcement tested at the provider layer:
+- `systemctl stop nuxel-camera-provider` → pipewire node count 0, app ERROR "Current camera disconnected and no
+  other cameras available", preview frozen (m0→m1: **0 px changed** — fail-closed).
+- `systemctl start nuxel-camera-provider` → node back, preview advancing again without relaunch
+  (m2→m3: **188,835 px**), fresh capture `nuxel-20261231T073205Z-front-aux-s5k4ha-post-revocation-restore.jpg`.
+Portal-gated denial/live-revoke rows for PWA/GTK apps retain their R9/R10 evidence.
+
+### Lifecycle rows
+
+Graceful close: SIGTERM ×3, clean exit each time (no crash, no orphans). Reopen/recovery: relaunch ×4 across
+role changes and hotplug, discovery worked every time (libcamera v0.8.0 init, node found, preview live).
+Rescan: every GUI shutter tap spawns `pw-dump` inside the sandbox (strace proof: execve /app/bin/pw-dump ENOENT →
+/usr/bin/pw-dump); no camera disappearance across any rescan tonight — the candidate's discovery fix holds.
+
+### Remaining G2 rows
+
+- **Absolute saved orientation/handedness: BLOCKED** — identical environment blocker to G3 (every FOV genuinely
+  black; torch max and screen-fill produce no resolvable asymmetric reference; phone pose fixed by owner).
+  Owner ask recorded under G3 above. All captures are EXIF-normal portrait 909x1361.
+- In-app sensor switch button: provider exports a single active-role node at a time, so in-app switching cannot
+  cross sensors while the app holds the stream (role switch refused with "camera has active consumers"). Physical
+  front↔rear switching is proven via the provider role cycle above plus R9/R10 GTK/PWA evidence.
+- GNOME Snapshot rows: reuse existing R9/R10 evidence (no new defects tonight).

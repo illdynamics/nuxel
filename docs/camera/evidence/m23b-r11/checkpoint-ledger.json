@@ -1,7 +1,7 @@
 {
   "mission": "M23B R11 overnight doorkicker",
   "agent": "ONYX",
-  "updated": "2026-12-31T04:05+01:00",
+  "updated": "2026-12-31T07:45+01:00",
   "head_at_entry": "bd08cf23",
   "remote_parity": "0/0",
   "boot_id": "6895605d-1404-4842-ab16-ec3b53b5be90",
@@ -46,9 +46,14 @@
       "note": "preserve-only; revalidate paths touched by R11 changes"
     },
     "G2_cosmic_native": {
-      "state": "ACTIONABLE",
-      "artifact": "/root/m23b-r10/cosmic-m23b-r9.flatpak (source c6484af8, bundle sha256 140d0af7...)",
-      "stable_rollback": "c290b236..."
+      "state": "PASS_EXCEPT_ABSOLUTE_HANDEDNESS",
+      "artifact": "/root/m23b-r10/cosmic-m23b-r9.flatpak (source c6484af8, deployment 77670cff..., bundle sha256 140d0af7...)",
+      "stable_rollback": "c290b236...",
+      "done": "GUI shutter captures on all three live-exported sensors: rear_main s5k2l4 (journal CIS 0x20c4 rev a102), front_main s5k3j1 (live CIS probe 0x30a1 rev a101 @ role switch), front_aux s5k4ha (live CIS probe 0x48ab @ role switch; resolves boot-diag s5k4h7 discrepancy). Preview liveness proven per session via snapshot-pair pixel advance. Rescan-on-tap spawns pw-dump, no disappearance. Graceful SIGTERM close x3 clean exit; relaunch recovery x4. Hotplug: nuxel-audio-session restart under running app -> auto camera recovery (188k px advance) after packaging fix. Live revocation: provider stop -> node gone -> preview frozen (0 px changed); provider start -> 188,835 px advancing + fresh capture. Pictures tmpfs trap fixed via flatpak override filesystems=/root/Pictures,/root/Videos; captures land on host ext4.",
+      "packaging_fixes": "flatpak override --user io.github.cosmic_utils.camera --filesystem=/root/Pictures --filesystem=/root/Videos --filesystem=/run/nuxel-wayland (dir-level runtime bind survives pipewire daemon restarts; socket-fd bind went stale: sandbox inode 45391@00:51 vs host inode 8320251@07:25)",
+      "touch_injector": "phoc enumerates input devices only at startup (WLR_LIBINPUT_NO_DEVICES=1 + LD_PRELOAD libnuxel-libinput-path.so scan); new uinput devices require nuxel-wayland.service restart AFTER device creation. Session injectors emit coord-less taps (anchor 0,0). Custom C injector tools/s10plus/r11-direct-touch.c on /tmp/touch2.in; kernel-verified tap coords via dd on event13 (MTPosX=342/360/390 etc). libinput rejected device until UI_ABS_SETUP added for ABS_MT_TOUCH_MAJOR(0x30) 0..255 (min==max -> 'kernel bug' rejection loop in journal).",
+      "blocked": "absolute saved orientation/handedness: same environment blocker as G3 (all FOVs genuinely black, no asymmetric reference resolvable). Owner ask recorded.",
+      "notes": "in-app sensor switch limited by single-node-per-role provider export; physical switching proven via provider role cycle + R9/R10 GTK/PWA evidence. GNOME Snapshot rows reuse R9/R10 evidence."
     },
     "G3_camera_web_pwa": {
       "state": "ACTIONABLE",
