@@ -648,30 +648,30 @@ def reset_to_default():
     except BlockingIOError:
         lock.close()
         raise ValueError('camera busy: another streaming client owns the stack')
-    moved = []
     fenced = False
-    rollback_failed = False
     try:
         handoff_fence(True)
         fenced = True
         require(not open_camera_clients(), 'camera busy: close native camera clients before recovery')
+        # Keep one front endpoint bound, preferring the arm state from boot.
+        front = next((s for s in ('front_main', 'front_aux')
+                      if (MODULE / 's5k_cis/parameters' / SWITCHES[s][4]).exists()
+                      and (MODULE / 's5k_cis/parameters' / SWITCHES[s][4]).read_text().strip() == 'Y'),
+                     None)
+        require(front is not None, 'no armed front endpoint')
         # Clear only the endpoints that cannot coexist with the boot default.
         for sensor in ('rear_tele', 'front_aux', 'front_main'):
+            if sensor == front:
+                continue
             device = SWITCHES[sensor][0]
             if bound('i2c', device, 's5k-cis'):
                 write_sysfs(BUS / 'i2c/drivers/s5k-cis/unbind', device)
                 wait_unbound(device)
-                moved.append(device)
         for sensor in ('rear_main', 'rear_wide'):
             device = SWITCHES[sensor][0]
             if not bound('i2c', device, 's5k-cis'):
                 write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', device)
                 wait_driver('i2c', device, 's5k-cis')
-        # Keep one front endpoint bound, preferring the arm state from boot.
-        front = next((s for s in ('front_main', 'front_aux')
-                      if (MODULE / 's5k_cis/parameters' / SWITCHES[s][4]).exists()
-                      and (MODULE / 's5k_cis/parameters' / SWITCHES[s][4]).read_text().strip() == 'Y'),
-                     'front_main')
         front_dev = SWITCHES[front][0]
         if not bound('i2c', front_dev, 's5k-cis'):
             write_sysfs(BUS / 'i2c/drivers/s5k-cis/bind', front_dev)
@@ -686,7 +686,7 @@ def reset_to_default():
         fenced = False
         return sorted(actual)
     except (OSError, ValueError, subprocess.CalledProcessError):
-        if fenced and not rollback_failed:
+        if fenced:
             handoff_fence(False)
         raise
     finally:

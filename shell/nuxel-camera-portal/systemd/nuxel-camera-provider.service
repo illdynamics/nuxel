@@ -21,11 +21,14 @@
 # camera client releases, so the sensor re-suspends and no node lingers.
 
 [Unit]
+StartLimitIntervalSec=90
+StartLimitBurst=4
 Description=Nuxel native camera provider (five-sensor software ISP)
 Documentation=file:///usr/share/doc/nuxel/camera-provider.md
 After=nuxel-camera-runtime.service nuxel-camera-boot.service nuxel-audio-session.service
 Requires=nuxel-camera-runtime.service
-Wants=nuxel-camera-boot.service nuxel-audio-session.service
+Requires=nuxel-camera-boot.service
+Wants=nuxel-audio-session.service
 
 [Service]
 Type=simple
@@ -49,8 +52,6 @@ Environment=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native
 # bounded retry, never an infinite hot loop.
 Restart=on-failure
 RestartSec=3
-StartLimitIntervalSec=90
-StartLimitBurst=4
 # Do not let a wedged provider spin forever; give it a bounded start window.
 TimeoutStartSec=30
 TimeoutStopSec=10

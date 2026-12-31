@@ -42,7 +42,7 @@ class StartupContract(unittest.TestCase):
         text = UNIT.read_text()
         for needle in (
             "Requires=nuxel-camera-runtime.service",
-            "Wants=nuxel-camera-boot.service",
+            "Requires=nuxel-camera-boot.service",
             "ExecStartPre=/usr/libexec/nuxel/nuxel-camera-startup --check-only",
             "Restart=on-failure",
             "StartLimitBurst=4",
@@ -160,6 +160,9 @@ class StartupContract(unittest.TestCase):
                        "nuxel-camera-provider.service", "nuxel-camera-portal-impl",
                        "nuxel-camera-set-role"):
             self.assertIn(needle, rootfs)
+        for name in ("nuxel_camera_provider.py", "nuxel_camera_portal_impl.py"):
+            self.assertIn("install -Dm0755 /nuxel/shell/nuxel-camera-portal/" + name, rootfs)
+        self.assertIn("ln -sfn /usr/lib/systemd/system/nuxel-camera-provider.service", rootfs)
         pkg = (ROOT / "tools/s10plus/a43/package-live.py").read_text()
         for needle in ("services/nuxel-s10/systemd/nuxel-camera-boot.service",
                        "shell/nuxel-camera-portal/nuxel-camera-startup",
@@ -305,6 +308,14 @@ class LifecycleRoots(unittest.TestCase):
             bound.update({"6-002d", "2-0010"})  # interrupted switch state
             got = mod.reset_to_default()
             self.assertEqual(got, ["front_main", "rear_main", "rear_wide"])
+            def unexpected_write(*args):
+                self.fail("repeat recovery disturbed an already-correct binding")
+            mod.write_sysfs = unexpected_write
+            self.assertEqual(mod.reset_to_default(), got)
+            for name in ("front_main", "front_aux"):
+                (mod.MODULE / "s5k_cis/parameters" / name).write_text("N\n")
+            with self.assertRaisesRegex(ValueError, "no armed front"):
+                mod.reset_to_default()
             self.assertEqual(bound, {"0-0010", "1-002d", "2-0010"})
             self.assertEqual(
                 (mod.MODULE / "exynos9820_csis/parameters/handoff").read_text(), "N\n")

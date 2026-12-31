@@ -985,13 +985,13 @@ install -Dm0755 /nuxel/shell/nuxel-camera-portal/nuxel-camera-startup \
     "$STAGE/usr/libexec/nuxel/nuxel-camera-startup"
 install -Dm0644 /nuxel/shell/nuxel-camera-portal/systemd/nuxel-camera-provider.service \
     "$STAGE/usr/lib/systemd/system/nuxel-camera-provider.service"
-install -Dm0644 /nuxel/shell/nuxel-camera-portal/nuxel_camera_provider.py \
+install -Dm0755 /nuxel/shell/nuxel-camera-portal/nuxel_camera_provider.py \
     "$STAGE/usr/libexec/nuxel/nuxel_camera_provider.py"
 install -Dm0644 /nuxel/configs/nuxel/camera/runtime-approved.json \
     "$STAGE/etc/nuxel/camera/runtime-approved.json"
 install -Dm0644 /nuxel/configs/nuxel/privacy/camera.json \
     "$STAGE/etc/nuxel/privacy/camera.json"
-install -Dm0644 /nuxel/shell/nuxel-camera-portal/nuxel_camera_portal_impl.py \
+install -Dm0755 /nuxel/shell/nuxel-camera-portal/nuxel_camera_portal_impl.py \
     "$STAGE/usr/libexec/nuxel/nuxel-camera-portal-impl"
 install -Dm0644 /nuxel/shell/nuxel-camera-portal/xdg-desktop-portal/nuxel-camera.portal \
     "$STAGE/usr/share/xdg-desktop-portal/portals/nuxel-camera.portal"
@@ -1013,7 +1013,7 @@ for _prof in /nuxel/shell/nuxel-camera-portal/calibration/*.json; do
   install -Dm0600 "$_prof" "$STAGE/etc/nuxel/camera/calibration/$(basename "$_prof")"
 done
 install -d -m 0755 "$STAGE/etc/systemd/system/multi-user.target.wants"
-ln -sfn ../nuxel-camera-provider.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-camera-provider.service"
+ln -sfn /usr/lib/systemd/system/nuxel-camera-provider.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-camera-provider.service"
 install -m 0755 /nuxel/services/nuxel-software/nuxel-software "$STAGE/usr/lib/nuxel/nuxel-software"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-gps-status "$STAGE/usr/local/bin/nuxel-gps-status"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-status "$STAGE/usr/local/bin/nuxel-audio-status"
