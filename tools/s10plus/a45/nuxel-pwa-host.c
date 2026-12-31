@@ -2377,7 +2377,7 @@ static void lock_call_request(WebKitWebView *view, const char *id, const char *v
    * There is no follow-up launch or URI operation. */
   if (!view || view != g_main_view) return;
   if (!id || !*id || strlen(id) > 15 || strspn(id, "0123456789") != strlen(id)) return;
-  if (!verb || strcmp(verb, "status") && strcmp(verb, "answer") && strcmp(verb, "hangup")) return;
+  if (!verb || (strcmp(verb, "status") && strcmp(verb, "answer") && strcmp(verb, "hangup"))) return;
   if (strcmp(verb, "status") && strcmp(verb, "hangup") && !call_id) return;
   LockCallRequest *r = g_new0(LockCallRequest, 1);
   r->view = g_object_ref(view); r->id = g_strdup(id); r->verb = g_strdup(verb);
