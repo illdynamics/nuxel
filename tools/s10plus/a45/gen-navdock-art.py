@@ -144,7 +144,6 @@ def main():
             fb = centre(normalise(src), SIZE).resize((FALLBACK_SIZE, FALLBACK_SIZE), Image.LANCZOS)
             os.makedirs(os.path.dirname(fallback), exist_ok=True)
             fb.save(fallback)
-    parts.append("")
     with open(out, "w") as f:
         f.write("\n".join(parts) + "\n")
     print("wrote %s (%d bytes)" % (out, os.path.getsize(out)))

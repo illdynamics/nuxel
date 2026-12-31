@@ -1,0 +1,72 @@
+{
+  "adb_devices": [],
+  "at": "2026-12-24T12:17:25+0100",
+  "blocked_reason": null,
+  "capability": {
+    "pid": "0x4ee7",
+    "serial": "NUXEL-S10PLUS-0001",
+    "vid": "0x18d1"
+  },
+  "evidence_dir": "/Users/wicked/x/nuxel-pwn-finger-final/docs/beta-finalization/live/evidence/reachability-20261224T121725+0100",
+  "exit_code": 0,
+  "finished": "2026-12-24T12:17:26+0100",
+  "gadget_descriptor_present": true,
+  "host": "Darwin 24.6.0",
+  "nodes": [
+    {
+      "callout": "/dev/cu.usbmodem1101",
+      "dialin": "/dev/tty.usbmodem1101",
+      "pid": 20199,
+      "tty_base": "usbmodem",
+      "tty_device": "usbmodem1101",
+      "tty_suffix": "1101",
+      "vid": 6353
+    }
+  ],
+  "probe": {
+    "at": "2026-12-24T12:17:25+0100",
+    "bytes_in": 7833,
+    "dev": "/dev/cu.usbmodem1101",
+    "echo_ok": true,
+    "elapsed_s": 0.33,
+    "error": null,
+    "reachable": true,
+    "sample": "FS_PROP_STATE : 17\n6,20999,346219773,-;max77705: max77705_sysfs_get_local_prop: usb: CCIC_SYSFS_USBPD_TYPE : 0\n3,21000,346278674,-;s3c64xx-spi 10970000.spi: Set SPI clock rate: 25000000(100000000)\n SUBSYSTEM=platform\n DEVICE=+platform:10970000.spi\n3,21001,346376256,-;s3c64xx-spi 10970000.spi: Set SPI clock rate: 25000000(100000000)\n SUBSYSTEM=platform\n DEVICE=+platform:10970000.spi\n3,21002,3465560"
+  },
+  "reachable": true,
+  "selected": {
+    "callout": "/dev/cu.usbmodem1101",
+    "dialin": "/dev/tty.usbmodem1101",
+    "match_stage": "vid+pid+ttybase+serial",
+    "pid": 20199,
+    "tty_base": "usbmodem",
+    "tty_device": "usbmodem1101",
+    "tty_suffix": "1101",
+    "vid": 6353
+  },
+  "steps": [
+    {
+      "detail": "/dev/cu.usbmodem1101 (matched vid+pid+ttybase+serial)",
+      "ok": true,
+      "step": "select-by-capability"
+    },
+    {
+      "detail": {
+        "elapsed_s": 0.853,
+        "framed": true,
+        "output_bytes": 105,
+        "raw_len": 516122,
+        "rc": 0,
+        "rid": "ebdaff45",
+        "sha_ok": true
+      },
+      "ok": true,
+      "output": "uid=0(root) gid=0(root) groups=0(root) context=system_u:system_r:kernel_generic_helper_t:s0\nNXL-REACH-OK",
+      "step": "framed-command"
+    }
+  ],
+  "verdict": "REACHABLE",
+  "verdicts": {
+    "briq-10a-live-reachability-preflight": "REACHABLE"
+  }
+}

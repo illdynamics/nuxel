@@ -1,3 +1,6 @@
 gen/*.h
 gen/*.c
-navdock-art.h
+# navdock-art.h is a generated build input that IS tracked so a clean
+# checkout (GitHub Actions / git archive) always has it.  Regenerate with
+#   python3 tools/s10plus/a45/gen-navdock-art.py
+# after changing assets/button-*.png; the release preflight re-checks it.

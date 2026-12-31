@@ -1312,3 +1312,118 @@ payload `2cbff469416f0f7a8d7589bb91e23bedfa6dbd857189912783b6452470807207`
 installed parity, real media, reboots, cold boot and hardware recovery remain
 NOT RUN pending M18B handover/M23B merge. Codec capability remains
 `DEFERRED_OUTSIDE_CAMAGEDDON`. See `docs/camera/mission18a-offline-handover.md`.
+
+## M23A offline fifth-eye implementation checkpoint — 2026-12-29
+
+1. Shared schema v2 model remains the only inventory. Generator now carries
+   exact 4HA register output geometry, optical evidence all-UNKNOWN, neutral
+   Front auxiliary label, front 1× label, hardware-control exclusions, and
+   latest B05 module-compatibility gate. Seven setA modes only.
+2. Real provider resolves mode IDs from that model and hard-pins geometry and
+   MODE_SELECT on the V4L2 boundary; marker/geometry/frame freshness and
+   cleanup are isolated under host fixtures. App selectors remain neutral;
+   no invented zoom ratio and no mid-record changes. GTK/PWA/bridge roles and
+   preference store remain shared.
+3. Offline paired optical comparison validates paired metadata and rejects
+   invalid/swapped fixtures; physical FOV is never inferred. Physical runner
+   is opt-in/dry-run by default with 50/50/20/20/one ≥600 s checklist and
+   strict no-mock/no-concatenation counters.
+4. Remaining implementation/build action for M23B: obtain isolated Linux
+   camera source/modules headers, link CIS/CSIS/DTBO and ARM64 nuxel-isp, verify
+   current module ABI/imports, then perform exact physical qualification;
+   all handset paths remain UNQUALIFIED. MFC stays
+   DEFERRED_OUTSIDE_CAMAGEDDON.
+
+Status: **MISSION_23A_OFFLINE_BLOCKED**; M23B_READY=NO; PHYSICAL_TESTS_RUN=0;
+actual handset access count=0. No `MISSION_23_PASS`.
+
+---
+
+## M23A R3 append (offline finisher, 2026-12-29)
+
+M23A R3 certified all 8 offline gates: `nuxel-isp` linked as genuine
+AArch64 ELF (`36614ec7…`, 68832 B); orientation test rewritten without
+vacuous assertions and mutation-verified; install certification done in a
+fresh temp root (two install defects fixed); reference runtime DTBO built
+(S-Boot still requires live-tree M23B). Details:
+`docs/camera/mission23a-r3-checkpoint.md`,
+`docs/camera/mission23a-r3-build-manifest.md`. Handset access 0;
+`PHYSICAL_TESTS_RUN=0`; M23B remains NOT RUN.
+
+---
+
+## M23B append (2026-12-29) — Penguin Wide Selfie, online qualification
+
+Branch `cs/pwn-cam-m23`, fixes committed (MODE_SELECT CID 0x00982382, photo
+path, subdev resolve, switch-helper churn retry, 4HA fine-integration patch,
+runtime/approved new container SHAs). Handset SM-G975F rev26
+`4.14.253-g73727632c863-dirty #2`, boot_id `cbfbe345-…` unchanged (no reboot).
+Deployed M24A containers + rebuilt `s5k-cis.ko` `d9420550…` + runtime/approved
++ GTK/PWA/model; backups in `/root/m23b-live-backup`, `/root/m23b-live-build-backup`,
+`/tmp/m23b-backup-*`.
+
+Physical results: 50/50 front↔front switches, 50/50 front↔rear switches (all
+3 rear lenses), 20/20 preview start/stop, 20/20 unique 4HA-A00 photos,
+620 s continuous VP8+Opus recording with natural audio (619.68 s, 14869
+frames @24fps, Opus 48 kHz stereo) — all PASS. 4HA A00 measured 24.2 fps,
+3104×2326, GPU DMABUF zero-copy. Open: 4HA exposure/gain control accepted but
+pixels unresponsive (dim scene, parked); optical relative coverage INCONCLUSIVE
+(neutral Front auxiliary label retained); portal/third-party/denial/revocation
+matrix and suspend/reboot persistence NOT RUN. Formal status
+**MISSION_23_BLOCKED**; **MISSION_24_READY=NO**; **MISSION_24B_READY=NO**.
+Full detail: `docs/camera/mission23-front-wide-acceptance.md` (M23B section).
+
+## M23B R2 implementation checkpoint (2026-12-29)
+
+Implemented and deployed R2 userspace fixes in GTK (`nuxel_camera_native.py`):
+provider-owned PipeWire node wait, explicit GStreamer error propagation, and
+no in-process duplicate V4L2 transactional stream while the service owns the
+capture node. Fixed missing `os` import in switch adapter. Offline mission23/
+24 suites pass. Unchanged: kernel `s5k-cis.ko`, firmware containers, provider
+manifest and shared schema-v2 model. Remaining implementation decision is
+exposure register-path evidence for 4HA only; no further speculative writes.
+
+## M23B R3 checkpoint (2026-12-29)
+
+No shipped source change in R3; handset-only driver instrumentation (discarded,
+approved `d9420550…` restored). Remaining implementation decision is solely
+S5K4HA exposure in a **lit** scene: the driver control path is proven
+(0x0200 fine + 0x0202 coarse + 0x0104 group hold, 0x0204 gain; readback
+correct) — the earlier "unresponsive" verdict was taken in a dark scene
+(3J1/2L4 comparators equally flat). Next: owner-lit stationary scene sweep,
+then optical coverage pair. Portal+PipeWire and Snapshot PASS; WebRTC
+blocked by Chrome environment. **MISSION_23_BLOCKED**, **MISSION_24B_READY=NO**.
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+Resume the privacy matrix after owner unlock, then verify both independent
+apps and production PWA. Build and test the Firefox listener removal change
+with adequate storage. Verify Chrome with an unlocked keyring and actual
+permission prompts. Complete affected physical regressions before integration.
+See the [R7 checkpoint and gate matrix](docs/camera/mission23b-r7-checkpoint.md).
+
+## M23B R8 · 2026-12-30 · incomplete
+
+Use the R8 evidence for Snapshot recovery. Finish reverse isolation, saved handedness and GUI regressions after unlock. Build the pinned Firefox candidate on Fedora ARM64. Keep integration blocked.
+See the [R8 acceptance matrix](docs/camera/mission23b-r8-final-acceptance.md).
+
+## M23B R9 · 2026-12-30 · incomplete
+
+Keep M23B open. Reuse tested isolation, five physical identities and
+unaffected R6 endurance. Camera Web f8da3bca is live. Check absolute
+saved handedness with an upright reference and qualify the restricted
+COSMIC c6484af8 build on an unlocked session. Finish the normal-profile
+Chrome matrix after owner keyring setup and Firefox after ff893bef yields
+a verified RPM. Recheck affected regressions before integration.
+See the [R9 acceptance matrix](docs/camera/mission23b-r9-final-acceptance.md).
+
+## M23B R14 · 2026-12-31
+
+Use the R14 launch command for Chrome WebRTC. The original Chrome invocation
+returned NotFoundError before consent. G5 and G6 passed. All six M23B
+non-power gates are closed. M18B power qualification remains pending and M12
+artistic calibration stays deferred.
+
+See the [R14 acceptance matrix](docs/camera/mission23b-r14-final-acceptance.md) and
+[physical handover](docs/camera/mission23b-physical-handover.md#m23b-r14--2026-12-31).

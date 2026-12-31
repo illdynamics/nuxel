@@ -14,12 +14,12 @@
 #   efs efsg persist param up_param steady keystorage carrier cp_debug misc
 #
 # Usage:
-#   NUXEL_DEVICE=s10plus firmware/s10plus/install-firmware.sh --list-files
-#   firmware/s10plus/install-firmware.sh --device s10plus --list-files
-#   NUXEL_DEVICE=s10plus firmware/s10plus/install-firmware.sh --verify-only
-#   NUXEL_DEVICE=s10plus firmware/s10plus/install-firmware.sh --checksums
-#   NUXEL_DEVICE=s10plus firmware/s10plus/install-firmware.sh --twrp-pull
-#   NUXEL_DEVICE=s10plus firmware/s10plus/install-firmware.sh --install \
+#   NUXEL_DEVICE=beyond2lte firmware/s10plus/install-firmware.sh --list-files
+#   firmware/s10plus/install-firmware.sh --device beyond2lte --list-files
+#   NUXEL_DEVICE=beyond2lte firmware/s10plus/install-firmware.sh --verify-only
+#   NUXEL_DEVICE=beyond2lte firmware/s10plus/install-firmware.sh --checksums
+#   NUXEL_DEVICE=beyond2lte firmware/s10plus/install-firmware.sh --twrp-pull
+#   NUXEL_DEVICE=beyond2lte firmware/s10plus/install-firmware.sh --install \
 #       [--rootfs-staging build/out/rootfs] [--force-pending]
 #
 # Modes:
@@ -41,7 +41,7 @@
 #                   --force-pending is passed.
 #   --help          Print this help and exit (runs offline).
 #
-# Guard: NUXEL_DEVICE must resolve to s10plus (or pass --device s10plus).
+# Guard: NUXEL_DEVICE must resolve to s10plus (or pass --device beyond2lte).
 # =============================================================================
 set -euo pipefail
 
@@ -162,7 +162,7 @@ blob_path_for_source() {
 
 list_files() {
     log "S10+ firmware manifest (firmware/s10plus/manifest.yml)"
-    log "device: s10plus | codename: beyond2lte | soc: exynos9820"
+    log "device: beyond2lte | codename: beyond2lte | soc: exynos9820"
     local cat src dst req cs _desc
     while IFS=$'\t' read -r cat src dst req cs _desc; do
         [ -n "$src" ] || continue
@@ -427,8 +427,8 @@ done
 # Device guard — S10+ only. Explicit selection required (env or --device).
 # shellcheck source=tools/nuxel-device-select.sh
 source "${NUXEL_ROOT}/tools/nuxel-device-select.sh" "$@"
-[ "${NUXEL_DEVICE_KEY}" = "s10plus" ] || {
-    err "This script is ONLY for the Samsung Galaxy S10+ (s10plus). Got: ${NUXEL_DEVICE_KEY}"
+[ "${NUXEL_DEVICE_KEY}" = "beyond2lte" ] || {
+    err "This script is ONLY for the Samsung Galaxy S10+ (beyond2lte). Got: ${NUXEL_DEVICE_KEY}"
     exit 1
 }
 

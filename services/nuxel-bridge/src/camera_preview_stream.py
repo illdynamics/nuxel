@@ -35,6 +35,8 @@ def main():
     ap.add_argument("--max-seconds", type=float, default=300.0)
     ap.add_argument("--source-props",
                     default=os.environ.get("NUXEL_GST_SOURCE_PROPS", ""))
+    ap.add_argument("--flip-record", action="store_true",
+                    help="reflect only the encoded video branch horizontally")
     ap.add_argument("--record-path", default="",
                     help="Mission 15: record real camera+mic to MP4 while previewing")
     ap.add_argument("--mic-device", default="",
@@ -88,9 +90,10 @@ def main():
         # software path and the media store already accepts video/webm; keep
         # the same real camera/microphone clocks and bounded queue policy.
         # WebM accepts Opus/Vorbis, not the AAC output of fdkaacenc.
-        video_mirror = ("videoflip method=horizontal-flip ! "
-                        if args.mirror_video else "")
-        base += (" t. ! queue max-size-buffers=4 ! " + video_mirror +
+        base += " t. ! queue max-size-buffers=4 ! "
+        if args.flip_record or args.mirror_video:
+            base += "videoflip method=horizontal-flip ! "
+        base += (
                  "vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000 ! "
                  "queue ! mux.video_0 pulsesrc name=mic device=%s ! queue max-size-buffers=5 ! "
                  "audioconvert ! audioresample ! "

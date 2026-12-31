@@ -8,13 +8,12 @@ test-mission24a-switching.py (all 8 combos × 5 cameras), test-mission24a-gtk.py
 
 ## Canonical vs user mirroring
 
-- Canonical mounting correction is a hardware fact applied at the provider
-  boundary: front sensors arrive pre-mirrored (Mission 12 behaviour preserved).
-- User mirroring applies on top, in final upright image coordinates. The PWA
-  computes `flip = want !== canonicalMirrored(role)` so front cameras with the
-  default ON preference get NO extra CSS flip (no double mirroring), while an
-  explicit OFF flips back to the what-others-see orientation. Rear cameras flip
-  only when the user enables it.
+- M23B R12 verified that Snapshot and COSMIC mirror their own viewfinders.
+  The provider rotates all roles upright and supplies unmirrored pixels.
+  Front mirror defaults apply only in the viewfinder. The camera provider
+  profiles leave the ISP mirror flag off on both fronts.
+- Camera Web applies mirror_preview via CSS and mirror_photo on the JPEG
+  canvas. The HTTP recorder uses mirror_video only on the VP8 branch.
 - Saved-photo/video mirroring is applied by the native pipeline reading the same
   PreferenceStore: GTK `build_preview_pipeline` uses two tee branches — "frames"
   (display + conditional videoflip) and "still" (independent photo-mirror flip,
@@ -23,10 +22,8 @@ test-mission24a-switching.py (all 8 combos × 5 cameras), test-mission24a-gtk.py
 
 ## Path selection
 
-GPU path preferred where supported (nuxel-isp --mirror DMA-BUF → GPU per model
-`mirroring.gpu_path`), CPU fallback always available (`cpu_fallback: true`).
-Bayer interpretation and rotation are handled before the flip so no incorrect
-Bayer read or double mirror occurs. Asymmetric synthetic fixtures verify actual
+GPU and CPU paths share the same crop and rotation axes. Both leave
+viewfinder mirroring to the consumer. Asymmetric synthetic fixtures verify actual
 transformed output (batch 3 fixture tests); encoded-video transformation uses
 the native host software codec path (VP8) — MFC/hardware decode remain deferred.
 

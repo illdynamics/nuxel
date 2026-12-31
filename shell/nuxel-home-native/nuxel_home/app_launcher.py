@@ -56,6 +56,9 @@ def launch_pwa(app_name: str, url: str) -> bool:
         "--ozone-platform=wayland",
     ]
 
+    if os.path.basename(chromium) in ("google-chrome", "google-chrome-stable"):
+        cmd.extend(["--disable-gpu", "--enable-features=WebRtcPipeWireCamera"])
+
     logger.info("Launching PWA '%s': %s", app_name, url)
     try:
         subprocess.Popen(

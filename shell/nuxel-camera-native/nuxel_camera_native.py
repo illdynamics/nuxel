@@ -40,9 +40,29 @@ ROLES = (
     ("rear_main", "Rear main · S5K2L4"),
     ("rear_wide", "Rear ultrawide · S5K3P9"),
     ("rear_tele", "Rear telephoto · S5K3M3"),
-    ("front_main", "Front main · S5K3J1"),
+    ("front_main", "Front 1× · S5K3J1"),
     ("front_aux", "Front auxiliary · S5K4HA"),
 )
+
+
+def wired_roles(model=None, data=None):
+    """One selector source for both front apps; Wide requires optical proof."""
+    data = data or (model.data if model is not None else {})
+    entry = (data.get("interfaces") or {}).get("front_aux") or {}
+    # A model may change this only with qualified, artifact-bound device data.
+    wide = bool(entry.get("wide_label_enabled") is True and
+                (data.get("optical_evidence") or {}).get("wide_label_enabled") is True and
+                (data.get("optical_evidence") or {}).get("wider_than_front_main")
+                in ("VERIFIED_PHYSICAL_PAIR", "VERIFIED_SAME_POSITION_HORIZONTAL"))
+    aux = "Front Wide" if wide else (entry.get("auxiliary_label") or "Front auxiliary")
+    return tuple((role, (label + " · " + sensor))
+                 for role, label, sensor in (
+                     ("rear_main", "Rear main", "S5K2L4"),
+                     ("rear_wide", "Rear ultrawide", "S5K3P9"),
+                     ("rear_tele", "Rear telephoto", "S5K3M3"),
+                     ("front_main", "Front 1×", "S5K3J1"),
+                     ("front_aux", aux, "S5K4HA"),
+                 ))
 # Bound the in-memory base64 transfer well below the system bus message cap.
 MAX_CLIP = 32 * 1024 * 1024
 # Mission 15: the system bus max_message_size is 10 MB (org.nuxel.Bridge.conf),
@@ -193,6 +213,20 @@ def bridge_call(method, *args):
                         125000 if method == "RequestCapability" else
                         (40000 if method == "CameraSelectRole" else 15000), None)
     return json.loads(raw.unpack()[0])
+
+
+def camera_remote():
+    """Request the desktop portal's restricted connection after app consent."""
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    reply, fds = bus.call_with_unix_fd_list_sync(
+        "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+        "org.freedesktop.portal.Camera", "OpenPipeWireRemote",
+        GLib.Variant("(a{sv})", ({},)), GLib.VariantType.new("(h)"),
+        Gio.DBusCallFlags.NONE, 5000, None, None)
+    handle, = reply.unpack()
+    if fds is None or handle < 0 or handle >= fds.get_length():
+        raise RuntimeError("Camera portal returned no connection")
+    return fds.get(handle)
 
 
 def authorize(record):
@@ -348,11 +382,8 @@ def hardware_summary() -> dict:
 class CameraPicture(Gtk.Widget):
     """Aspect-preserving texture view.
 
-    Mission 12: orientation and front mirroring are normalized once at the
-    provider boundary (nuxel-isp --rot/--mirror), so every consumer receives
-    an upright, correctly mirrored stream and applies no extra transform here.
-    The saved JPEG is the provider-normalized image (front roles mirrored per
-    the explicit capture policy).
+    The shared camera source is upright and unmirrored. Only the display
+    branch applies the preview preference. Capture has independent settings.
     """
     def __init__(self):
         super().__init__()
@@ -461,8 +492,9 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         content.append(system_bar)
         home.connect("clicked", lambda _b: self._go_home())
         close.connect("clicked", lambda _b: self.close())
-        self._lens = Gtk.DropDown.new_from_strings([label for _, label in ROLES])
-        self._lens.set_selected(next((i for i, (role, _) in enumerate(ROLES)
+        self._wired_roles = wired_roles(CAMERA_MODEL)
+        self._lens = Gtk.DropDown.new_from_strings([label for _, label in self._wired_roles])
+        self._lens.set_selected(next((i for i, (role, _) in enumerate(self._wired_roles)
                                       if role == self._role), 0))
         self._lens.connect("notify::selected", self._role_changed)
         content.append(self._lens)
@@ -518,9 +550,6 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._update_mode_label()
 
         self._picture = CameraPicture()
-        # Mission 12: front mirroring is applied once at the provider boundary
-        # (nuxel-isp --mirror), so the GTK preview must not mirror again.
-        self._picture.set_mirrored(False)
         content.append(self._picture)
         self._message = Gtk.Label(label="Open the camera to preview" if hw["capture_verified"]
                                   else hw["reason"])
@@ -591,7 +620,8 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
     # -- Mission 24A: shared capability model + preference integration -------
     def _prefs_for_role(self):
         fallback = {"profile": "balanced", "preview_mode": None, "photo_mode": None,
-                    "video_mode": None, "mirror_preview": False, "mirror_photo": False,
+                    "video_mode": None, "mirror_preview": self._role in ("front_main", "front_aux"),
+                    "mirror_photo": False,
                     "mirror_video": False, "controls": {}}
         if CAMERA_PREFS is None:
             return fallback
@@ -642,6 +672,8 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 "%s · %.1f fps · %s%s" % (o["resolution"], o["fps"] or 0.0, o["id"],
                                           " (gated)" if o.get("gated_by") else "")
                 for o in options]
+            if self._role == "front_aux" and not options:
+                labels = ["Front auxiliary: no production modes qualified"]
             from gi.repository import Gtk as _G
             dd.set_model(_G.StringList.new(labels))
             wanted = pref.get(kind + "_mode")
@@ -655,6 +687,10 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
 
     def _profile_changed(self, *_):
         if getattr(self, "_profile_setting", False):
+            return
+        if getattr(self, "_recording", False):
+            self._message.set_text("Stop recording before changing profile")
+            self._apply_role_preferences()
             return
         name = PROFILE_ORDER[self._profile.get_selected()]
         if CAMERA_MODEL is not None:
@@ -689,6 +725,10 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._message.set_text("Could not save mirror preference: %s" % exc)
 
     def _mode_option_changed(self, kind, dropdown):
+        if getattr(self, "_recording", False):
+            self._message.set_text("Stop recording before changing sensor mode")
+            self._populate_mode_dropdowns()
+            return
         pref = self._prefs_for_role()
         options = []
         if CAMERA_MODEL is not None:
@@ -730,34 +770,21 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             return None
 
     def _transactional_switch(self, target_mode):
-        """§10 transactional sensor switch when real V4L2 nodes exist; otherwise
-        the provider default path continues with an honest message.
+        """§10 transactional sensor switch when real V4L2 nodes exist.
 
-        R3: production switches go through build_switcher(), so the real
-        permission grant, camera privacy switch and recording-state checks are
-        enforced at the switching boundaries instead of the open-for-all test
-        defaults.  Missing model or policy data fails closed.
+        The provider service owns the live VB2 queue.  This helper is an
+        in-process adapter for mode-switcher tests and non-streaming
+        consumers; a second process opening the same capture node and issuing
+        STREAMON would collide with the provider and firmware queue.
+        Production preview therefore starts the provider's already-qualified
+        default mode and leaves mid-stream switching to the guarded role
+        transaction.  Non-default modes remain rejected unless the provider
+        itself has been qualified for them.
         """
-        import os as _os
-        nodes = ("/dev/v4l-subdev0", "/dev/v4l-subdev1", "/dev/video0")
-        if not all(_os.path.exists(n) for n in nodes):
-            return
-        if CAMERA_MODEL is None:
-            self._message.set_text("Sensor switch to %s unavailable (capability model missing)"
-                                   % target_mode)
-            return
-        try:
-            import nuxel_camera_provider as prov
-            from nuxel_camera_switch import build_switcher, V4L2Adapter
-            sw = build_switcher(CAMERA_MODEL, V4L2Adapter(prov),
-                                app_id=CALLER if 'CALLER' in globals() else 'nuxel-camera',
-                                recorder=lambda: {'recording': bool(self._recording),
-                                                  'session': 'nuxel-camera'})
-            cfg = sw.switch(self._role, target_mode, gates=_gates())
-            self._active_cfg = cfg
-        except Exception as exc:
-            self._message.set_text("Sensor switch to %s failed (%s); using provider default"
-                                   % (target_mode, exc))
+        if target_mode and target_mode != (self._role or "") + "-A00":
+            self._message.set_text(
+                "Mode switch to %s requires the provider transaction; using the qualified default"
+                % target_mode)
 
     def _update_mode_label(self):
         label = getattr(self, "_mode_label", None)
@@ -814,8 +841,16 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
     def _role_changed(self, *_):
         if self._role_setting:
             return
-        requested = ROLES[self._lens.get_selected()][0]
+        requested = getattr(self, "_wired_roles", wired_roles(CAMERA_MODEL))[
+            self._lens.get_selected()][0]
         if requested == self._role:
+            return
+        if getattr(self, "_recording", False) or getattr(self, "_finishing", False):
+            self._role_setting = True
+            self._lens.set_selected(next(i for i, (r, _) in enumerate(
+                getattr(self, "_wired_roles", ROLES)) if r == self._role))
+            self._role_setting = False
+            self._message.set_text("Stop recording before changing the physical lens")
             return
         previous = self._role
         self._stop_stream()  # release our PipeWire link before the guarded transition
@@ -827,7 +862,8 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             self._pending = False
             if not reply.get("success") or reply.get("role") != requested:
                 self._role_setting = True
-                self._lens.set_selected(next(i for i, (r, _) in enumerate(ROLES)
+                self._lens.set_selected(next(i for i, (r, _) in
+                                             enumerate(getattr(self, "_wired_roles", ROLES))
                                              if r == previous))
                 self._role_setting = False
                 self._role = previous
@@ -836,17 +872,18 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 self._buttons()
                 return
             self._role = requested
-            self._picture.set_mirrored(False)  # provider-boundary mirroring (Mission 12)
             self._apply_role_preferences()     # per-camera prefs are independent (§14)
             self._expected_ns = int(reply.get("requested_at_ns") or 0)
             self._expected_generation = reply.get("runtime_generation")
-            self._request(False)
+            self._request(False)  # starts preview through the selected role
 
         self._async(lambda: bridge_call("CameraSelectRole", requested), finish)
 
     def _async(self, work, done):
         generation = self._generation
 
+        # Continuous rendering can starve default-idle callbacks beyond
+        # the policy deadline. Deliver with the same priority as polling.
         def deliver(value, error):
             if self._generation == generation:
                 if error:
@@ -859,9 +896,10 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             try:
                 result = work()
             except Exception as exc:
-                GLib.idle_add(deliver, None, str(exc) or "Camera operation failed")
+                GLib.idle_add(deliver, None, str(exc) or "Camera operation failed",
+                              priority=GLib.PRIORITY_DEFAULT)
             else:
-                GLib.idle_add(deliver, result, None)
+                GLib.idle_add(deliver, result, None, priority=GLib.PRIORITY_DEFAULT)
         threading.Thread(target=worker, daemon=True).start()
 
     def _async_staged(self, work, done, failed):
@@ -884,6 +922,38 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             else:
                 GLib.idle_add(deliver, result, None)
         threading.Thread(target=worker, daemon=True).start()
+
+    def _ensure_provider(self):
+        """Start the root provider only when no active generation exists.
+
+        The libhybris-free production path uses a single systemd-owned provider
+        for all roles; never stop a live provider from the GTK unprivileged
+        process (it may be serving another consumer) and never race a second
+        V4L2 queue.  Waiting for the PipeWire node avoids target-not-found
+        during provider startup.
+        """
+        active = subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet",
+                                 "nuxel-camera-provider.service"]).returncode == 0
+        if not active:
+            subprocess.run(["/usr/bin/systemctl", "start",
+                            "nuxel-camera-provider.service"],
+                           capture_output=True, text=True, timeout=15)
+        for _attempt in range(40):
+            if subprocess.run(["/usr/bin/systemctl", "is-active", "--quiet",
+                               "nuxel-camera-provider.service"]).returncode != 0:
+                time.sleep(0.25)
+                continue
+            # Untagged pw-cli clients must not see the camera source.
+            props = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            present = props.call_sync(
+                "org.freedesktop.portal.Desktop", "/org/freedesktop/portal/desktop",
+                "org.freedesktop.DBus.Properties", "Get",
+                GLib.Variant("(ss)", ("org.freedesktop.portal.Camera", "IsCameraPresent")),
+                None, Gio.DBusCallFlags.NONE, 2000, None)
+            if present.unpack()[0]:
+                return
+            time.sleep(0.25)
+        raise RuntimeError("Camera provider did not publish its PipeWire node")
 
     def _request(self, record):
         self._stop_stream()
@@ -915,8 +985,12 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
             target = self._target_preview_mode()
             if CAMERA_MODEL is not None and target:
                 self._transactional_switch(target)
+            self._ensure_provider()
             self._stream = Gst.parse_launch(preview_pipe + record_pipe)
-            self._stream.get_by_name("camera").set_property("target-object", STREAM_NODE)
+            source = self._stream.get_by_name("camera")
+            self._remote_fd = camera_remote()
+            source.set_property("fd", self._remote_fd)
+            source.set_property("target-object", STREAM_NODE)
             if mic:
                 # Mission 15: prefer the same-filesystem staging dir so long
                 # clips are published by name (CameraCaptureFile) rather than
@@ -933,8 +1007,13 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 self._stream.get_by_name("mic").set_property("device", mic)
             self._frames = self._stream.get_by_name("frames")
             self._still_sink = self._stream.get_by_name("still")
-            if self._stream.set_state(Gst.State.PLAYING) == Gst.StateChangeReturn.FAILURE:
-                raise RuntimeError("Could not start camera stream")
+            result = self._stream.set_state(Gst.State.PLAYING)
+            if result == Gst.StateChangeReturn.FAILURE:
+                msg = self._stream.get_bus().pop_filtered(
+                    Gst.MessageType.ERROR | Gst.MessageType.EOS)
+                detail = (msg.parse_error()[0].message if msg and msg.type == Gst.MessageType.ERROR
+                          else "Pipeline failed to start")
+                raise RuntimeError("Could not start camera stream: %s" % detail)
             self._last_frame = self._started = self._checked = time.monotonic()
             self._rec_started = self._started
             self._checking = False
@@ -1260,6 +1339,12 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         if self._stream is not None:
             self._stream.set_state(self._gst.State.NULL)
             self._stream = None
+            if getattr(self, "_remote_fd", None) is not None:
+                os.close(self._remote_fd)
+                self._remote_fd = None
+            # Provider lifecycle is owned by the idle-streamoff policy and
+            # the next _start() generation.  Do not stop it from generic
+            # widget teardown (which would race child teardown in PipeWire).
         if self._temp:
             self._temp.cleanup()
             self._temp = None

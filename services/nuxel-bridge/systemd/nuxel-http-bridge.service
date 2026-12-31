@@ -12,6 +12,16 @@ Type=simple
 # (0700 root) before the bridge starts.
 RuntimeDirectory=nuxel/security
 RuntimeDirectoryMode=0700
+# The unit lists /run/nuxel-orientation in ReadWritePaths; systemd must create
+# that tmpfs path before mount namespacing on a cold boot (otherwise the unit
+# exits 226/NAMESPACE and restarts until the orientation daemon appears).
+RuntimeDirectory=nuxel-orientation
+RuntimeDirectoryMode=0775
+# The HTTP bridge is the sole root-level owner that may repair Recorder
+# VoiceRecordings storage after a deploy/reboot (e.g. the historical writable
+# /home/nuxel tree).  The unit already mounts /home/nuxel read-write; keep the
+# directory explicit so a fresh image cannot regress to 0755/non-writable.
+ExecStartPre=+/bin/sh -c 'mkdir -p /home/nuxel/VoiceRecordings && chown nuxel:nuxel /home/nuxel/VoiceRecordings && chmod 0755 /home/nuxel/VoiceRecordings'
 ExecStart=/usr/bin/nuxel-http-bridge
 Restart=on-failure
 RestartSec=3
@@ -71,7 +81,7 @@ Environment=NUXEL_PATHS_CONF=/etc/nuxel/paths.conf
 # shell use, so /api/v1/apps/registry cannot drift from the launcher.
 Environment=NUXEL_APP_REGISTRY=/etc/nuxel/app-registry/app_registry.json
 Environment=NUXEL_BRIDGE_PROTOCOL_VERSION=1
-Environment=NUXEL_BRIDGE_VERSION=0.9.90-beta
+Environment=NUXEL_BRIDGE_VERSION=0.9.92-beta
 Environment=NUXEL_API_ALLOW_ORIGIN=http://127.0.0.1:8000,http://localhost:8000
 Environment=NUXEL_SESSION_USER=nuxel
 Environment=NUXEL_SESSION_HOME=/home/nuxel

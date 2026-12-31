@@ -195,6 +195,8 @@
     fillModeSelect($('preview-mode'), role, 'preview', entry && entry.preview_mode);
     fillModeSelect($('photo-mode'), role, 'photo', entry && entry.photo_mode);
     fillModeSelect($('video-mode'), role, 'video', entry && entry.video_mode);
+    var configDetails = $('camera-config');
+    if (configDetails && (state.busy || state.recording)) configDetails.open = false;
     var pairs = [['mirror-preview', 'mirror_preview'], ['mirror-photo', 'mirror_photo'],
                  ['mirror-video', 'mirror_video']];
     for (var j = 0; j < pairs.length; j++) {
@@ -205,15 +207,15 @@
   }
 
   function previewMirrorFlip() {
-    // Canonical mounting correction is applied at the provider boundary (front
-    // cameras arrive pre-mirrored). User mirroring applies on top of that in
-    // final upright image coordinates, so a CSS flip is only needed when the
-    // user preference differs from the canonical state for this role. This
-    // prevents double mirroring on front cameras (§13).
+    return mirrorFlip('mirror_preview');
+  }
+
+  function mirrorFlip(preference) {
+    // The shared source has the same handedness as a saved photo.
     var entry = currentEntry();
-    var want = entry ? Boolean(entry.mirror_preview) : false;
-    var canonicalMirrored = !!state.role && state.role.indexOf('front') === 0;
-    return want !== canonicalMirrored;
+    var front = !!state.role && state.role.indexOf('front') === 0;
+    return entry && typeof entry[preference] === 'boolean'
+      ? entry[preference] : front && preference === 'mirror_preview';
   }
 
   function applyPreviewMirror() {
@@ -226,6 +228,11 @@
 
   async function savePrefPatch(patch) {
     if (!state.role) { toast('Select a physical lens first'); return; }
+    if (state.recording) {
+      toast('Stop recording before changing the camera configuration');
+      renderConfig();
+      return;
+    }
     var res = await bridgeCall('camera', 'set-preferences',
                                { role: state.role, patch: patch }, null);
     if (res && res.success && res.entry) {
@@ -348,7 +355,11 @@
     reply.roles.forEach(function (item) {
       var option = document.createElement('option');
       option.value = item.id;
-      option.textContent = item.name + ' · ' + item.sensor;
+      var label = item.name;
+      if (state.model && typeof state.model.roleLabel === 'function') {
+        try { label = state.model.roleLabel(item.id); } catch (e) {}
+      }
+      option.textContent = label + ' · ' + item.sensor;
       picker.appendChild(option);
     });
     state.role = reply.role || 'rear_main';
@@ -363,6 +374,7 @@
     var previous = state.role;
     if (!role || role === previous || state.busy || state.recording) {
       if (picker) picker.value = previous || '';
+      if (state.recording) setStatus('Stop recording before changing the physical lens', 'error');
       return;
     }
     state.busy = true;
@@ -460,7 +472,7 @@
   // viewfinder frame.  The token is minted/refreshed through one cheap bridge
   // RPC first (bridge.js re-mints on 401), so the stream URL never carries an
   // expired bearer; auth stays app-bound and privacy fails closed at connect.
-  function startMjpegPreview() {
+  function startMjpegPreview(recordingId) {
     stopMjpegPreview();
     var img = $('preview-stream');
     if (!img) return false;
@@ -479,6 +491,7 @@
       } catch (e) {
         globalThis.__nuxelMjpegErr = 'token:' + String((e && e.message) || e);
       }
+      if (state.mjpeg !== m || suspended || document.hidden) return;
       if (!token) { m.alive = false; return; }
       img.onload = function () {
         if (state.mjpeg !== m) return;
@@ -500,7 +513,10 @@
       };
       // Mission 14: same-origin stream via the PWA host proxy — plain load,
       // untainted canvas for capturePhoto/toBlob (see mjpegApiUrl).
-      img.src = mjpegApiUrl() + '/camera/live?t=' + encodeURIComponent(token);
+      var path = recordingId
+        ? '/camera/record/stream?recording_id=' + encodeURIComponent(recordingId) + '&t='
+        : '/camera/live?t=';
+      img.src = mjpegApiUrl() + path + encodeURIComponent(token);
     })();
     return true;
   }
@@ -533,6 +549,7 @@
           throw new Error('Physical provider role or privacy changed');
         }
         var hostGrant = await host.cameraAuthorize();
+        if (request !== generation || suspended || document.hidden) return false;
         if (!hostGrant || !hostGrant.ok)
           throw new Error((hostGrant && hostGrant.error) || 'Camera permission host denied access');
       } else {
@@ -579,9 +596,6 @@
         if (video) {
           video.srcObject = stream;
           video.muted = true;
-          // Mission 12/24A §13: canonical mounting correction happens at the
-          // provider boundary (front arrives pre-mirrored); user preview
-          // mirroring applies on top via the shared preference contract.
           applyPreviewMirror();
           await video.play();
           if (state.stream !== stream) return false;
@@ -609,6 +623,7 @@
         // generous first-frame budget before declaring failure.
         var previewed = false;
         for (var mjpegAttempt = 0; mjpegAttempt < 3 && !previewed; mjpegAttempt++) {
+          if (request !== generation) return false;
           if (mjpegAttempt > 0) await startMjpegPreview();
           var waited = 0;
           while (!(state.mjpeg && state.mjpeg.frames > 0) && waited < 5000
@@ -616,6 +631,7 @@
             await new Promise(function (resolve) { setTimeout(resolve, 150); });
             waited += 150;
           }
+          if (request !== generation) return false;
           previewed = !!(state.mjpeg && state.mjpeg.frames > 0);
         }
         if (!previewed) {
@@ -637,6 +653,15 @@
         // it and this stale tick would re-attach the preview stream after Home
         // already retired the helper.  Abort a superseded/suspended tick.
         if (suspended || document.hidden || request !== generation) return;
+        if (status && status.preview_allowed === false) {
+          state.permission = 'denied';
+          state.captureVerified = false;
+          stopRecording(true);
+          stopStream();
+          setCaptureDisabled(true);
+          setStatus('Camera permission revoked', 'error');
+          return;
+        }
         // Mission 14 liveness: WebKitGTK fires <img>.load exactly once per
         // multipart/x-mixed-replace connection and then silently swaps the
         // rendered frame for every later part, so onload silence is NOT proof
@@ -653,7 +678,7 @@
         var imgDead = useMjpeg && (!m || !m.alive);
         var clientStalled = useMjpeg && m && m.frames > 0
             && Date.now() - (m.lastFrameMs || 0) > 8000;
-        if (imgDead || (clientStalled && !monotonicAdvanced)) {
+        if (!state.recordingId && (imgDead || (clientStalled && !monotonicAdvanced))) {
           // Transient feed drop or genuinely dead stream: reconnect silently
           // with a freshly minted token, session stays live.
           invalidatePageBoundToken();
@@ -687,6 +712,7 @@
           // before declaring the camera unavailable.
           state.policyMisses = (state.policyMisses || 0) + 1;
           if (state.policyMisses <= 12) {
+            if (state.recordingId) return;
             var mm = state.mjpeg;
             if (!mm || !mm.alive || mm.frames === 0
                 || Date.now() - (mm.lastFrameMs || 0) > 4000) {
@@ -712,7 +738,7 @@
       updateIndicator();
       return true;
     } catch (e) {
-      if (request !== generation && state.stream !== stream) return false;
+      if (request !== generation) return false;
       setStatus('Camera not available: ' + (e && e.message ? e.message : e), 'error');
       stopStream();
       return false;
@@ -766,19 +792,8 @@
       canvas.width = mjpegLive ? img.naturalWidth : video.videoWidth;
       canvas.height = mjpegLive ? img.naturalHeight : video.videoHeight;
       var ctx = canvas.getContext('2d');
-      // Mission 24A R3 (§13): the preview stream already carries the canonical
-      // mounting orientation (front cameras arrive pre-mirrored at the provider
-      // boundary) and the user preview mirror is a pure CSS class on the
-      // element, so the canvas pixels always reflect the canonical state. The
-      // independent saved-photo mirror preference is applied here, on the
-      // actual saved pixels, never inherited from the preview toggle.
-      var entry = currentEntry();
-      var photoMirror = entry ? Boolean(entry.mirror_photo) : false;
-      var canonicalMirrored = !!state.role && state.role.indexOf('front') === 0;
-      if (photoMirror !== canonicalMirrored) {
-        ctx.translate(canvas.width, 0);
-        ctx.scale(-1, 1);
-      }
+      // drawImage reads the source pixels, independent of the viewfinder CSS.
+      if (mirrorFlip('mirror_photo')) ctx.setTransform(-1, 0, 0, 1, canvas.width, 0);
       ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
       // toBlob -> ArrayBuffer -> base64 (bounded), never an ever-growing data-URL array.
@@ -875,7 +890,8 @@
   }
 
   async function startRecording() {
-    if (state.recording || state.busy) return;
+    if (state.recordingId || state.busy || suspended || document.hidden) return;
+    var request = generation;
     if (!state.captureVerified || state.hardware !== 'present' ||
         !state.diagnostics || state.diagnostics.privacy_blocked !== false) {
       setStatus('Live camera and microphone permission required for video', 'error');
@@ -898,13 +914,18 @@
         return;
       }
     }
+    if (request !== generation || suspended || document.hidden || state.busy || state.recordingId) return;
     state.busy = true;
     setCaptureDisabled(true);
-    var res = await recordingPost('start', {});
+    var res = await recordingPost('start', { role: state.role });
     state.busy = false;
     if (!res.success) {
       setStatus('Video recording unavailable: ' + (res.detail || res.error || 'unknown'), 'error');
       setCaptureDisabled(!state.captureVerified);
+      return;
+    }
+    if (request !== generation || suspended || document.hidden) {
+      await recordingPost('stop', { recording_id: res.recording_id, discard: true });
       return;
     }
     // The bridge recorder owns its own root GStreamer pipeline.  Detach the
@@ -915,6 +936,7 @@
     state.recording = true;
     state.recordState = 'recording';
     state.recordingId = res.recording_id;
+    startMjpegPreview(state.recordingId);
     state.recordStart = Date.now();
     state.recordTimerId = setInterval(function () {
       var el = $('record-time');
@@ -937,6 +959,7 @@
   }
 
   async function stopRecording(discard) {
+    if (state.recordState === 'cancelling' || state.recordState === 'stopping') return;
     if (state.recordTimerId) { clearInterval(state.recordTimerId); state.recordTimerId = null; }
     var recId = state.recordingId;
     state.recording = false;
@@ -949,6 +972,10 @@
     var res = await recordingPost('stop', { recording_id: recId, discard: !!discard });
     state.recordingId = null;
     state.recordState = res.success ? 'completed' : (discard ? 'discarded' : 'failed');
+    if (discard) {
+      state.recordState = 'discarded';
+      return;
+    }
     if (res.success) {
       state.lastCapture = res.capture || null;
       toast(discard ? 'Recording discarded' : 'Video saved');
@@ -980,14 +1007,21 @@
   function openGallery() {
     // Delegate to Nuxel Gallery (the org.nuxel.Photos package identity is
     // preserved for compatibility): single verified library, trusted launch.
+    // Navigating the iframe in place keeps the Camera identity and
+    // correctly fails Gallery authentication. Ask Home to launch its app.
+    try {
+      var registry = window.appRegistry || window.parent.appRegistry;
+      if (registry && typeof registry.launchApp === 'function') {
+        registry.launchApp('org.nuxel.Photos');
+        return;
+      }
+    } catch (e) { /* Host may isolate the parent frame. */ }
     var b = bridge();
     if (b && typeof b.openApp === 'function') {
       b.openApp('org.nuxel.Photos');
       return;
     }
-    if (window.location) {
-      window.location.href = '/pwa/nuxel-apps/photos/index.html';
-    }
+    setStatus('Open Gallery from Home', 'error');
   }
 
   // ---- UI wiring -----------------------------------------------------------
@@ -1009,6 +1043,14 @@
 
     var picker = $('physical-lens');
     if (picker) picker.addEventListener('change', function () { selectRole(picker.value); });
+    // WebKitGTK can dismiss a touch popup without dispatching change.
+    // Cycle the same verified roles through the same guarded switch.
+    var nextLens = $('next-lens');
+    if (nextLens && picker) nextLens.addEventListener('click', function () {
+      if (picker.disabled || !picker.options.length) return;
+      var next = (picker.selectedIndex + 1) % picker.options.length;
+      selectRole(picker.options[next].value);
+    });
 
     // Mission 24A §16: config controls persist through the shared preference
     // contract (bridge camera.set-preferences), never a private inventory.
@@ -1045,10 +1087,14 @@
 
     var sm = $('switch-mode');
     if (sm) sm.addEventListener('click', function () {
+      if (state.busy || (state.recordingId && !state.recording)) return;
+      var wasRecording = state.recording;
       if (state.recording) stopRecording(false);
       state.mode = state.mode === 'photo' ? 'video' : 'photo';
       updateModeUI();
-      // Reopen stream with/without audio as the mode requires.
+      // MJPEG preview is video-only in either mode. The recorder requests
+      // its own microphone grant and restores preview on completion.
+      if (wasRecording || (state.mjpeg && state.mjpeg.alive)) return;
       stopStream();
       startCamera();
     });
@@ -1085,8 +1131,11 @@
         // The host keeps the frame mounted while backgrounded; the preview
         // was torn down by suspend.  Re-open the real camera on resume.
         if (!state.recording && !state.recordingId && !state.mjpeg) {
-          checkHardware().then(function (status) {
-            if (status && status.privacy_blocked === false) startCamera();
+          // Another application can replace the provider while we are home.
+          // Refresh the role and generation before checking its fresh frames.
+          var resumeGeneration = generation;
+          loadRoles().then(function (ok) {
+            if (ok && resumeGeneration === generation && !suspended && !document.hidden) startCamera();
           });
         }
       }

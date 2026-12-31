@@ -44,6 +44,7 @@
 #include <media/videobuf2-v4l2.h>
 
 #include "exynos9820-csis-settle.h"
+#include "csis-route-index.h"
 #include "s10-compat.h"
 
 #define DRV_NAME "exynos9820-csis"
@@ -2026,14 +2027,14 @@ static void csis_notify_unbind(struct v4l2_async_notifier *n, struct v4l2_subdev
 
 	for (i = 0; i < c->nr_bound; i++) {
 		if (c->remotes[i] == sd) {
+			unsigned int next_active = csis_active_after_unbind(
+				c->active_remote, i, c->nr_bound);
+
 			/* Compact the live peers, but remember the last survivor as
 			 * the active route if the selected peer is being unbound. */
 			c->remotes[i] = c->remotes[c->nr_bound - 1];
 			c->remotes[--c->nr_bound] = NULL;
-			if (c->active_remote == i || c->active_remote >= c->nr_bound)
-				c->active_remote = c->nr_bound ? c->nr_bound - 1 : 0;
-			else if (c->active_remote == c->nr_bound && i < c->nr_bound)
-				c->active_remote = i;
+			c->active_remote = next_active;
 			break;
 		}
 	}

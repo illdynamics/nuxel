@@ -140,9 +140,11 @@ def _parse_attrs(blob):
     while pos + 4 <= len(blob):
         alen, atype = struct.unpack_from("=HH", blob, pos)
         if alen < 4 or pos + alen > len(blob):
-            break
+            raise KernelNciError("malformed netlink attribute", "ENETLINK")
         out.append((atype, blob[pos + 4:pos + alen]))
         pos += _align4(alen)
+    if pos < len(blob):
+        raise KernelNciError("trailing netlink attribute bytes", "ENETLINK")
     return out
 
 
@@ -191,7 +193,7 @@ def _recv(sock, timeout_s, seq=1, *, ack=False, dump=False):
             if flags & NLM_F_DUMP_INTR:
                 raise KernelNciError("interrupted netlink dump", "ENETLINK")
             if mtype in (NLMSG_ERROR, NLMSG_DONE):
-                if mtype == NLMSG_ERROR and len(body) < 4:
+                if len(body) < 4 and (body or mtype == NLMSG_ERROR):
                     raise KernelNciError("short netlink ACK", "ENETLINK")
                 err = struct.unpack_from("=i", body)[0] if len(body) >= 4 else 0
                 if err:
@@ -208,6 +210,8 @@ def _recv(sock, timeout_s, seq=1, *, ack=False, dump=False):
             msgs.append(_parse_genl(frame))
             if not ack and not dump:
                 complete = True
+        if off < len(data):
+            raise KernelNciError("trailing netlink reply bytes", "ENETLINK")
         if complete:
             return msgs
 
@@ -241,6 +245,7 @@ class KernelNci:
     def __init__(self, device=abi.KERNEL_NCI_DEVICE, clock=time.monotonic):
         self.device = device
         self.clock = clock
+        self._sequence = 10
         self.fd = -1
         self._sock = None
         self._family = None
@@ -312,9 +317,7 @@ class KernelNci:
             if self.polling or self._device_up:
                 self.stop_poll()
         finally:
-            if self._sock is not None:
-                self._sock.close()
-            self._sock = None
+            sock, self._sock = self._sock, None
             self._family = None
             self.fd = -1
             self.polling = False
@@ -325,17 +328,26 @@ class KernelNci:
             self.dev_idx = None
             self.dev_name = None
             self.protocols = 0
+            self.activation_params = b""
+            if sock is not None:
+                sock.close()
 
     # -- device discovery --------------------------------------------------
+    def _next_sequence(self):
+        # Never accept a late multipart dump from a prior scan as this one.
+        self._sequence = (self._sequence + 1) & 0xffffffff or 2
+        return self._sequence
+
     def refresh(self):
         self._ensure_fd()
         self.dev_idx = None
         self.dev_name = None
         self.protocols = 0
+        seq = self._next_sequence()
         _send(self._sock, self._family, NFC_CMD_GET_DEVICE, NFC_GENL_VERSION,
-              flags=NLM_F_REQUEST | NLM_F_DUMP, seq=10)
+              flags=NLM_F_REQUEST | NLM_F_DUMP, seq=seq)
         devices = []
-        for msg in _recv(self._sock, 2.0, seq=10, dump=True):
+        for msg in _recv(self._sock, 2.0, seq=seq, dump=True):
             device = {}
             for kind, val in msg["attrs"]:
                 if kind == NFC_ATTR_DEVICE_INDEX and len(val) >= 4:
@@ -362,6 +374,7 @@ class KernelNci:
     def _command(self, cmd, seq, extra=b"", flags=NLM_F_REQUEST | NLM_F_ACK,
                  timeout_s=2.0):
         self._ensure_fd()
+        seq = self._next_sequence()
         _send(self._sock, self._family, cmd, NFC_GENL_VERSION,
               _attr(NFC_ATTR_DEVICE_INDEX, _u32(self.dev_idx)) + extra,
               flags, seq=seq)
@@ -377,6 +390,8 @@ class KernelNci:
         if self.polling:
             return {"device_index": self.dev_idx, "device_name": self.dev_name,
                     "protocols": self.protocols & POLL_PROTOCOLS, "polling": True}
+        self.target_idx = self.target_protocol = self.target_uid = None
+        self.activation_params = b""
         if not self._device_up:
             try:
                 self._device_command(NFC_CMD_DEV_UP, 2)

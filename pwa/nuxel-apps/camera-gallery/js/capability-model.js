@@ -131,6 +131,20 @@
             return opts.sort((a, b) => (b.width * b.height - a.width * a.height) || ((b.fps || 0) - (a.fps || 0)));
         }
 
+        roleLabel(role) {
+            const interfaces = this.data.interfaces || {};
+            const optical = this.data.optical_evidence || {};
+            if (role === 'front_main') return 'Front 1×';
+            if (role === 'front_aux') {
+                const opt = interfaces.front_aux || {};
+                const wide = opt.wide_label_enabled === true && optical.wide_label_enabled === true &&
+                    ['VERIFIED_PHYSICAL_PAIR', 'VERIFIED_SAME_POSITION_HORIZONTAL'].includes(optical.wider_than_front_main);
+                return wide ? 'Front Wide' : (opt.auxiliary_label || 'Front auxiliary');
+            }
+            const match = Object.values(this.data.sensors || {}).find((s) => s.role === role);
+            return match ? match.label : role;
+        }
+
         mirrorSupport() { return Object.assign({}, this.data.mirroring.supported); }
 
         mirrorDefaults(role) {

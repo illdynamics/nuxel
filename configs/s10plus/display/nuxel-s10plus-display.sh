@@ -36,7 +36,7 @@ die()  { echo "[nuxel-s10plus-display][error] $*" >&2; exit 1; }
 
 usage() {
     cat <<'EOF'
-Usage: nuxel-s10plus-display.sh [--device s10plus] [--output <connector>]
+Usage: nuxel-s10plus-display.sh [--device beyond2lte] [--output <connector>]
 
 Sets the S6E3HA9 AMOLED panel to its native 3040x1440 (portrait scanout
 1440x3040) mode on the given wlr-randr output.
@@ -65,8 +65,8 @@ done
 source "${NUXEL_ROOT}/tools/nuxel-device-select.sh" "${DEVICE_ARGS[@]}"
 
 # This script is device-specific: refuse to run for any other key.
-[[ "${NUXEL_DEVICE_KEY}" == "s10plus" ]] || \
-    die "configs/s10plus display script refuses device key '${NUXEL_DEVICE_KEY}' (expected s10plus)."
+[[ "${NUXEL_DEVICE_KEY}" == "beyond2lte" ]] || \
+    die "configs/s10plus display script refuses device key '${NUXEL_DEVICE_KEY}' (expected beyond2lte)."
 
 # --- Load device conf conventions (device/s10plus/nuxel-beyond2lte.conf) -----
 # The conf is a plain shell fragment exporting NUXEL_DISPLAY_RESOLUTION and

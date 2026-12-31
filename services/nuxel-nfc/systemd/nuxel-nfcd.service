@@ -1,12 +1,20 @@
 [Unit]
 Description=Nuxel NFC controller service (S3NRN82 kernel NCI)
 Documentation=file:/usr/share/doc/nuxel/PWNAGE-65000.md
-StartLimitIntervalSec=120
-StartLimitBurst=5
+# NUXEL: bounded restart (was 120 s / 5). A crash loop must not become a
+# restart storm; after 3 restarts in 60 s the unit stops and the udev
+# ENV{SYSTEMD_WANTS} rule or a manual start brings it back.
+StartLimitIntervalSec=60
+StartLimitBurst=3
 # No dependency on the session: the service is inert until an explicit
 # enable/scan request arrives, so it must never delay boot.
+#
+# NUXEL (intent 4): the controller is brought up by the KERNEL (device_initcall
+# + on-demand NFC_CMD_DEV_UP) and by the first explicit enable; this daemon
+# does not initialise it at start.  The unit therefore needs no boot ordering
+# beyond local-fs (for the state file) and is additionally started on demand
+# by the 90-nuxel-nfc.rules udev rule when /dev/nfc0 appears.
 After=local-fs.target
-Before=multi-user.target
 
 [Service]
 Type=simple
@@ -23,6 +31,9 @@ Environment=PYTHONUNBUFFERED=1
 # explicitly (measured: without this the daemon saw a different /var/lib/nuxel
 # and refused every granted app).
 Environment=NUXEL_PERMISSIONS_DIR=/var/lib/nuxel/permissions
+# NUXEL: bounded restart.  A daemon crash must not become a restart storm:
+# at most 3 restarts in 60 s, then Stop (the udev ENV{SYSTEMD_WANTS} rule and
+# a manual start still bring it back).
 Restart=on-failure
 RestartSec=3
 TimeoutStartSec=15

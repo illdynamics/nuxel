@@ -17,6 +17,7 @@ import shutil
 import sys
 import tempfile
 import types
+from unittest import mock
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 BRIDGE_SRC = os.path.join(HERE, "src", "bridge.py")
@@ -123,6 +124,88 @@ def load(module_name, path):
     return mod
 
 
+def check_preview_revocation(root):
+    # A stalled subprocess supplies no media. Revocation must still stop it.
+    api = load("camera_api_under_test", API_SRC)
+    handler = object.__new__(api.BridgeAPIHandler)
+    app = "org.nuxel.CameraPWA"
+    handler._session_token = lambda: {"app_id": app}
+    handler.headers = {}
+    handler.send_response = handler.send_header = handler.end_headers = mock.Mock()
+    handler.wfile = mock.Mock()
+    helper = os.path.join(root, "silent.py")
+    with open(helper, "w") as out:
+        out.write("import time\ntime.sleep(4)\n")
+    status = {"success": True, "camera_present": True, "privacy_blocked": False}
+    for reason in ({"granted": False}, {"error": "unavailable"},
+                   dict(status, privacy_blocked=True)):
+        replies = [{"granted": True}, status]
+        if "privacy_blocked" in reason:
+            replies.append({"granted": True})
+        replies.append(reason)
+        handler._call_bridge = mock.Mock(side_effect=replies)
+        with mock.patch.dict(os.environ, NUXEL_CAMERA_PREVIEW_HELPER=helper):
+            handler._send_camera_live_stream()
+        calls = handler._call_bridge.call_args_list
+        check(len(calls) == len(replies) and
+              calls[2] == mock.call("CheckPermission", app, "camera:capture")
+              and not handler._CAM_LIVE_HELPERS and not handler.wfile.write.called,
+              "stalled preview releases on policy change %r" % reason)
+
+
+def check_recording_revocation(root):
+    api = load("camera_rec_api", API_SRC)
+    handler = object.__new__(api.BridgeAPIHandler)
+    app = "org.nuxel.CameraPWA"
+    handler.headers = {}
+    handler.path = "/api/v1/camera/record/stream?recording_id=clip&t=page"
+    handler.client_address = ("127.0.0.1", 1)
+    with mock.patch.object(api.logger, "info") as info:
+        handler.log_message("%s", handler.path)
+        check("page" not in info.call_args.args[-1], "recording request log omits session token")
+    api.SESSION_TOKENS["page"] = {"app_id": app, "expires": api.time.time() + 60}
+    check(handler._camera_rec_identity(media=True)[0] == app and
+          handler._camera_rec_identity()[0] is None, "media session cannot issue recording controls")
+    handler.headers["Authorization"] = "Bearer invalid"
+    check(handler._camera_rec_identity(media=True)[0] is None, "invalid header never falls back to query")
+    handler.headers.clear()
+    api.SESSION_TOKENS["page"]["app_id"] = "org.nuxel.Photos"
+    check(handler._camera_rec_identity(media=True)[0] is None, "unrelated app cannot view recording")
+    api.SESSION_TOKENS["page"].update(app_id=app, expires=0)
+    check(handler._camera_rec_identity(media=True)[0] is None, "expired recording token fails closed")
+    status = {"role": "front_aux", "success": True, "camera_present": True,
+              "privacy_blocked": False}
+    mic = {"success": True, "device": "microphone"}
+    allow = {"granted": True}
+    for replies in ([{"granted": False}], [allow, dict(status, privacy_blocked=True)],
+                    [allow, status, {"success": False}], [allow, dict(status, role="rear_main"), mic]):
+        proc = mock.Mock()
+        proc.wait.side_effect = [api.subprocess.TimeoutExpired("idle", 1), 0]
+        proc.poll.return_value = None
+        meta = dict(state="recording", role="front_aux", device="microphone", app_id=app, proc=proc)
+        for key in ("part", "fifo", "stream"):
+            meta[key] = os.path.join(root, key)
+            open(meta[key], "wb").close()
+        handler._CAM_REC_ACTIVE.add(app)
+        handler._call_bridge = mock.Mock(side_effect=replies)
+        handler._watch_camera_recording(meta)
+        check(proc.terminate.call_count == 1 and meta["state"] == "discarded"
+              and app not in handler._CAM_REC_ACTIVE
+              and not any(os.path.exists(meta[k]) for k in ("part", "fifo", "stream")),
+              "recorder retires on consent or role loss without a browser stop")
+    handler._call_bridge = mock.Mock(side_effect=[allow, status, mic])
+    check(handler._recording_allowed(meta), "same authorized sources remain eligible")
+    meta.update(state="recording", started=api.time.monotonic() - 300)
+    proc.wait.side_effect = [0]
+    handler._call_bridge = mock.Mock(side_effect=[allow, status, mic])
+    with mock.patch.object(api.time, "sleep", side_effect=lambda _: meta.update(state="finalizing")):
+        handler._watch_camera_recording(meta)
+    check(meta["state"] == "finalizing", "clean five-minute EOS can still be saved")
+    meta.update(state="finalizing")
+    handler._watch_camera_recording(meta)
+    check(meta["state"] == "finalizing", "normal stop owns EOS and publication")
+
+
 def main() -> int:
     install_stubs()
     sys.path.insert(0, os.path.join(HERE, "src"))
@@ -136,8 +219,27 @@ def main() -> int:
         json.dump({"blocked": False}, fh)
     os.environ["NUXEL_CAMERA_POLICY"] = policy
     try:
+        check_preview_revocation(root)
+        check_recording_revocation(root)
         bridge = load("bridge_under_test", BRIDGE_SRC)
         svc = bridge.NuxelBridgeService(None, "/org/nuxel/Bridge")
+
+        app = "org.nuxel.CameraPWA"
+        os.makedirs(bridge.PERMISSIONS_DIR, exist_ok=True)
+        path = os.path.join(bridge.PERMISSIONS_DIR, app + ".json")
+        delegates = {"camera:preview": {"duration": "session"},
+                     "camera:capture": {"duration": "session"}}
+        for decision in ({"duration": "always"}, {"decision": "deny"}):
+            with open(path, "w") as fh:
+                json.dump(dict(delegates, camera=decision), fh)
+            status = json.loads(svc.CameraStatus(app))
+            check(status["preview_allowed"] == ("decision" not in decision),
+                  "Camera Web status follows its own grant")
+            for cap in delegates:
+                result = json.loads(svc.CheckPermission(app, cap))
+                check(result["granted"] == ("decision" not in decision),
+                      f"{cap} follows live camera decision {decision}")
+        os.unlink(path)
 
         # 1. honest status: no /dev/video nodes in this sandbox -> NO_CAMERA, never verified
         status = bridge.json.loads(svc.CameraStatus("org.nuxel.Camera"))

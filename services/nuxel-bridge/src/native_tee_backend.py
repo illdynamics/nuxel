@@ -394,17 +394,78 @@ def discard_token() -> None:
         pass
 
 
+def _reply_words(line):
+    """Parse one helper record. Never inherit values from a previous stage."""
+    fields = {}
+    seen = set()
+    for part in line.split()[1:]:
+        key, sep, value = part.partition("=")
+        if not sep or key in seen or key not in ("result", "origin", "status2", "out1", "out2"):
+            return {}
+        seen.add(key)
+        if re.fullmatch(r"0x[0-9a-fA-F]{1,8}|[0-9]{1,10}", value):
+            number = int(value, 16 if value.startswith("0x") else 10)
+            if number <= 0xffffffff:
+                fields[key] = "0x%08x" % number
+    return fields
+
+
 def trusted_identify_reply(line: str, name: str) -> bool:
-    if not line.startswith(name + " "):
+    fields = _reply_words(line)
+    return (line.startswith(name + " ") and len(fields) == len(line.split()) - 1
+            and fields.get("result") == "0x00000000"
+            and fields.get("origin") == "0x00000004"
+            and fields.get("status2") == "0x00000000")
+
+
+def identify_sequence_ok(stdout: str) -> bool:
+    """Check helper consistency only. This never grants unlock authority."""
+    lines = stdout.splitlines()
+    if not lines or not lines[0].startswith("bauth_open ") or lines[-1] != "MATCH_SUCCESS":
         return False
-    try:
-        pairs = [part.split("=", 1) for part in line.split()[1:]]
-        fields = dict(pairs)
-        return (len(fields) == len(pairs) and int(fields["result"], 0) == 0
-                and int(fields["origin"], 0) == 4
-                and int(fields["status2"], 0) == 0)
-    except (ValueError, KeyError):
-        return False
+    stages = ("bauth_identify_init", "bauth_identify_do", "bauth_identify_final")
+    index = 0
+    for pos, line in enumerate(lines[:-1]):
+        if pos == 0 and line.startswith("bauth_open "):
+            if len(line.split()) != 3 or _reply_words(line) != {"result": "0x00000000", "origin": "0x00000004"}:
+                return False
+        elif index == 1 and line == "TOUCH pass=1" and lines[pos-1].startswith("bauth_identify_init "):
+            continue
+        elif index < len(stages) and trusted_identify_reply(line, stages[index]):
+            index += 1
+        else:
+            return False
+    return index == len(stages)
+
+
+def identify_reply_words(stdout: str) -> Optional[Dict[str, str]]:
+    """Only the last recorded stage. An API error need not come from a TA."""
+    for line in reversed(str(stdout or "").splitlines()):
+        if line.startswith(("bauth_open ", "bauth_identify_init ",
+                            "bauth_identify_do ", "bauth_identify_final ")):
+            return _reply_words(line) or None
+    return None
+
+
+def _identify_failure(stdout, code, words):
+    if code == -9:
+        return "recognition_timeout"
+    if not words or not {"origin", "result"} <= words.keys():
+        return "identify_incomplete"
+    if words["origin"] == "0x00000001":
+        return "identify_api_error"
+    if words["origin"] == "0x00000002":
+        return "identify_transport_failure"
+    if not any(line.startswith("bauth_identify_") for line in stdout.splitlines()):
+        return "identify_open_failed" if words["result"] != "0x00000000" else "identify_incomplete"
+    if words["origin"] != "0x00000004" or "status2" not in words:
+        return "identify_incomplete"
+    if code == 6 and words["status2"] == "0x00000034":
+        return "no_match"
+    if words["result"] != "0x00000000" or words["status2"] != "0x00000000":
+        return "secure_world_identify_failed"
+    return "identify_incomplete"
+
 
 def fingerprint_authorize_identify(pin: str, uid: int = 0) -> Dict[str, Any]:
     """Owner-authorize one non-unlocking identify with a fresh challenge.
@@ -473,11 +534,8 @@ def fingerprint_identify(uid: int = 0, nonce: Optional[str] = None,
     # Secure-World FINGERPRINT TA was the origin, and the TA's final status
     # was zero. Bare MATCH_SUCCESS text from an untrusted/malformed output is
     # never enough (fail closed).
-    lines = str(r.get("stdout") or "").splitlines()
-    authentic_init = any(trusted_identify_reply(line, "bauth_identify_init") for line in lines)
-    authentic_final = any(trusted_identify_reply(line, "bauth_identify_final") for line in lines)
-    ok = (r["code"] == 0 and "MATCH_SUCCESS" in lines
-          and authentic_init and authentic_final)
+    ok = (type(r["code"]) is int and r["code"] == 0
+          and identify_sequence_ok(r.get("stdout") or ""))
     attestation = None
     if ok and attest_out:
         try:
@@ -494,13 +552,27 @@ def fingerprint_identify(uid: int = 0, nonce: Optional[str] = None,
         ok = False
     if "IDENTIFY_REFUSED" in r["stdout"] or "IDENTIFY_ERROR" in r["stdout"]:
         ok = False
-    out = {"success": ok, "matched": ok, "code": r["code"], "detail": r["stdout"]}
+    out = {"success": ok, "matched": ok, "code": r["code"], "detail": r["stdout"],
+           "diagnostic": {"exit_code": r["code"],
+                          "reply": identify_reply_words(r.get("stdout") or "")}}
     if not ok:
         refused = re.search(r"IDENTIFY_REFUSED reason=status2_0x[0-9a-fA-F]{8}", r["stdout"])
+        words = identify_reply_words(r.get("stdout") or "")
+        if (not words or words.get("origin") != "0x00000004"
+                or words.get("status2") in (None, "0x00000000")
+                or not refused or not refused[0].endswith(words["status2"])
+                or r["code"] != 4):
+            refused = None
         out["error"] = ("identify_refused" if refused else
-                        "recognition_timeout" if r["code"] == -9 else
-                        "no_match" if r["code"] == 6 else "secure_world_identify_failed")
-        out["detail"] = refused[0] if refused else out["error"]
+                        _identify_failure(r["stdout"], r["code"], words))
+        # Preserve the precise secure-world reply words for diagnosis instead of
+        # discarding them behind one ambiguous word. detail then carries the
+        # sanitized driver words (result/origin/status2) plus the error, while
+        # the raw driver text stays available via the caller-provided stream.
+        out["detail"] = (refused[0] if refused
+                         else {"error": out["error"], "reply": words}
+                              if words is not None
+                              else out["error"])
     if nonce:
         out["nonce"] = nonce
         if attestation:

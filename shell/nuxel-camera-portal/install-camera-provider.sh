@@ -66,6 +66,12 @@ REPO_ROOT="$(cd "$SRC_DIR/../.." && pwd)"
 if [ "$UNINSTALL" = yes ]; then
   for rel in \
     usr/libexec/nuxel/nuxel_camera_provider.py \
+    usr/libexec/nuxel/nuxel_camera_prefs.py \
+    usr/libexec/nuxel/nuxel_camera_switch.py \
+    usr/libexec/nuxel/nuxel_camera_caps.py \
+    usr/lib/nuxel/nuxel-camera-native/nuxel_camera_prefs.py \
+    usr/lib/nuxel/nuxel-camera-native/nuxel_camera_switch.py \
+    usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py \
     usr/libexec/nuxel/nuxel-camera-startup \
     usr/libexec/nuxel/nuxel-camera-portal-impl \
     usr/libexec/nuxel/nuxel-isp \
@@ -132,6 +138,31 @@ CAPS_SRC="$SRC_DIR/../nuxel-camera-native/nuxel_camera_caps.py"
 if [ -f "$CAPS_SRC" ]; then
     backup "$(T /usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py)"
     inst 0644 "$REPO_ROOT/shell/nuxel-camera-native/nuxel_camera_caps.py" "$(T /usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py)"
+fi
+# Shared Python runtime dependencies of the installed provider/GTK/switch
+# (previously only hand-installed by deployment tooling).  No source-tree
+# imports are allowed after install.
+for module in nuxel_camera_caps.py nuxel_camera_prefs.py nuxel_camera_switch.py; do
+    src="$SRC_DIR/$module"
+    [ -f "$src" ] || src="$SRC_DIR/../nuxel-camera-native/$module"
+    [ -f "$src" ] || { echo "missing camera runtime helper $module" >&2; exit 1; }
+    backup "$(T /usr/libexec/nuxel/$module)"
+    inst 0755 "$src" "$(T /usr/libexec/nuxel/$module)"
+done
+# Native GTK camera application.  Registered production path is
+# /usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py (app-registry.json);
+# the helper modules it imports live in the same directory.
+DEST_NATIVE_DIR="$(T /usr/lib/nuxel/nuxel-camera-native)"
+NATIVE_SRC="$SRC_DIR/../nuxel-camera-native/nuxel_camera_native.py"
+if [ -f "$NATIVE_SRC" ]; then
+    backup "$DEST_NATIVE_DIR/nuxel_camera_native.py"
+    inst 0755 "$NATIVE_SRC" "$DEST_NATIVE_DIR/nuxel_camera_native.py"
+    for helper in nuxel_camera_caps.py nuxel_camera_prefs.py nuxel_camera_switch.py; do
+        hsrc="$SRC_DIR/../nuxel-camera-native/$helper"
+        [ -f "$hsrc" ] || hsrc="$SRC_DIR/$helper"
+        backup "$DEST_NATIVE_DIR/$helper"
+        inst 0755 "$hsrc" "$DEST_NATIVE_DIR/$helper"
+    done
 fi
 
 # Native calibrated GStreamer ISP plugins (built against the target's
@@ -235,6 +266,18 @@ if [ -n "$ROOT" ] && [ -f "${NUXEL_CAMERA_PREBUILT_ISP:-/nonexistent}" ]; then
 elif [ -n "$ROOT" ]; then
     echo "nuxel-isp prebuilt source unavailable for staged root: $NUXEL_CAMERA_PREBUILT_ISP" >&2
     exit 1
+# A verified prebuilt target binary may be supplied as NUXEL_ISP_PREBUILT (an
+# ARM64 Linux ELF64 executable).  This is the deterministic path for offline
+# deliverable builds where the target sysroot lacks PipeWire/EGL development
+# headers; the staged binary is checked before installation.
+elif [ -n "${NUXEL_ISP_PREBUILT:-}" ]; then
+    if [ ! -x "$NUXEL_ISP_PREBUILT" ] || ! head -c 4 "$NUXEL_ISP_PREBUILT" | grep -q "$(printf '\177ELF')"; then
+        echo "NUXEL_ISP_PREBUILT is not an executable ELF file: $NUXEL_ISP_PREBUILT" >&2
+        exit 1
+    fi
+    backup "$ISP_BIN"
+    inst 0755 "$NUXEL_ISP_PREBUILT" "$ISP_BIN"
+    echo "nuxel-isp installed from prebuilt ELF ($(readelf -h "$ISP_BIN" 2>/dev/null | awk -F: '/Machine/{gsub(/^ +/,"",$2);print $2}'))"
 elif command -v gcc >/dev/null 2>&1 && pkg-config --exists libcrypto 2>/dev/null && find_pw_include >/dev/null; then
     ISP_STAGE=$(mktemp "${ISP_BIN}.XXXXXX")
     if build_isp "$ISP_STAGE"; then

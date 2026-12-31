@@ -1,0 +1,1 @@
+s "{\"success\": true, \"latitude\": \"<redacted>\", \"longitude\": \"<redacted>\", \"accuracy\": 25000.0, \"timestamp\": 1797780589.0, \"timestamp_source\": \"provider\", \"source\": \"network_wifi\", \"source_detail\": \"ipf fallback (from WiFi data)\", \"kind\": \"network\", \"gnss\": false, \"network\": true, \"state\": \"fixed\"}"

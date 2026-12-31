@@ -69,7 +69,7 @@ static tg_result bauth_invoke_result_ex(bauth_session *bs, uint32_t cmd, uint32_
     bauth_result *res, uint32_t *origin, int validate_reply)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    if (!bs || !bs->tci.buffer || !out_len)
+    if (!bs || !bs->tci.buffer || bs->tci.size < BAUTH_TCI_SIZE || !out_len)
         return TG_ERROR_BAD_PARAMETERS;
     if (in_len && !in)
         return TG_ERROR_BAD_PARAMETERS;
@@ -198,7 +198,7 @@ tg_result bauth_enroll_init(bauth_session *bs, const hw_auth_token_t *token,
     uint32_t user_id, const char *store_path, bauth_result *res, uint32_t *origin)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    if (!bs || !bs->tci.buffer || !token)
+    if (!bs || !bs->tci.buffer || bs->tci.size < BAUTH_TCI_SIZE || !token)
         return TG_ERROR_BAD_PARAMETERS;
     /* Never forward an invalid/forged token to a live invoke; the TA would
      * reject it, but fail closed here before touching Secure World. */
@@ -265,7 +265,7 @@ static tg_result bauth_step(bauth_session *bs, uint32_t cmd,
     bauth_result *res, uint32_t *origin)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    if (!bs || !bs->tci.buffer || !out_len)
+    if (!bs || !bs->tci.buffer || bs->tci.size < BAUTH_TCI_SIZE || !out_len)
         return TG_ERROR_BAD_PARAMETERS;
     if (in_len && !in)
         return TG_ERROR_BAD_PARAMETERS;
@@ -339,36 +339,41 @@ tg_result bauth_enroll_final(bauth_session *bs, void *out, uint32_t *out_len,
     return bauth_step(bs, BAUTH_CMD_ENROLL_FINAL, NULL, 0, out, out_len, res, origin);
 }
 
-tg_result bauth_identify_init(bauth_session *bs, const hw_auth_token_t *token,
-    const void *set_id, uint32_t set_id_len, uint32_t user_id,
+tg_result bauth_identify_init(bauth_session *bs, const void *challenge,
+    uint32_t challenge_len, const bauth_identify_args *args,
     bauth_result *res, uint32_t *origin)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    if (!bs || !bs->tci.buffer || !token || !bauth_token_is_valid(token))
+    if (!bs || !bs->tci.buffer || bs->tci.size < BAUTH_TCI_SIZE || !challenge || !args)
         return TG_ERROR_BAD_PARAMETERS;
-    if (set_id_len && !set_id)
+    if (challenge_len != sizeof(hw_auth_token_t))
         return TG_ERROR_BAD_PARAMETERS;
-    if (set_id_len > BAUTH_IDENTIFY_SET_ID_MAX)
+    if (args->user_len > BAUTH_IDENTIFY_OUT_META_MAX)
         return TG_ERROR_BAD_PARAMETERS;
-    if (!user_id)
+    if (args->set_id_len && !args->set_id)
         return TG_ERROR_BAD_PARAMETERS;
+    if (args->set_id_len > BAUTH_IDENTIFY_SET_ID_MAX)
+        return TG_ERROR_BAD_PARAMETERS;
+    /* A Gatekeeper token is the supported challenge input for this target.
+     * Keep refusing malformed token bytes locally: no live Identify_Init
+     * request is emitted unless the caller supplied an HMAC-bearing token. */
+    if (!bauth_token_is_valid((const hw_auth_token_t *)challenge))
+        return TG_ERROR_ACCESS_DENIED;
 
     uint8_t *m = bs->tci.buffer;
     memset(m, 0, BAUTH_TCI_SIZE);
     *(uint32_t *)(m + BAUTH_TCI_CMD) = BAUTH_CMD_IDENTIFY_INIT;
     *(uint32_t *)(m + BAUTH_TCI_CMD_DUP) = BAUTH_CMD_IDENTIFY_INIT;
-    /* Vendor Identify_Init writes only the command, op word and user id.
-     * The operation word is 1 for the normal identify-init path. */
-    *(uint32_t *)(m + BAUTH_TCI_STATUS) = 1u;
-    *(uint32_t *)(m + BAUTH_TCI_ARG0) = user_id;
-    memcpy(m + BAUTH_TCI_IDENTIFY_TOKEN, token, sizeof(*token));
-    *(uint32_t *)(m + BAUTH_TCI_IDENTIFY_SET_ID_LEN) = set_id_len;
-    if (set_id_len)
-        memcpy(m + BAUTH_TCI_IDENTIFY_SET_ID, set_id, set_id_len);
-    /* The TA validates 0x6410c as the metadata output capacity (<= 0x64000)
-     * before it allocates or verifies the Gatekeeper token. A zero word makes
-     * it return status2=42 ("common_template_buffer memory alloc fail"). */
-    *(uint32_t *)(m + BAUTH_TCI_IDENTIFY_OUT_META) = BAUTH_IDENTIFY_OUT_META_MAX;
+    /* Exact vendor ABI: TCI[0x08] receives the x7 out word, TCI[0x0c] the
+     * first word of x3 (user/argument), and TCI[0x10] the x1 challenge. */
+    *(uint32_t *)(m + BAUTH_TCI_STATUS) = args->result_word;
+    *(uint32_t *)(m + BAUTH_TCI_ARG0) = args->user_word;
+    memcpy(m + BAUTH_TCI_IDENTIFY_CHALLENGE, challenge, challenge_len);
+    *(uint32_t *)(m + BAUTH_TCI_IDENTIFY_SET_ID_LEN) = args->user_len ? args->user_len : 1u;
+    if (args->set_id_len) {
+        *(uint32_t *)(m + BAUTH_TCI_IDENTIFY_USER2_LEN) = args->set_id_len;
+        memcpy(m + BAUTH_TCI_IDENTIFY_SET_ID, args->set_id, args->set_id_len);
+    }
 
     tg_operation op;
     memset(&op, 0, sizeof(op));
@@ -380,9 +385,8 @@ tg_result bauth_identify_init(bauth_session *bs, const hw_auth_token_t *token,
 
     tg_result r = tg_invoke_command(&bs->sess, BAUTH_CMD_IDENTIFY_INIT, &op, origin);
     if (r != TG_SUCCESS) {
-        /* The TA writes its authoritative application status before the
-         * transport returns failure; expose it so callers can stop and
-         * diagnose without issuing a second probe. */
+        /* Preserve the TA status even on a transport-level rejection; this is
+         * diagnostic only and is never interpreted as a match. */
         if (res) {
             res->out1 = *(uint32_t *)(m + BAUTH_TCI_OUT_OFFSET);
             res->out2 = *(uint32_t *)(m + BAUTH_TCI_OUT_OFFSET + 8);
@@ -432,7 +436,7 @@ tg_result bauth_control_op(bauth_session *bs, uint32_t op,
     void *out, uint32_t *out_len, bauth_result *res, uint32_t *origin)
 {
     if (origin) *origin = TG_ORIGIN_API;
-    if (!bs || !bs->tci.buffer || !out_len)
+    if (!bs || !bs->tci.buffer || bs->tci.size < BAUTH_TCI_SIZE || !out_len)
         return TG_ERROR_BAD_PARAMETERS;
 
     uint8_t *m = bs->tci.buffer;

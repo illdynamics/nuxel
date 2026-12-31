@@ -47,16 +47,17 @@ M24A_NEW = {'2l4-A12', '2l4-A13', '2l4-A14', '2l4-A15', '2l4-A16', '2l4-A17',
 
 
 def parse_driver_crop():
-    """slot -> (cx, cy, cw, ch) per sensor from the s5k-cis.c mode arrays."""
+    """Read exact driver tuples; 4HA names are reg x/y/w/h, not crop."""
     text = re.sub(r'/\*.*?\*/', '', CIS_SRC.read_text(), flags=re.S)
     out = {}
     for key in ('2l4', '3p9', '3m3', '3j1', '4ha'):
-        m = re.search(r's5k' + key + r'_modes\[\]\s*=\s*\{(.*?)\n\};', text, re.S)
+        match = re.search(r's5k' + key + r'_modes\[\]\s*=\s*\{(.*?)\n\};', text, re.S)
         entries = []
-        for args in re.findall(r'\bMODE(?:_STREAM|_ENUM)?\(([^)]*)\)', m.group(1)):
+        for args in re.findall(r'\bMODE(?:_STREAM|_ENUM)?\(([^)]*)\)', match.group(1)):
             vals = [int(a.strip().rstrip('L'), 0) for a in args.split(',')]
-            # w,h,llp,fll,pclk,link,cx,cy,cw,ch,ptw,pth
-            entries.append({'cx': vals[7], 'cy': vals[8], 'cw': vals[9], 'ch': vals[10]})
+            # w,h,llp,fll,pclk,link,x,y,w,h,ptw,pth
+            entries.append({'x': vals[6], 'y': vals[7], 'width': vals[8],
+                            'height': vals[9]})
         out[key] = entries
     return out
 
@@ -75,6 +76,9 @@ def parse_s39_rows():
                           'status': cells[3], 'observed': cells[4],
                           'authorization': cells[5], 'physical': cells[6],
                           'source_ref': cells[7]}
+    # latest appended authorization for B05 is controlling, not §39.
+    if '4HA-B05 | 1632×1224' in text:
+        rows['4HA-B05']['authorization'] = 'MODULE_COMPATIBILITY_REQUIRED'
     return rows
 
 
@@ -137,7 +141,7 @@ def main():
                            'qualification deferred to M22B.')
             w, h = (int(x) for x in v['geometry_driver'].split('x'))
             fps = timing.get('fps') or (mx or {}).get('measured_timing_fps')
-            crop = crop_list[slot]
+            rect = crop_list[slot]
             modes.append({
                 'sensor': sensor, 'role': role, 'id': mid, 'alias': v['alias'],
                 'slot': slot, 'table_id': v['table_id'],
@@ -148,8 +152,10 @@ def main():
                 'line_length': timing.get('line_length'),
                 'frame_length': timing.get('frame_length'),
                 'pd_tail': v['pd_tail'],
-                'readout': {'crop_x': crop['cx'], 'crop_y': crop['cy'],
-                            'crop_w': crop['cw'], 'crop_h': crop['ch']},
+                'readout': rect if sensor == 's5k4ha' else {
+                    'crop_x': rect['x'], 'crop_y': rect['y'],
+                    'crop_w': rect['width'], 'crop_h': rect['height'],
+                },
                 'stream_state': v['stream_state'],
                 'gated_by': gated,
                 'enumeration_only': enum_only and not ordinary,
@@ -158,6 +164,9 @@ def main():
                 'qualification_status': qualification,
                 'detail': detail,
                 'production_exposed': bool(ordinary),
+                'hardware_controls': ({'autofocus': False, 'ois': False, 'flash': False,
+                                       'exposure': True, 'gain': True}
+                                      if sensor == 's5k4ha' else None),
                 'byte_exact_source': v['mode_byte_exact'],
                 'capabilities': {
                     'preview': bool(fps and fps >= 24.0),
@@ -178,6 +187,8 @@ def main():
         if '-B' in rid:
             disp = ('BLOCKED_CONDITIONAL_MODULE_COMPATIBILITY_INVESTIGATION'
                     if rid == '4HA-B05' else 'NOT_APPLICABLE_TO_TARGET_HARDWARE_SETB')
+        elif rid == '4HA-B05' and row['authorization'] == 'MODULE_COMPATIBILITY_REQUIRED':
+            disp = 'BLOCKED_MODULE_COMPATIBILITY'
         elif sensor_short == '2l4' and rid.split('-')[1] in ('A18', 'A19'):
             disp = 'BLOCKED_INSUFFICIENT_EVIDENCE_DRAM_SECTION'
         else:
@@ -323,6 +334,23 @@ def main():
 
     model = {
         'schema': 2,
+        'schema_revision': 'm23a',
+        'interfaces': {
+            'front_main': {'role': 'front_main', 'label': 'Front 1\u00d7', 'sensor': 's5k3j1',
+                           'autofocus_ui': 'supported', 'ois_ui': False, 'flash_ui': False},
+            'front_aux': {'role': 'front_aux', 'label': 'Front auxiliary',
+                          'wide_label': 'Front Wide', 'wide_label_enabled': False,
+                          'auxiliary_label': 'Front auxiliary',
+                          'autofocus_ui': False, 'ois_ui': False, 'flash_ui': False},
+        },
+        'optical_evidence': {
+            'front_main_fov': 'UNKNOWN', 'front_aux_fov': 'UNKNOWN',
+            'wider_than_front_main': 'UNVERIFIED_NO_PAIRED_DEVICE_SAMPLE',
+            'wide_label_enabled': False,
+            'rule': ('Front Wide label requires qualified paired S5K3J1/S5K4HA '
+                     'optical samples at identical handset position/aspect/uncropped '
+                     'coverage; resolution and synthetic data are insufficient.'),
+        },
         'target': matrix['target'],
         'generated_from': [
             'docs/camera/mission22-capability-matrix.json (61 M22A modes)',

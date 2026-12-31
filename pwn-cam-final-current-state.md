@@ -2215,3 +2215,118 @@ payload `2cbff469416f0f7a8d7589bb91e23bedfa6dbd857189912783b6452470807207`
 installed parity, real media, reboots, cold boot and hardware recovery remain
 NOT RUN pending M18B handover/M23B merge. Codec capability remains
 `DEFERRED_OUTSIDE_CAMAGEDDON`. See `docs/camera/mission18a-offline-handover.md`.
+
+## M23A offline checkpoint — 2026-12-29
+
+M23A host-only work on `cs/pwn-cam-m23` from pinned `b37d6a01` integrated the
+fifth eye in the existing schema v2 capability model and provider. The
+frozen `camageddon-modes.md` SHA is `a32f8575…87c`; its seven setA 4HA rows
+remain the only implemented S5K4HA modes. A00 is ~24.00 fps, A01/A03 remain
+priority gated candidates, A06 is special high-speed, and B05 is
+`BLOCKED_MODULE_COMPATIBILITY`/absent. The generator fixes the 4HA register
+`x/y/width/height` readout metadata, unverified optics/all-unknown FOV, neutral
+Front auxiliary label, and unsupported AF/OIS/flash flags. Provider capture
+now resolves stable mode IDs, exact S_FMT and one-based MODE_SELECT, geometry
+sized frames/timestamps/markers, and failure cleanup; GTK/PWA/bridge use
+shared labels and block unsafe changes during recording. Details and test
+counts: `docs/camera/mission23-front-wide-acceptance.md`; physical steps:
+`docs/camera/mission23b-physical-handover.md`.
+
+Host tests exercised provider/capture/wiring/optical fixtures plus existing
+M24 capability/switching/GTK/PWA and bridge regression; two source-only M22
+checks are blocked by absent isolated kernel source headers/modules. The
+mandatory build gate is **FAIL/BLOCKED**; no ARM64 linked module or nuxel-isp
+artifact was built, no nuxel-camera hardware,
+microphone, SSH/ADB/Heimdall/TWRP/USB or QEMU/VM was touched. Overall M23
+offline status **MISSION_23A_OFFLINE_BLOCKED**, physical tests 0; M23B
+prepared but **NOT READY** until Linux/ARM64 linked artifacts and explicit
+handset prerequisites exist. Historical evidence is not promoted; no
+`MISSION_23_PASS`.
+
+---
+
+## M23A R3 append (offline finisher, 2026-12-29)
+
+M23A R3 certified all 8 offline gates: `nuxel-isp` linked as genuine
+AArch64 ELF (`36614ec7…`, 68832 B); orientation test rewritten without
+vacuous assertions and mutation-verified; install certification done in a
+fresh temp root (two install defects fixed); reference runtime DTBO built
+(S-Boot still requires live-tree M23B). Details:
+`docs/camera/mission23a-r3-checkpoint.md`,
+`docs/camera/mission23a-r3-build-manifest.md`. Handset access 0;
+`PHYSICAL_TESTS_RUN=0`; M23B remains NOT RUN.
+
+---
+
+## M23B append (2026-12-29) — Penguin Wide Selfie, online qualification
+
+Branch `cs/pwn-cam-m23`, fixes committed (MODE_SELECT CID 0x00982382, photo
+path, subdev resolve, switch-helper churn retry, 4HA fine-integration patch,
+runtime/approved new container SHAs). Handset SM-G975F rev26
+`4.14.253-g73727632c863-dirty #2`, boot_id `cbfbe345-…` unchanged (no reboot).
+Deployed M24A containers + rebuilt `s5k-cis.ko` `d9420550…` + runtime/approved
++ GTK/PWA/model; backups in `/root/m23b-live-backup`, `/root/m23b-live-build-backup`,
+`/tmp/m23b-backup-*`.
+
+Physical results: 50/50 front↔front switches, 50/50 front↔rear switches (all
+3 rear lenses), 20/20 preview start/stop, 20/20 unique 4HA-A00 photos,
+620 s continuous VP8+Opus recording with natural audio (619.68 s, 14869
+frames @24fps, Opus 48 kHz stereo) — all PASS. 4HA A00 measured 24.2 fps,
+3104×2326, GPU DMABUF zero-copy. Open: 4HA exposure/gain control accepted but
+pixels unresponsive (dim scene, parked); optical relative coverage INCONCLUSIVE
+(neutral Front auxiliary label retained); portal/third-party/denial/revocation
+matrix and suspend/reboot persistence NOT RUN. Formal status
+**MISSION_23_BLOCKED**; **MISSION_24_READY=NO**; **MISSION_24B_READY=NO**.
+Full detail: `docs/camera/mission23-front-wide-acceptance.md` (M23B section).
+
+## M23B R2 state (2026-12-29)
+
+Preserved R1 physical victories (50+50 switches, 20 preview cycles, 20 unique
+4HA photos, 619.68 s VP8/Opus recording, five-camera regression, 24.2 FPS,
+Panfrost DMABUF). R2 fixes and physically rechecked: production GTK preview
+(`r2-gtk-control.log`, live marker seq 0→96, UI OCR Live preview/Camera
+active), Gallery production JPEG publication (2326×3104, SHA `5b4330d4…`),
+lifecycle 7/7 (`r2-lifecycle.log`: permission denial/restore, identity,
+concurrent ownership, crashed client, provider kill recovery, idle STREAMOFF
+and resource release), and global camera disable/re-enable. R2 kernel load
+count 0, reboot/flash/TWRP 0.
+
+Open blockers: S5K4HA exposure/gain RAW sweep remains flat (median 64–65/1023,
+0 saturation at exp 4–2369/gain 32–512), optical coverage/FOV remains unknown
+and production label remains **Front auxiliary**; standard portal/Snapshot/
+independent-app/browser/WebRTC physical matrix is not run; M18B power/cold
+boot is pending. Verdict: **MISSION_23_BLOCKED**; `MISSION_24B_READY=NO`.
+
+## M23B R3 state (2026-12-29)
+
+Handset `nuxel-s10`, kernel `4.14.253-g73727632c863-dirty #2`, boot_id
+`cbfbe345-e691-4050-bc43-3ca294fb8821` unchanged (reboot/flash/TWRP 0).
+Approved `s5k-cis.ko` `d9420550…` restored; provider `c0f1e511…`;
+role `front_aux`; healthy idle (provider active node discovery, sensor
+STREAMOFF, no orphans).
+
+R3 findings: instrumented driver proved the 4HA V4L2 control path writes
+sensor registers correctly (0x0202/0x0200/0x0104/0x0204 read back), but the
+whole scene is dark — 3J1 and 2L4 comparators are equally flat at 64-count
+pedestal, so the exposure gate is **measurement-invalid** (needs owner-lit
+scene). Portal+PipeWire and GNOME Snapshot (both front roles) are newly
+**PASS**; browser/WebRTC blocked by Chrome GPU/keyring crash; optical
+coverage UNKNOWN (Front auxiliary retained). **MISSION_23B_NON_POWER_GATES_COMPLETE=NO**,
+**M23B_READY_FOR_M18B_INTEGRATION=NO**, **MISSION_24B_READY=NO**,
+**MISSION_23_BLOCKED**. Detail: `docs/camera/mission23-front-wide-acceptance.md` (R3 section).
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+R7 deployed Flatpak permission synchronization and camera link checks.
+Global disable refused startup. Normal session locked. Native application
+recovery, production PWA, both browsers and final physical regressions open.
+See the [R7 checkpoint and gate matrix](docs/camera/mission23b-r7-checkpoint.md).
+
+## M23B R14 · 2026-12-31
+
+G5 and G6 passed. All six M23B non-power gates are closed. M18B power
+qualification remains pending and M12 artistic calibration stays deferred.
+
+See the [R14 acceptance matrix](docs/camera/mission23b-r14-final-acceptance.md) and
+[physical handover](docs/camera/mission23b-physical-handover.md#m23b-r14--2026-12-31).

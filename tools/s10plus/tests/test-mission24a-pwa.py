@@ -56,7 +56,11 @@ class PwaWiring(unittest.TestCase):
             self.assertNotIn(obsolete, js, 'obsolete branding %r in camera.js' % obsolete)
         # Trusted Gallery navigation keeps the package identity (compat risk).
         self.assertIn("b.openApp('org.nuxel.Photos')", js)
-        self.assertIn('/pwa/nuxel-apps/photos/index.html', js)
+        self.assertIn("registry.launchApp('org.nuxel.Photos')", js)
+        self.assertNotIn("window.location.href = '/pwa/nuxel-apps/photos/", js)
+        registry = json.loads(read(ROOT / 'pwa/nuxel-common/app-registry.json'))
+        urls = [app['url'] for app in registry['apps'] if app['id'] == 'org.nuxel.Photos']
+        self.assertEqual(urls, ['/pwa/nuxel-apps/photos/index.html'])
 
     def test_camera_js_uses_shared_contract_not_private_inventory(self):
         js = read(CAMERA_JS)
@@ -77,6 +81,58 @@ class PwaWiring(unittest.TestCase):
         self.assertIn("state.role.indexOf('front') === 0", js)
         # Both transports (getUserMedia video + MJPEG img) get the mirror class.
         self.assertIn("'video-preview', 'preview-stream'", js)
+
+    @unittest.skipUnless(shutil.which('node'), 'node unavailable on host')
+    def test_photo_and_preview_use_independent_transforms(self):
+        # Exercise only geometry, without starting a stream or requesting access.
+        script = """
+        const fs = require('fs'), assert = require('assert/strict');
+        const js = fs.readFileSync(process.argv[1], 'utf8');
+        const state = {};
+        const prefs = js.slice(js.indexOf('function currentEntry('), js.indexOf('function modeOptionLabel('));
+        const flip = js.slice(js.indexOf('function previewMirrorFlip('), js.indexOf('function applyPreviewMirror('));
+        const photo = js.slice(js.indexOf('async function capturePhoto('));
+        const transform = photo.slice(photo.indexOf("var ctx = canvas.getContext("), photo.indexOf('ctx.drawImage('));
+        const read = new Function('state', 'canvas', prefs + flip + transform + 'return previewMirrorFlip();');
+        for (const role of ['front_main', 'front_aux', 'rear_main', 'rear_wide', 'rear_tele']) {
+            for (const preview of [true, false]) for (const photo of [true, false]) {
+                state.role = role;
+                state.prefs = {[role]: {mirror_preview: preview, mirror_photo: photo}};
+                const calls = [];
+                const canvas = {width: 1080, getContext: () => ({setTransform: (...m) => calls.push(m)})};
+                assert.equal(read(state, canvas), preview);
+                assert.deepEqual(calls, photo ? [[-1, 0, 0, 1, 1080, 0]] : []);
+            }
+        }
+        """
+        subprocess.run(['node', '-e', script, str(CAMERA_JS)], check=True)
+
+    @unittest.skipUnless(shutil.which('node'), 'node unavailable on host')
+    def test_mode_change_keeps_live_mjpeg_and_avoids_duplicate_restarts(self):
+        script = """
+        const assert = require('assert/strict');
+        const js = require('fs').readFileSync(process.argv[1], 'utf8');
+        const body = js.slice(js.indexOf("var sm = $('switch-mode')"),
+                              js.indexOf("var gb = $('gallery-btn')"));
+        let click, calls = [];
+        const state = {mode: 'photo', mjpeg: {alive: true}};
+        const bind = new Function('$', 'state', 'stopRecording', 'updateModeUI',
+                                  'stopStream', 'startCamera', body);
+        bind(() => ({addEventListener: (_, fn) => click = fn}), state,
+             () => calls.push('finish'), () => {}, () => calls.push('stop'),
+             () => calls.push('start'));
+        click();
+        assert.equal(state.mode, 'video');
+        assert.deepEqual(calls, []);
+        state.recording = true;
+        click();
+        assert.deepEqual(calls, ['finish']);
+        state.recording = false;
+        state.mjpeg = null;
+        click();
+        assert.deepEqual(calls, ['finish', 'stop', 'start']);
+        """
+        subprocess.run(['node', '-e', script, str(CAMERA_JS)], check=True)
 
     def test_select_role_reloads_per_camera_preferences(self):
         js = read(CAMERA_JS)
@@ -151,7 +207,7 @@ class ServiceWorkerParity(unittest.TestCase):
         sw = read(APP / 'sw.js')
         self.assertIn('./js/capability-model.js', sw)
         self.assertIn('./js/capability-model.json', sw)
-        self.assertIn('nuxel-camera-v6-m24a-config', sw,
+        self.assertIn('nuxel-camera-v7-m23a-wide-gate', sw,
                       'cache version must be bumped so old JS cannot persist')
 
 
@@ -178,9 +234,8 @@ class TestPhotoVideoMirrorWiring(unittest.TestCase):
 
     def test_capture_photo_applies_saved_photo_mirror_pixels(self):
         js = read(CAMERA_JS)
-        self.assertIn("var photoMirror = entry ? Boolean(entry.mirror_photo) : false;", js)
-        self.assertIn('ctx.translate(canvas.width, 0);', js)
-        self.assertIn('ctx.scale(-1, 1);', js)
+        self.assertIn("if (mirrorFlip('mirror_photo')) ctx.setTransform(-1, 0, 0, 1, canvas.width, 0);", js)
+        self.assertIn("typeof entry[preference] === 'boolean'", js)
         # The photo mirror must use the photo preference, not preview mirror.
         cap = js[js.index('async function capturePhoto'):]
         cap = cap[:cap.index('function flashShutter')]
@@ -190,9 +245,11 @@ class TestPhotoVideoMirrorWiring(unittest.TestCase):
     def test_video_mirror_preference_reaches_bridge_recorder(self):
         api = read(API_PY)
         helper = read(ROOT / 'services/nuxel-bridge/src/camera_preview_stream.py')
-        self.assertIn('mirror_video = bool(entry.get("mirror_video"))', api)
-        self.assertIn('(["--mirror-video"] if mirror_video else [])', api)
-        self.assertIn('ap.add_argument("--mirror-video", action="store_true"', helper)
+        self.assertIn('wanted = row.get("mirror_video")', api)
+        self.assertIn('if not isinstance(wanted, bool):', api)
+        self.assertIn('flip_record = self._camera_record_flip(app_id, spec["role"])', api)
+        self.assertIn('(["--flip-record"] if flip_record else [])', api)
+        self.assertIn('ap.add_argument("--flip-record", action="store_true"', helper)
         self.assertIn('videoflip method=horizontal-flip', helper)
         # The video mirror is on the encoded branch only, not the preview branch.
         enc_idx = helper.index('vp8enc')
