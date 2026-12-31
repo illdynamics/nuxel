@@ -104,6 +104,9 @@ struct rtp_media *rtp_media_open(const struct rtp_media_ops *ops,
                                  uint8_t payload_type, void *user);
 void rtp_media_close(struct rtp_media *s);
 void rtp_media_set_payload_type(struct rtp_media *s, uint8_t pt);
+/* Switch the codec used by an open media session without changing its UDP
+ * endpoint.  Used when an incoming offer negotiates PCMA instead of AMR. */
+void rtp_media_set_codec(struct rtp_media *s, enum rtp_media_codec codec);
 /* RFC 4733 telephone-event payload type and clock rate (negotiated SDP).
  * Defaults to 101 / 8000 Hz. dtmf_pt=0 disables RTP telephone-event TX. */
 void rtp_media_set_dtmf(struct rtp_media *s, uint8_t dtmf_pt, uint16_t dtmf_clock);

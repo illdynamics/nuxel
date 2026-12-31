@@ -10,6 +10,17 @@
     return lock && !lock.hidden && getComputedStyle(lock).display !== 'none';
   };
   async function rpc(verb, params) {
+    /* The native display host owns the locked surface and talks directly to
+     * the system-bus Radio1Control relay.  The HTTP bridge is not reachable
+     * here on the handset, so it is only a development fallback. */
+    if (window.NuxelHost && window.NuxelHost.available &&
+        typeof window.NuxelHost.call === 'function') {
+      const callId = params && Number.isInteger(Number(params.call_id)) &&
+        Number(params.call_id) > 0 ? Number(params.call_id) : 0;
+      const r = await window.NuxelHost.call('lock-call.' + verb, { call_id: callId });
+      return r && r.ok === true && r.success !== false ?
+        (r.calls ? r : { success: true }) : { success: false };
+    }
     if (!window.bridge) return { success: false };
     return window.bridge.call('lock-controls', verb, params || {});
   }
@@ -19,21 +30,24 @@
     try {
       const s = await rpc('status');
       if (!s || !s.success) { root.hidden = true; return; }
-      const calls = s.calls || [], call = calls[0];
+      const calls = s.calls || [];
+      const offered = c => c.incoming === true &&
+        ['incoming', 'ringing', 'waiting'].includes(c.state);
+      // The exact inbound leg wins, not an arbitrary active/outbound row.
+      const call = calls.find(offered) || calls[0];
       callId = call ? call.id : null;
-      el('amp').hidden = !['Playing', 'Paused'].includes(s.playback);
-      el('play').disabled = !!call || s.playback === 'Playing';
-      el('pause').disabled = s.playback !== 'Playing';
+      el('amp').hidden = true;
       el('call').hidden = !call;
-      el('answer').hidden = !call || !['incoming', 'ringing'].includes(call.state);
+      el('answer').hidden = !call || !offered(call);
+      el('hangup').textContent = call && offered(call) ? 'Decline' : 'End call';
       el('call-state').textContent = call ? 'Call · ' + call.state : '';
-      root.hidden = el('amp').hidden && el('call').hidden;
+      root.hidden = el('call').hidden;
     } catch (_) { root.hidden = true; }
     finally { busy = false; }
   }
   ['pointerdown', 'pointerup', 'touchstart', 'touchend'].forEach(type =>
     root.addEventListener(type, ev => ev.stopPropagation()));
-  ['play', 'pause', 'answer', 'hangup'].forEach(verb => {
+  ['answer', 'hangup'].forEach(verb => {
     el(verb).addEventListener('click', async ev => {
       ev.stopPropagation();
       if (!ev.isTrusted || busy) return;

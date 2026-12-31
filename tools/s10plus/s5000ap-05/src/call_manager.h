@@ -89,6 +89,8 @@ struct cm_audio_ops {
     void (*set_mute)(void *user, bool mute);
     void (*set_volume)(void *user, int percent);
     void (*set_ring)(void *user, bool on);
+    /* Update the runtime codec for a negotiated call (WB flag; NB/PCMA use 0). */
+    void (*set_codec)(void *user, int wb);
     /* Aggregate audio counters (never audio content). May be NULL. */
     void (*stats)(void *user, uint64_t *capture_frames, uint64_t *playback_frames,
                   uint64_t *playback_xruns, uint64_t *capture_xruns,

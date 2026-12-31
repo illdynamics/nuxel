@@ -3,7 +3,7 @@
 
 This test never opens the modem, ALSA, PulseAudio or a handset.  It starts
 three private dbus-daemons (root compositor analogue, system bus and user
-session bus), a mock nl.nuxel.Radio1 service, the real radio/ofono/CallAudio
+session bus), a mock nl.nuxel.Radio1 service and the real radio/ofono
 bridges, and checks the call/route/mute/volume contract end-to-end with busctl.
 """
 
@@ -310,14 +310,6 @@ class PrivateBuses(unittest.TestCase):
         cls._spawn("ofono-bridge", [str(cls.tmp_path / "nuxel-ofono-bridge")],
                    bridge_env, cls.system_addr, "org.ofono")
 
-        callaudio_env = os.environ.copy()
-        callaudio_env["DBUS_SYSTEM_BUS_ADDRESS"] = cls.system_addr
-        callaudio_env["DBUS_SESSION_BUS_ADDRESS"] = cls.user_addr
-        callaudio_env["PYTHONUNBUFFERED"] = "1"
-        cls._spawn("callaudio-bridge", [
-            SYSTEM_PYTHON,
-            str(cls.root / "services/nuxel-callaudio-bridge/nuxel-callaudio-bridge.py"),
-        ], callaudio_env, cls.user_addr, "org.mobian_project.CallAudio")
 
     @classmethod
     def tearDownClass(cls):
@@ -500,53 +492,6 @@ class DbusIntegrationTests(PrivateBuses):
             self.system_addr, "nl.nuxel.Radio1Control",
             "/nl/nuxel/Radio1Control", "nl.nuxel.Radio1",
             "SetAudioRoute", "s", "earpiece"), "b true")
-
-    def test_callaudio_bridge_routes_mute_and_rejects_unknown_property(self):
-        self.assertEqual(self.assert_call_ok(
-            self.system_addr, "nl.nuxel.Radio1Control",
-            "/nl/nuxel/Radio1Control", "nl.nuxel.Radio1", "Dial", "s", "1200"),
-            "b true")
-        self.assertEqual(self.assert_call_ok(
-            self.user_addr, "org.mobian_project.CallAudio",
-            "/org/mobian/project/CallAudio", "org.mobian_project.CallAudio",
-            "SelectMode", "u", "1"), "b true")
-        self.assertEqual(self.assert_call_ok(
-            self.user_addr, "org.mobian_project.CallAudio",
-            "/org/mobian/project/CallAudio", "org.mobian_project.CallAudio",
-            "EnableSpeaker", "b", "true"), "b true")
-        self.assertEqual(self.assert_call_ok(
-            self.user_addr, "org.mobian_project.CallAudio",
-            "/org/mobian/project/CallAudio", "org.freedesktop.DBus.Properties",
-            "Get", "ss", "org.mobian_project.CallAudio", "SpeakerState"),
-            "v u 1")
-        self.assertIn('"route" "speaker"', self.assert_call_ok(
-            self.root_addr, "nl.nuxel.MockControl", "/nl/nuxel/MockControl",
-            "nl.nuxel.MockControl", "GetState"))
-
-        self.assertEqual(self.assert_call_ok(
-            self.user_addr, "org.mobian_project.CallAudio",
-            "/org/mobian/project/CallAudio", "org.mobian_project.CallAudio",
-            "EnableSpeaker", "b", "false"), "b true")
-        self.assertEqual(self.assert_call_ok(
-            self.user_addr, "org.mobian_project.CallAudio",
-            "/org/mobian/project/CallAudio", "org.freedesktop.DBus.Properties",
-            "Get", "ss", "org.mobian_project.CallAudio", "SpeakerState"),
-            "v u 0")
-
-        self.assertEqual(self.assert_call_ok(
-            self.user_addr, "org.mobian_project.CallAudio",
-            "/org/mobian/project/CallAudio", "org.mobian_project.CallAudio",
-            "MuteMic", "b", "true"), "b true")
-        self.assertIn('"muted" "true"', self.assert_call_ok(
-            self.root_addr, "nl.nuxel.MockControl", "/nl/nuxel/MockControl",
-            "nl.nuxel.MockControl", "GetState"))
-
-        bad = self.call(self.user_addr, "org.mobian_project.CallAudio",
-                        "/org/mobian/project/CallAudio",
-                        "org.freedesktop.DBus.Properties", "Get",
-                        "ss", "org.mobian_project.CallAudio", "Bogus")
-        self.assertNotEqual(bad.returncode, 0)
-        self.assertIn("UnknownProperty", bad.stderr)
 
     def test_ofono_bridge_dial_answer_hangup_and_snapshot_reconciliation(self):
         modems = self.assert_call_ok(

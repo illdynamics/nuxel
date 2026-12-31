@@ -73,6 +73,8 @@
   // and receives {nuxel:'reply', id, res}.
   global.addEventListener('message', function (ev) {
     if (!ev.data || ev.data.nuxel !== 'call' || !ev.source) return;
+    if (typeof ev.data.method === 'string' &&
+        (ev.data.method.indexOf('amp-lock.') === 0 || ev.data.method.indexOf('lock-call.') === 0)) return;
     if (ev.data.method === 'media.camera-authorize') {
       // WebKit exposes a single permission callback for the whole host view.
       // Only the foreground Camera Web frame may request its one-shot token.
