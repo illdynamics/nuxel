@@ -1,0 +1,55 @@
+{
+  "architecture": "x86_64",
+  "excluded_data": [
+    "GGUF model weights",
+    "datasets",
+    "prompts",
+    "private keys",
+    "runtime model-server state",
+    "container image layers"
+  ],
+  "hardware_requirements": {
+    "gpu": "NVIDIA GeForce RTX 3060 Laptop GPU (6 GiB)",
+    "ram_mib": 32768,
+    "storage_note": "Source root volume was 93% full; do not copy model weights, VM disks or build caches into Git."
+  },
+  "isolated_from_nuxel_target_runtime": true,
+  "llama_cpp_build": {
+    "BUILD_SHARED_LIBS": "ON",
+    "CMake_evidence": "scripts/fedora/gpu/llama-cpp-build-config.txt",
+    "GGML_AVX": "OFF",
+    "GGML_AVX2": "OFF",
+    "GGML_AVX512": "OFF",
+    "GGML_CUDA": "ON",
+    "GGML_NATIVE": "ON",
+    "LLAMA_BUILD_SERVER": "ON",
+    "build_type": "Release",
+    "note": "GGML_NATIVE=ON controlled CPU feature selection; explicit AVX/AVX2/AVX512 cache switches were OFF."
+  },
+  "offline_verification": [
+    "nvidia-smi --query-gpu=name,memory.total,driver_version --format=csv,noheader",
+    "nvcc --version",
+    "/usr/local/bin/llama-server --version",
+    "python3 -m py_compile scripts/fedora/gpu/gpu-smoketest.py"
+  ],
+  "os": "Fedora Linux 43 Workstation",
+  "profile_kind": "physical-host",
+  "profile_name": "fedora43-rtx3060-gpu-worker",
+  "profiles": "scripts/fedora/gpu/llama-profiles/",
+  "schema_version": 1,
+  "software": {
+    "cuda_nvcc": "13.2.86",
+    "cuda_toolkit": "13.2.2",
+    "llama_cpp_commit": "1863ac0333fdf84b66c02bed947f066fa290b316",
+    "llama_server_binary_sha256": "b18b955c8183c8f2038e1cda5ad71b0c1c39e9e01097be6dfa20e5cb36722c61",
+    "nvidia_driver": "580.142",
+    "nvml_cuda_capability": "13.0"
+  },
+  "source_host": "fedora",
+  "status": "documented-from-installed-host-not-rebuilt",
+  "warnings": [
+    "No llama-server systemd unit was found; recovered wrappers ran the server in the foreground.",
+    "Recovered wrappers bind loopback by default; do not expose an unauthenticated server on a LAN.",
+    "The recovered GPU smoke test was not executed during rescue."
+  ]
+}

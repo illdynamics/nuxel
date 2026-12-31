@@ -1,0 +1,6 @@
+[cuda-fedora43-x86_64]
+enabled=1
+name=cuda-fedora43-x86_64
+baseurl=https://developer.download.nvidia.com/compute/cuda/repos/fedora43/x86_64
+gpgkey=https://developer.download.nvidia.com/compute/cuda/repos/fedora43/x86_64/1940C73E.pub
+gpgcheck=1

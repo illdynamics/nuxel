@@ -1,0 +1,23 @@
+[rpmfusion-free-updates]
+enabled=1
+name=RPM Fusion for Fedora $releasever - Free - Updates
+repo_gpgcheck=0
+metalink=https://mirrors.rpmfusion.org/metalink?repo=free-fedora-updates-released-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-rpmfusion-free-fedora-$releasever
+gpgcheck=1
+
+[rpmfusion-free-updates-debuginfo]
+enabled=0
+name=RPM Fusion for Fedora $releasever - Free - Updates Debug
+repo_gpgcheck=0
+metalink=https://mirrors.rpmfusion.org/metalink?repo=free-fedora-updates-released-debug-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-rpmfusion-free-fedora-$releasever
+gpgcheck=1
+
+[rpmfusion-free-updates-source]
+enabled=0
+name=RPM Fusion for Fedora $releasever - Free - Updates Source
+repo_gpgcheck=0
+metalink=https://mirrors.rpmfusion.org/metalink?repo=free-fedora-updates-released-source-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-rpmfusion-free-fedora-$releasever
+gpgcheck=1
