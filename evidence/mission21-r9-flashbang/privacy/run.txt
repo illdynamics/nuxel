@@ -1,0 +1,31 @@
+boot=8959c560-ed78-444c-b049-83018e41d111 isp=1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a bridge_api=ce9ba5d1a32da6b66fad6c6b9e822de6e20a788ff4590fa772051beed654baf0 start=2026-12-27T12:24:58+01:00
+A baseline: permd_camera_check_rc=0 link=0 csis=0
+B blocked live_http=403 live_body={"success": false, "error": "CAMERA_PRIVACY_BLOCKED"}
+B blocked record/start={"success": false, "error": "CAMERA_PRIVACY_BLOCKED"}
+B blocked: link=0 csis=0
+B unblocked live_http=200
+B after live close: link=0 csis=0
+356aae2d76c9aa58c9682c7a964bbc1e0c1060c3d0f0694a65ac1b3688b3a1ff  /var/lib/nuxel/permissions/org.nuxel.CameraPWA.json
+C revoked live_http=403 body={"success": false, "error": "CAMERA_PERMISSION_DENIED"}
+C revoked record/start={"success": false, "error": "CAMERA_PERMISSION_DENIED"}
+C regranted live_http=200
+D concurrent: a_rc=0 [result mono=7899.522154 elapsed=2.395 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=30.026 max_gap_ms=41.098 p95_gap_ms=34.524]
+D concurrent: b_rc=0 [result mono=7899.522444 elapsed=2.380 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=30.027 max_gap_ms=41.631 p95_gap_ms=33.877]
+final: link=0 csis=0 permd=0 blocked=False
+PASS: privacy/resource ownership
+
+# M21 R9 gate 14 privacy/resource ownership (installed stack: ISP 1068098a,
+# bridge api.py ce9ba5d1 with the per-app camera consent fix).
+#  A baseline: CameraPWA camera granted; idle link 0 / CSIS 0.
+#  B global camera block (privacy/camera-set blocked=true, Home token):
+#    live preview 403 CAMERA_PRIVACY_BLOCKED; record/start 403; link 0; CSIS 0.
+#    unblock -> live 200; after the consumer closes -> link 0 / CSIS 0.
+#  C per-app revoke (nuxel-permd revoke org.nuxel.CameraPWA camera):
+#    live preview 403 CAMERA_PERMISSION_DENIED; record/start 403
+#    CAMERA_PERMISSION_DENIED (new enforcement: previously the MJPEG preview
+#    route only checked the global switch, not the app grant).  Restoring the
+#    exact grant record (duration=session) -> live 200.
+#  D concurrent clients: two independent PipeWire consumers on one node each
+#    received 60/60 genuine DMA-BUF (eos=1) simultaneously.
+#  final: link 0, CSIS 0, permd grant restored (file sha == pre-test),
+#    camera.json blocked=false.

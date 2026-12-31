@@ -1,0 +1,13 @@
+--- a/src/app/mod.rs
++++ b/src/app/mod.rs
+@@ -1376,4 +1376,8 @@
+                     cameras.retain(|d| {
+-                        d.v4l2_path()
+-                            .is_none_or(|p| std::path::Path::new(p).exists())
++                        // This enumeration already reflects the client's current
++                        // PipeWire registry. A restricted client has no host
++                        // V4L2 path even while its authorized source is live.
++                        d.path.starts_with("pipewire:")
++                            || d.v4l2_path()
++                                .is_none_or(|p| std::path::Path::new(p).exists())
+                     });

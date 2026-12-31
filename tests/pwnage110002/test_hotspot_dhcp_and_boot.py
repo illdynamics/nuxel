@@ -105,31 +105,40 @@ def test_stop_releases_the_ap_vif_without_resetting_the_shared_phy():
     assert "_release_ap_vif(" in seg
 
 
-def test_release_ap_vif_never_deletes_a_live_or_shared_phy_vif(tmp_path, monkeypatch):
-    """Behavioural: when a station is operational (or the vif is running),
-    release must do nothing destructive; when safe it deletes exactly once."""
+def test_release_only_retires_ap_link_and_gateway(tmp_path, monkeypatch):
     m = _load(tmp_path)
     runs = []
     monkeypatch.setattr(m, "run", lambda argv, **k: runs.append(list(argv)) or
                         subprocess.CompletedProcess(argv, 0, "", ""))
-    monkeypatch.setattr(m, "_iface_running", lambda ap: True)
-    real_isdir = m.os.path.isdir
     monkeypatch.setattr(m.os.path, "isdir", lambda p: True)
+    m._release_ap_vif("wlan0")
+    assert not runs
     m._release_ap_vif("wlan1")
-    assert runs == [], "must not touch a running vif on the shared phy"
+    assert runs == [["/usr/sbin/ip", "addr", "del", m.AP_CIDR, "dev", "wlan1"],
+                    ["/usr/sbin/ip", "link", "set", "wlan1", "down"]]
 
-    runs.clear()
-    monkeypatch.setattr(m, "_iface_running", lambda ap: False)
-    monkeypatch.setattr(m, "_station_operational", lambda: True)
-    m._release_ap_vif("wlan1")
-    assert runs == [], "must not delete the vif while a station is operational"
 
-    runs.clear()
-    monkeypatch.setattr(m, "_station_operational", lambda: False)
-    monkeypatch.setattr(m.os.path, "exists", lambda p: "wlan1" in str(p))
-    m._release_ap_vif("wlan1")
-    assert any(a[:3] == ["/usr/sbin/iw", "dev", "wlan1"] and a[3] == "del" for a in runs), \
-        "safe release must delete a down, non-shared vif"
+def test_no_pids_means_off_and_usb_default_is_shareable(tmp_path, monkeypatch):
+    m = _load(tmp_path)
+    m.RUN = str(tmp_path)
+    m.STATE = str(tmp_path / "state.json")
+    route = "default dev wlan1\ndefault via 10.100.10.2 dev usb0 metric 50\n"
+    monkeypatch.setattr(m, "run", lambda argv, **kw: subprocess.CompletedProcess(argv, 0, route, ""))
+    monkeypatch.setattr(m.os.path, "exists", lambda p: p == "/sys/class/net/usb0")
+    assert m._default_uplink() == "usb0"
+    assert m.status()["enabled"] is False
+    assert m.status()["state"] == "off"
+    assert m._ap_capable_interface("wlan0")[0] == ""
+
+
+def test_empty_station_dump_beats_stale_arp(tmp_path, monkeypatch):
+    m = _load(tmp_path)
+    monkeypatch.setattr(m.os.path, "isdir", lambda p: True)
+    def run(argv, **kwargs):
+        assert argv[-2:] == ["station", "dump"]
+        return subprocess.CompletedProcess(argv, 0, "", "")
+    monkeypatch.setattr(m, "run", run)
+    assert m._count_stations("wlan1") == 0
 
 
 def test_boot_and_watchdog_units_installed():

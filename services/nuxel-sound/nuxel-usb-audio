@@ -11,12 +11,19 @@ from pathlib import Path
 import re
 import subprocess
 import time
+import signal
 import socket
 import threading
+import sys
+
+sys.path.insert(0, '/usr/lib/nuxel')
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from nuxel_audio_outputs import call_active
 
 os.environ['XDG_RUNTIME_DIR'] = '/run/nuxel-wayland'
 os.environ['PULSE_SERVER'] = 'unix:/run/nuxel-wayland/pulse/native'
 STATE = Path('/run/nuxel/usb-audio.json')
+_STOP = False
 MIC_PREF = Path('/var/lib/nuxel/audio/microphone.json')
 
 def run(*args):
@@ -33,6 +40,8 @@ def discover(root=Path('/proc/asound')):
     for marker in root.glob('card*/usbid'):
         card = marker.parent
         if not re.fullmatch(r'card[0-9]+', card.name):
+            continue
+        if not re.fullmatch(r'[0-9a-fA-F]{4}:[0-9a-fA-F]{4}', read(marker)):
             continue
         identity = read(card / 'id')
         if not re.fullmatch(r'[A-Za-z0-9_-]+', identity):
@@ -74,32 +83,47 @@ def module_index_by_arg(arg_fragment):
     if p.returncode:
         return None
     for line in (p.stdout or '').splitlines():
-        if arg_fragment in line:
+        if re.search(r'(?:^|\s)' + re.escape(arg_fragment) + r'(?=\s|$)', line):
             idx = line.split('\t', 1)[0].strip()
             if idx.isdigit():
                 return int(idx)
     return None
 
 def reconcile(devices):
+    if call_active():
+        return [{'error': 'call active, routing deferred'}]
+    errors = []
     modules = json_list('modules')
     # Remove only modules this helper named, never another audio owner's nodes.
     for module in modules:
-        arg = module.get('argument', '')
-        owned = re.search(r'(?:sink|source)_name=(alsa_(?:output|input)\.usb-[A-Za-z0-9_-]+)', arg)
+        arg = module.get('argument') or ''
+        owned = re.search(r'(?:^|\s)(?:sink|source)_name=(alsa_(?:output|input)\.usb-[A-Za-z0-9_-]+)(?=\s|$)', arg)
         if owned and owned[1] not in devices:
             # pactl's JSON shape differs between PipeWire-pulse versions;
             # some module records expose name/argument but no numeric index.
             # Resolve the index from the short form instead; only a module
             # whose argument carries this helper's exact owned name matches.
-            index = module.get('index') or module_index_by_arg(owned[0])
-            if index is not None:
-                run('unload-module', str(index))
-    nodes = json_list('sinks') + json_list('sources')
-    names = {n['name'] for n in nodes}
-    existing_cards = {(str((n.get('properties') or {}).get('alsa.card')), n.get('name', '').startswith('alsa_input')) for n in nodes}
-    errors = []
+            index = module.get('index')
+            if index is None:
+                index = module_index_by_arg(owned[0].strip())
+            if index is None or not str(index).isdigit() or run('unload-module', str(index)).returncode:
+                errors.append({'device': owned[1], 'error': 'module cleanup failed'})
+    nodes = {'sink': json_list('sinks'), 'source': json_list('sources')}
     for name, info in devices.items():
-        if name in names or (str(info['card']), info['kind'] == 'source') in existing_cards:
+        if call_active():
+            return errors + [{'error': 'call active, routing deferred'}]
+        pcm = info['device'].rsplit(',', 1)[1]
+        for node in nodes[info['kind']]:
+            if node.get('name', '').endswith('.monitor'):
+                continue
+            props = node.get('properties') or {}
+            if node.get('name') == name or (
+                    str(props.get('alsa.card')) == str(info['card']) and
+                    str(props.get('alsa.device', '0')) == pcm):
+                break
+        else:
+            node = None
+        if node is not None:
             continue
         kind = info['kind']
         # plughw negotiates the USB device's supported rate/channel layout.
@@ -115,26 +139,45 @@ def reconcile(devices):
         pref = json.loads(MIC_PREF.read_text())
     except (OSError, ValueError):
         pref = {}
+    if not isinstance(pref, dict):
+        pref = {}
     selected = pref.get('source_name')
-    source_names = {s['name'] for s in sources if not s['name'].endswith('.monitor')}
-    if selected not in source_names:
-        selected = next((s for s in sorted(source_names) if s.startswith('alsa_input.usb-')), None)
-        current = run('get-default-source').stdout.strip()
-        selected = selected or (current if current in source_names else None)
-        selected = selected or ('alsa_input.hw_0_13' if 'alsa_input.hw_0_13' in source_names else None)
-    if selected:
-        if selected.startswith('alsa_input.usb-'):
-            run('set-source-mute', selected, '1' if pref.get('muted') else '0')
-            run('set-source-volume', selected, str(max(0, min(100, int(pref.get('volume_percent', 100))))) + '%')
-        if run('get-default-source').stdout.strip() != selected:
-            run('set-default-source', selected)
-        target = next((str(s.get('index')) for s in sources if s['name'] == selected), None)
-        for stream in json_list('source-outputs'):
-            if target is not None and str(stream.get('source')) != target:
-                moved = run('move-source-output', str(stream['index']), selected)
-                if moved.returncode:
-                    errors.append({'device': selected, 'error': moved.stderr.strip()})
+    inputs = {s['name']: s for s in sources if s.get('name') and not s['name'].endswith('.monitor')}
+    # Never unmute a new microphone or redirect a running recording just
+    # because a DAC appeared. Only an explicit preference authorizes a move.
+    if not isinstance(selected, str) or selected not in inputs or call_active():
+        return errors
+    if selected.startswith('alsa_input.usb-'):
+        volume = pref.get('volume_percent')
+        muted = pref.get('muted')
+        if type(volume) is int and run('set-source-volume', selected, f'{max(0, min(100, volume))}%').returncode:
+            return errors + [{'device': selected, 'error': 'volume failed'}]
+        if type(muted) is bool and run('set-source-mute', selected, str(int(muted))).returncode:
+            return errors + [{'device': selected, 'error': 'mute failed'}]
+    current = run('get-default-source')
+    if current.returncode or current.stdout.strip() == selected:
+        return errors
+    if run('set-default-source', selected).returncode or run('get-default-source').stdout.strip() != selected:
+        return errors + [{'device': selected, 'error': 'default source unconfirmed'}]
+    previous = inputs.get(current.stdout.strip(), {}).get('index')
+    for stream in json_list('source-outputs'):
+        if previous is None or str(stream.get('source')) != str(previous) or call_active():
+            continue
+        if run('move-source-output', str(stream['index']), selected).returncode:
+            errors.append({'device': selected, 'error': 'capture move failed'})
     return errors
+
+def stop_on_signal(wake):
+    """Behave as a bounded daemon during shutdown and service restarts."""
+    def _stop(_signum, _frame):
+        global _STOP
+        _STOP = True
+        wake.set()
+        # The main loop checks _STOP after its current bounded pactl call.  Do
+        # not touch the audio server or leave a half-written state document.
+    signal.signal(signal.SIGTERM, _stop)
+    signal.signal(signal.SIGINT, _stop)
+
 
 def watch_uevents(wake):
     try:
@@ -166,18 +209,24 @@ def watch_server(wake):
 
 def pause_amp():
     # Supported, narrowly scoped transport control; no app launching/unlocking.
-    subprocess.run(['busctl', '--address=unix:path=/run/nuxel-wayland/bus',
-                    '--timeout=2', 'call', 'org.mpris.MediaPlayer2.NuxelAmp',
-                    '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player', 'Pause'],
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+    try:
+        result = subprocess.run(['busctl', '--address=unix:path=/run/user/1000/bus',
+                                 '--timeout=2', 'call', 'org.mpris.MediaPlayer2.NuxelAmp',
+                                 '/org/mpris/MediaPlayer2', 'org.mpris.MediaPlayer2.Player', 'Pause'],
+                                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=3)
+        if result.returncode:
+            print('USB unplug: Amp pause unavailable; continuing endpoint cleanup', flush=True)
+    except (OSError, subprocess.SubprocessError) as exc:
+        print('USB unplug: Amp pause failed: ' + str(exc), flush=True)
 
 
 def main():
     previous_devices = {}
     wake = threading.Event()
+    stop_on_signal(wake)
     for watcher in (watch_uevents, watch_server):
         threading.Thread(target=watcher, args=(wake,), daemon=True).start()
-    while True:
+    while not _STOP:
         retry = False
         wake.clear()
         try:
@@ -195,7 +244,11 @@ def main():
         except (OSError, ValueError, RuntimeError, subprocess.SubprocessError) as exc:
             print('USB audio discovery: ' + str(exc), flush=True)
             retry = True
-        wake.wait(2 if retry else 30)
+        # Reconcile quickly while the audio session is still coming up (or
+        # while an error exists), then settle into the low-cost steady poll.
+        if _STOP:
+            break
+        wake.wait(2 if retry or not previous_devices else 30)
         # Coalesce enumeration bursts; retry failures without restarting services.
         time.sleep(.15)
 

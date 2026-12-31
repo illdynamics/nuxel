@@ -93,7 +93,7 @@ test -x "$STAGE/usr/libexec/nuxel/nuxel-callaudio-bridge.py"
 # SMS-only or Mach-O fallback.
 ROOTFS="$REPO/images/s10plus/build-phone-rootfs-inside-fedora.sh"
 for needle in \
-  'build-sms-userspace.sh "$TELEPHONY_DIR"' \
+  'stage-sms-userspace.sh "$STAGE" /nuxel' \
   'for _tel_bin in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge nuxel-messages' \
   'nuxel-callaudio-bridge.py' \
   'nuxel-radiod.service' \

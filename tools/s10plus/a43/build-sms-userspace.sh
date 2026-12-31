@@ -31,7 +31,8 @@ PKG_CONFIG="${PKG_CONFIG:-pkg-config}"
 SYSROOT="${SYSROOT:-}"
 PKG_CONFIG_SYSROOT_DIR="${PKG_CONFIG_SYSROOT_DIR:-$SYSROOT}"
 PKG_CONFIG_LIBDIR="${PKG_CONFIG_LIBDIR:-}"
-export CC PKG_CONFIG PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_LIBDIR
+export CC PKG_CONFIG PKG_CONFIG_SYSROOT_DIR
+if [[ -n "$PKG_CONFIG_LIBDIR" ]]; then export PKG_CONFIG_LIBDIR; else unset PKG_CONFIG_LIBDIR; fi
 export PKG_CONFIG_PATH="${PKG_CONFIG_PATH:-}"
 
 SYSROOT_FLAGS=()
@@ -43,11 +44,10 @@ command -v "$CC" >/dev/null 2>&1 || { echo "compiler not found: $CC" >&2; exit 1
 command -v "$PKG_CONFIG" >/dev/null 2>&1 || { echo "pkg-config not found: $PKG_CONFIG" >&2; exit 127; }
 
 PHONE_DATA="$ROOT/shell/nuxel-shell/nuxel-phone-data"
-COMMON="$ROOT/shell/nuxel-shell/nuxel-common"
 # nuxel-phone-data.c defines _GNU_SOURCE itself; passing -D_GNU_SOURCE here
 # triggers a macro-redefinition error under Fedora GCC 15 -Werror.
 CFLAGS_BASE=(-O2 -Wall -Wextra -Werror -std=gnu11
-             -I "$PHONE_DATA" -I "$COMMON")
+             -I "$PHONE_DATA")
 
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/nuxel-sms-userspace.XXXXXX")"
 cleanup() { rm -rf -- "$WORK"; }
@@ -74,7 +74,6 @@ build() {
 # The canonical production daemon (VoLTE, SMS, data, full-duplex call audio).
 CC="$CC" SYSROOT="$SYSROOT" PKG_CONFIG="$PKG_CONFIG" \
 PKG_CONFIG_SYSROOT_DIR="$PKG_CONFIG_SYSROOT_DIR" \
-PKG_CONFIG_LIBDIR="$PKG_CONFIG_LIBDIR" \
 PKG_CONFIG_PATH="${PKG_CONFIG_PATH:-}" OUT="$OUT/nuxel-radiod" \
     bash "$ROOT/tools/s10plus/s5000ap-05/build-radiod.sh"
 
@@ -88,8 +87,7 @@ BINS=(nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge)
 if [[ "${NUXEL_SKIP_MESSAGES:-0}" != 1 ]]; then
     build nuxel-messages "gtk4 libadwaita-1 json-glib-1.0" "-lsqlite3 -lm" \
         "$ROOT/shell/nuxel-shell/nuxel-messages/main.c" \
-        "$PHONE_DATA/nuxel-phone-data.c" "$PHONE_DATA/nuxel-radio-client.c" \
-        "$COMMON/nuxel-topbar.c"
+        "$PHONE_DATA/nuxel-phone-data.c" "$PHONE_DATA/nuxel-radio-client.c"
     BINS+=(nuxel-messages)
 fi
 

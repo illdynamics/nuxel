@@ -1,6 +1,41 @@
 # Changelog
 
-## 2026-12-16 — v0.9.90-beta: Bluetooth A2DP audio at full UART speed
+## [v0.9.92-beta] — 2026-12-31 — SCOOPAGEDDON final three-host rescue
+
+- Consolidate the completed R1 Galaxy S10+ handset, R2 MacBook M1 Max and R3
+  Fedora 43 engineering rescue under `scripts/` and `docs/engineering/`, while
+  preserving the existing SCOOP01/02/03 tooling and release assets.
+- Reconcile the unified tooling manifest against the delivered tree and add the
+  final three-host handover, acceptance, cross-host build and VM-boundary
+  documentation.
+- Mark SCOOPAGEDDON **100% complete** for its bounded scope. Further VM
+  reconstruction and physical qualification are explicitly out of scope; no
+  hardware qualification claim or additional release is created.
+- Keep recovered originals, VM disks and credentials in private storage only;
+  do not recreate existing release tags or trigger duplicate releases.
+
+## [v0.9.92-beta] — 2026-12-30 — Complete dual-device releases
+
+- Build the pinned Whisper and llama.cpp workers once on ARM64 to keep each
+  phone image build within the six-hour job budget.
+- Require both Exynos builds before publication. Verify each archive against
+  its own manifest, then publish both with one checksum list and release notes.
+- Use beyond2lte for the Galaxy S10+ and beyond1ltexx for the experimental
+  Galaxy S10. The separate v0.9.70-beta S10+ capture is historical evidence.
+
+## [v0.9.91-beta] — 2026-12-29 — dual-device Exynos qualification
+
+- **beyond1ltexx (SM-G973F):** adds revision-specific EUR OPEN boot candidates,
+  the isolated Fedora phone rootfs and guarded recovery path for all supported
+  board revisions.
+- **beyond2lte (SM-G975F):** retains the established S10+ release pipeline and
+  now runs in the same dual-device qualification matrix.
+- **Release integrity:** tracks the generated `navdock-art.h` input and adds a
+  clean-checkout preflight so multi-hour builds fail fast on missing inputs.
+- **Publishing:** builds both Exynos 9820 devices from `main`, creates the
+  `v0.9.91-beta` tag, and publishes the release only after both builds pass.
+
+## [v0.9.90-beta] — 2026-12-16 — Bluetooth A2DP audio at full UART speed
 
 Native Linux Bluetooth audio on the S10+ (beyond2lte) now has a usable A2DP
 link: the owner's JBL Charge 4 played music through Nuxel Amp, but the sound

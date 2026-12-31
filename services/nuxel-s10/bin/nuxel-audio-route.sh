@@ -210,6 +210,15 @@ sink_present() {
     [ -S "$PW_RUNTIME/pipewire-0" ] || return 1
     pw_env timeout 4 pactl list short sinks 2>/dev/null | awk -v s="$SINK" '$2 == s {found=1} END {exit !found}'
 }
+external_media_sink() {
+    # Any non-speaker default that nuxel-soundd legitimately owns (USB, Bluetooth
+    # A2DP, or the verified HDMI/DP module) must not be stolen by the speaker
+    # route or its health loop.
+    case "$(pw_env timeout 4 pactl get-default-sink 2>/dev/null)" in
+        alsa_output.usb-*|bluez_output.*|bluez_sink.*|alsa_output.nuxel_hdmi) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 default_sink_ok() {
     [ "$(pw_env timeout 4 pactl get-default-sink 2>/dev/null)" = "$SINK" ]
 }
@@ -233,6 +242,7 @@ ensure_default_sink() {
     # monitor as default capture).  Retry briefly before declaring failure.
     n=0
     while [ "$n" -lt 40 ]; do
+        external_media_sink && return 0
         if pw_env timeout 4 pactl set-default-sink "$SINK" >/dev/null 2>&1; then
             if default_sink_ok; then
                 say "default sink $SINK verified"
@@ -491,7 +501,10 @@ if [ -e "$MEDIA_VOLUME_STATE" ]; then
 else
     skip_volume=false
 fi
+# Do not steal the default or apply speaker levels to headphones.
+external_media_sink && exit 0
 ensure_default_sink || fail_state 'PipeWire default sink not established'
+external_media_sink && exit 0
 sink_rate_ok || fail_state 'static PipeWire sink is not running at 48000 Hz'
 pipewire_connectable || fail_state 'PipeWire native socket is not accepting connections'
 current_volume=$(sink_volume)
@@ -595,6 +608,7 @@ while :; do
         say "3.5 mm headphones connected; deferring speaker route health repair"
         continue
     fi
+    external_media_sink && continue
     reason=
     calliope_ready || reason="calliope not MUB0"
     [ -z "$reason" ] && { dsp_ready || reason="DSP1 not running"; }
@@ -615,6 +629,7 @@ while :; do
         # the volume logic itself: the apply path is idempotent and restores the
         # floor/default.  Run the VOLUME portion directly when the route itself
         # is intact but the level collapsed, so no mixer rewrite is needed.
+        external_media_sink && continue
         case "$reason" in
         volume*)
             pw_env timeout 4 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
@@ -630,6 +645,7 @@ while :; do
         *) systemctl start nuxel-audio-route.service >/dev/null 2>&1 \
                || say "HEALTH repair (audio-route.service) failed" ;;
         esac
+        external_media_sink && continue
         if [ -S "$PW_RUNTIME/pipewire-0" ]; then
             pw_env timeout 5 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
         fi

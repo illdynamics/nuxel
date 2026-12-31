@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""verify-a25-boot.py — FAIL-CLOSED gate for the A25 S10+ BOOT image.
+"""verify-a25-boot.py — Check A25 BOOT images for the Exynos Galaxy S10 family.
 
 The release workflow must never publish an S10+ boot image that differs from the
 one that runs on the handset.  Two properties are what make the hardware image
@@ -21,11 +21,12 @@ Structure of the checks
 
 Usage:
   python3 tools/s10plus/verify-a25-boot.py \
-      --boot-image build/out/s10plus/nuxel-beyond2lte-boot.img \
-      --kernel     build/out/s10plus/Image-A25 \
-      --initramfs  build/out/s10plus/debug-candidates/A25/initramfs.cpio \
+      --device beyond2lte \
+      --boot-image build/out/beyond2lte/nuxel-beyond2lte-boot.img \
+      --kernel     build/out/beyond2lte/Image-A25 \
+      --initramfs  build/out/beyond2lte/initramfs-A25.cpio \
       --partition-bytes 57671680 \
-      --report     build/out/s10plus/a25-boot.report.txt
+      --report     build/out/beyond2lte/a25-boot.report.txt
 
 Exit: 0 = every check passed, 1 = at least one check failed (nothing is reported
       as flashable), 2 = usage error.
@@ -73,6 +74,7 @@ def sha256(data):
 # --------------------------------------------------------------------------- #
 sys.path.insert(0, HERE)
 import newc  # noqa: E402
+import dt_graph
 
 
 def parse_cpio(data):
@@ -138,6 +140,8 @@ def decompress_ramdisk(blob):
 # --------------------------------------------------------------------------- #
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="verify-a25-boot.py")
+    ap.add_argument("--device", choices=["beyond1ltexx", "beyond2lte"],
+                    help="require release target identity (omit for historical captures)")
     ap.add_argument("--boot-image", required=True)
     ap.add_argument("--kernel", required=True, help="the raw arm64 Image that was packed")
     ap.add_argument("--initramfs", help="the archive that was embedded (identity check)")
@@ -217,6 +221,25 @@ def main(argv=None):
 
     # --- the container ramdisk must be that same archive -------------------
     ramdisk_size = struct.unpack_from("<I", boot, 16)[0]
+    if a.device:
+        board = "beyond1lte" if a.device == "beyond1ltexx" else "beyond2lte"
+        check("release: board name", boot[48:64].rstrip(b"\0") == board.encode())
+        args = boot[64:576].split(b"\0", 1)[0].split()
+        check("release: kernel command line",
+              [arg for arg in args if arg.startswith(b"nuxel.device=")] ==
+              [b"nuxel.device=" + a.device.encode()])
+        check("release: embedded target", members is not None and
+              members.get("nuxel-target", (None, None))[1] == sha256((a.device + "\n").encode()))
+        check("release: exact kernel bytes", payload == image)
+        offset = 2048 + sum((n + 2047) // 2048 * 2048 for n in (kernel_size, ramdisk_size))
+        try:
+            length = struct.unpack_from(">I", boot, offset + 4)[0]
+            model = dt_graph.parse_fdt(boot[offset:offset+length]).get("/").props["model"].strings
+            check("release: merged device tree", len(model) == 1 and
+                  model[0].startswith(f"Samsung {board.upper()} EUR OPEN ") and
+                  not any(boot[offset+length:]), str(model))
+        except (ValueError, KeyError, AttributeError, IndexError, struct.error) as error:
+            check("release: merged device tree", False, str(error))
     ramdisk = boot[2048 + ((kernel_size + 2047) // 2048) * 2048:][:ramdisk_size]
     try:
         plain = decompress_ramdisk(ramdisk)

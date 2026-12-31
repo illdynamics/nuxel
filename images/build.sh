@@ -105,7 +105,11 @@ log_err(){ echo -e "${RED}[ERROR]${NC} $1"; }
 if [ "${INITRAMFS_ONLY}" -eq 0 ]; then
     [ "${NUXEL_DEVICE_KEY}" = "mustang" ] || {
         log_err "images/build.sh builds ONLY mustang (got '${NUXEL_DEVICE_KEY}')."
-        log_err "Use images/${NUXEL_DEVICE_DIR}/build.sh for that device."
+        if [ "$NUXEL_DEVICE_KEY" = beyond1ltexx ]; then
+            log_err "Use the Exynos A25 build described in docs/beyond1ltexx.md."
+        else
+            log_err "Use images/${NUXEL_DEVICE_DIR}/build.sh for that device."
+        fi
         exit 1
     }
 fi

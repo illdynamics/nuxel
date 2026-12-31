@@ -457,6 +457,22 @@ def choose_output(endpoints: Iterable[Dict[str, Any]], mode: str,
             "fallback": True}
 
 
+def _active_marker(path: Path) -> bool:
+    """Defer to the radio owner. Only a demonstrably dead PID is stale."""
+    try:
+        fields = dict(line.split("=", 1) for line in path.read_text().splitlines() if "=" in line)
+        if fields.get("active") != "1":
+            return False
+        pid = int(fields["pid"])
+        if pid > 0:
+            os.kill(pid, 0)
+    except (FileNotFoundError, ProcessLookupError):
+        return False
+    except (OSError, KeyError, ValueError, OverflowError):
+        pass
+    return True
+
+
 class Preferences:
     """Persist only stable identities and routing mode."""
 
@@ -670,25 +686,7 @@ def call_active() -> bool:
              if marker_root else
              (Path("/run/nuxel-radio/call-audio.state"),
               Path("/run/nuxel-call-audio.state")))
-    for path in paths:
-        try:
-            fields = dict(line.split("=", 1) for line in path.read_text().splitlines()
-                          if "=" in line)
-        except OSError:
-            continue
-        if fields.get("active") != "1":
-            continue
-        raw_pid = fields.get("pid", "")
-        if not raw_pid.isdigit() or int(raw_pid) <= 0:
-            return True
-        try:
-            os.kill(int(raw_pid), 0)
-        except ProcessLookupError:
-            continue
-        except (PermissionError, OSError):
-            return True
-        return True
-    return False
+    return any(_active_marker(path) for path in paths)
 
 
 class AudioOutputManager:
@@ -727,6 +725,7 @@ class AudioOutputManager:
         self._jack_status: Dict[str, Any] = parse_jack_state(None)
         self._last_jack_accessory: Optional[str] = None
         self._last_decision: Dict[str, Any] = {}
+        self._usb_session = None
         self._last_route: Dict[str, Any] = {}
         self._last_error: Optional[str] = None
         self._last_event: Optional[str] = None
@@ -872,6 +871,13 @@ class AudioOutputManager:
             if old_vol > 0:
                 old_vol = max(old_vol, 10)
         old_mute = bool(old.get("mute", False))
+        # Neither an explicit zero on the destination nor a silent previous
+        # output is missing data. Retain silence across headset changes.
+        if target.get("kind") in (KIND_USB, KIND_BLUETOOTH):
+            if target.get("volume_percent") == 0 or _volume_percent(old) == 0:
+                old_vol = 0
+        if target.get("kind") == KIND_USB:
+            old_mute = old_mute or bool((self._sink_by_name(target_name) or {}).get("mute"))
         if old_vol is not None:
             if self.backend.set_volume(target_name, old_vol):
                 notes.append("volume=%d%%" % old_vol)
@@ -889,11 +895,38 @@ class AudioOutputManager:
         if not target_name or not target.get("available"):
             return {"success": False, "error": "TARGET_UNAVAILABLE",
                     "detail": "selected output is no longer available"}
-        if target_name == prior_name:
+        if call_active():
+            return {"success": False, "error": "CALL_ACTIVE"}
+        entering_usb = target.get("kind") == KIND_USB and self._usb_session != target_name
+        if target.get("kind") != KIND_USB:
+            self._usb_session = None
+        if target_name == prior_name and not entering_usb:
             self._call_route_callback(target)
             return {"success": True, "changed": False, "sink": target_name,
                     "moved_streams": 0, "volume_notes": []}
+        if target.get("kind") == KIND_USB:
+            target_vol = target.get("volume_percent")
+            initial = min(20, target_vol) if target_vol is not None else 20
+            if not self.backend.set_volume(target_name, initial):
+                return {"success": False, "error": "USB_SAFE_VOLUME_FAILED",
+                        "detail": "refusing USB route without safe initial volume"}
         volume_notes = self._copy_volume_and_mute(prior_name, target)
+        if target.get("kind") == KIND_USB:
+            actual = next((x for x in self.backend.list_sinks() if _sink_name(x) == target_name), {})
+            channels = actual.get("volume") or {}
+            if (not isinstance(channels, dict) or not channels or
+                    any(not isinstance(c, dict) or type(c.get("value")) is not int or
+                        not 0 <= c["value"] <= round(initial * 65536 / 100)
+                        for c in channels.values()) or "mute copy failed" in volume_notes):
+                self.backend.set_muted(target_name, True)
+                return {"success": False, "error": "USB_LEVEL_UNCONFIRMED"}
+        if call_active():
+            return {"success": False, "error": "CALL_ACTIVE"}
+        if target_name == prior_name:
+            self._usb_session = target_name
+            self._call_route_callback(target)
+            return {"success": True, "changed": False, "sink": target_name,
+                    "moved_streams": 0, "volume_notes": volume_notes}
         if not self.backend.set_default(target_name):
             self._last_error = "pactl set-default-sink %s failed" % target_name
             return {"success": False, "error": "ROUTE_FAILED",
@@ -909,9 +942,12 @@ class AudioOutputManager:
                     "detail": self._last_error, "sink": target_name,
                     "readback": readback, "rollback": rollback,
                     "volume_notes": volume_notes}
+        self._usb_session = target_name if target.get("kind") == KIND_USB else None
         moved = 0
         move_errors: List[str] = []
         for index in self.backend.list_sink_inputs():
+            if call_active():
+                break
             if self.backend.move_sink_input(index, target_name):
                 moved += 1
             else:
@@ -938,6 +974,7 @@ class AudioOutputManager:
         # A live call owns the RDMA1/ABOX/codec route. Do not re-select,
         # unmute or move multimedia streams during it (USB hotplug included).
         if call_active():
+            self._last_route = {"success": False, "error": "CALL_ACTIVE"}
             self._last_decision = {
                 "reason_code": "call-active",
                 "reason": "telephony call active; multimedia routing deferred",
@@ -960,6 +997,7 @@ class AudioOutputManager:
                 except Exception as exc:  # noqa: BLE001 - a jack hook must not kill audio
                     self._last_error = "jack callback failed: %s" % exc
         if not self._backend_available:
+            self._usb_session = None
             self._endpoints = []
             self._default_name = None
             self._last_error = "PipeWire server is unavailable"
@@ -1004,6 +1042,13 @@ class AudioOutputManager:
                 self.prefs.save()
         current = self._find_endpoint(endpoints, node_name=default_name)
         current_id = current.get("stable_id") if current else None
+        if not any(e.get("node_name") == self._usb_session and e.get("available") for e in endpoints):
+            self._usb_session = None
+        if (current and current.get("kind") not in (KIND_USB, KIND_HDMI)
+                and any(e.get("kind") == KIND_USB and e.get("available") for e in endpoints)
+                and self._usb_session is None and self.prefs.fallback_id != current_id):
+            self.prefs.fallback_id = current_id
+            self.prefs.save()
         decision = choose_output(endpoints, self.prefs.mode, self.prefs.preferred_id,
                                  self.prefs.fallback_id, current_id)
         self._last_decision = {
@@ -1038,7 +1083,7 @@ class AudioOutputManager:
             self._default_name = self.backend.default_sink() or self._default_name
 
         current = self._find_endpoint(self._endpoints, node_name=self._default_name)
-        if current and current.get("kind") != KIND_HDMI:
+        if current and current.get("kind") not in (KIND_HDMI, KIND_USB):
             if self.prefs.fallback_id != current.get("stable_id"):
                 self.prefs.fallback_id = current.get("stable_id")
                 self.prefs.save()

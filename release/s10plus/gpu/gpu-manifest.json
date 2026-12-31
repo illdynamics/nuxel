@@ -264,7 +264,7 @@
       "kind": "diagnostic-helper",
       "mode": "0755",
       "required": true,
-      "sha256": "1b3f04becbb13ca90cbb3a8611d6a4cdb51159eee1f4862908ad739d9b905039",
+      "sha256": "a45b2791020057e29a1a75ef0a8b81e402a30732c053d16dd729a2ad8a99f408",
       "source": "nuxel-gpu-status"
     },
     {
@@ -272,7 +272,7 @@
       "kind": "session-script",
       "mode": "0755",
       "required": true,
-      "sha256": "252250c2a1318555ea2f73cc2a5a68877d2b1d5c0bba5d166c3ce86442f3d593",
+      "sha256": "b9838a5177694793794fbcf2e912a11dbb725fd6b38c54416b9d33725ffac315",
       "source": "nuxel-wayland-gpu-wrapper.sh"
     },
     {
@@ -280,7 +280,7 @@
       "kind": "session-script",
       "mode": "0755",
       "required": true,
-      "sha256": "32aae77da03de490c13893a172e7a3a9edca13620206cb1cc5cd3db2d8e337c1",
+      "sha256": "069427d979bca5707da9b189d31cf4b3a1195afe7e830431098a82c54c172182",
       "source": "nuxel-session.sh"
     }
   ],

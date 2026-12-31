@@ -1,0 +1,9 @@
+boot=b7027f27-55d0-4acd-9b78-6b4d45e81b0e isp=18d0e5e8c32470ec68e90c9860de5b807b73f92e11fa410fa8f835d1066b645f  /usr/libexec/nuxel/nuxel-isp
+a start=1798315207.226294174 node=54 serial=55 requested=1
+a end=1798315209.182290057 rc=0 eos=1 identity=0
+b start=1798315209.322586326 node=54 serial=55 requested=1
+b end=1798315229.507140850 rc=124 eos=0 identity=0
+c start=1798315229.650983773 node=54 serial=55 requested=60
+c end=1798315249.827086720 rc=124 eos=0 identity=0
+d start=1798315249.952295336 node=54 serial=55 requested=60
+d end=1798315270.116296052 rc=124 eos=0 identity=0

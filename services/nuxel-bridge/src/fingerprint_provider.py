@@ -161,6 +161,18 @@ class FingerprintProvider:
         self._recognition_active = False
         self._recognition_stopped = False
         self._recognition_progress = {"stage": "idle", "visual": "ready"}
+        import fingerprint_events
+        try:
+            previous = fingerprint_events.latest()
+            if previous:
+                self._recognition_operation_id = previous["operation_id"]
+                self._recognition_stopped = not (previous.get("stage") == "completed" and previous.get("matched") is True)
+                self._recognition_completed_at = previous.get("timestamp")
+                self._recognition_progress = {"stage": previous.get("error") or "recovered",
+                                              "visual": "unavailable"}
+        except OSError:
+            self._recognition_stopped = True
+            self._recognition_telemetry_failed = True
         self._recognition_ready = None
         self._ceremony: Optional[Dict[str, Any]] = None
         self._enroll_job: Optional[Dict[str, Any]] = None
@@ -564,12 +576,31 @@ class FingerprintProvider:
                                 if (enrolled_state and ready) else None),
                 "enrolled_state_source": (enrolled_state.get("source")
                                           if (enrolled_state and ready) else None),
+                # Slot inventory (secure per-finger template enumeration) is not
+                # yet implemented by the native driver: the reverse-engineered
+                # Control_OP enumerate opcode is unverified, so the normal-world
+                # client cannot list the TEE template set. An empty array here
+                # means "not enumerated", NOT "no fingers enrolled": a verified
+                # secure enrollment (enrolled=true above) is a separate,
+                # authoritative status from the TEE's own ENROLL_SUCCESS.
                 "slots": [],
+                "slots_inventory": {
+                    "available": False,
+                    "reason": "secure_slot_enumeration_not_implemented",
+                    "note": ("The enrolled flag above is derived from a verified "
+                             "Secure-World enrollment marker; slot enumeration "
+                             "(Control_OP enumerate) is not yet reverse-engineered, "
+                             "so the per-slot template set is not reportable yet."),
+                },
                 "enrollment_supported": bool(ready),
                 "enrollment_requires": "verified_secure_provider+owner_authorization+pin_fallback",
                 "match_supported": False,
                 "deletion_supported": False,
-                "test_supported": False,
+                "test_supported": bool(ready),
+                "test_requires": "owner_credential+firmware_authorization",
+                "test_non_unlocking": True,
+                "replacement_supported": False,
+                "replacement_detail": "Enrollment is available; secure slot replacement/deletion is not implemented.",
                 # Production unlock stays disabled during the enrollment
                 # window: the owner still has to enroll and then explicitly
                 # enable unlock; no fingerprint unlock is claimed here.
@@ -946,6 +977,20 @@ class FingerprintProvider:
                     pass
             return {"success": True, "cancelled": True}
 
+    def _recognition_event(self, stage, **fields):
+        # A progress callback must never manufacture durable evidence for a
+        # recognition operation that was never submitted.  test/offline
+        # callers can drive _recognition_line directly; without the real
+        # submitted operation ID, ignore the observation.
+        operation_id = getattr(self, "_recognition_operation_id", None)
+        if not isinstance(operation_id, str) or not operation_id:
+            return
+        import fingerprint_events
+        try:
+            fingerprint_events.append(operation_id, stage, **fields)
+        except (OSError, ValueError):
+            self._recognition_telemetry_failed = True
+
     def test(self, unlock: bool = False, credential: Any = None,
              wait_s: float = 60.0) -> Dict[str, Any]:
         if unlock:
@@ -959,22 +1004,48 @@ class FingerprintProvider:
                 return {"success": False, "matched": False, "authenticated": False,
                         "error": "authorization_stopped",
                         "detail": "A previous authorization failed or was ambiguous. Further attempts are stopped."}
+            self._recognition_operation_id = secrets.token_hex(16)
+            self._recognition_started_at = time.time()
+            self._recognition_completed_at = None
+            self._recognition_telemetry_failed = False
+            self._recognition_event("submitted")
             self._recognition_active = True
             self._recognition_ready = None
             self._cancel_event = threading.Event()
             self._recognition_progress = {"stage": "authorization", "visual": "waiting"}
         try:
-            result = self._test_once(unlock, credential, wait_s)
-            if self._cancel_event.is_set():
-                result = {"success": False, "matched": False, "authenticated": False,
-                          "error": "cancelled"}
+            if self._recognition_telemetry_failed:
+                # A telemetry failure is fail-closed but must retain the full
+                # non-authenticating result shape expected by callers.  It is
+                # terminal for this provider instance; no native operation is
+                # authorized after the durable event stream became unavailable.
+                self._recognition_stopped = True
+                result = {"success": False, "matched": False,
+                          "authenticated": False, "non_unlocking": True,
+                          "error": "telemetry_unavailable"}
+            else:
+                try:
+                    result = self._test_once(unlock, credential, wait_s)
+                except Exception:
+                    result = {"success": False, "matched": False,
+                              "authenticated": False, "error": "unexpected_exception"}
             with self._lock:
+                if self._cancel_event.is_set():
+                    result = {"success": False, "matched": False, "authenticated": False,
+                              "error": "cancelled"}
+                if result.get("matched") is not True:
+                    self._recognition_stopped = True
                 self._recognition_progress = {
                     "stage": "matched" if result.get("matched") else result.get("error", "failed"),
                     "visual": "matched" if result.get("matched") else (
                         "cancelled" if result.get("error") == "cancelled" else "unavailable"),
                     "detail": result.get("detail", ""),
                 }
+            result["operation_id"] = self._recognition_operation_id
+            self._recognition_event("completed", error=result.get("error"),
+                                    code=result.get("code"), matched=result.get("matched") is True,
+                                    diagnostic=result.get("diagnostic"))
+            self._recognition_completed_at = time.time()
             return result
         finally:
             credential = ""
@@ -986,6 +1057,10 @@ class FingerprintProvider:
         with self._lock:
             return {"success": True, "active": self._recognition_active,
                     "stopped": self._recognition_stopped,
+                    "operation_id": getattr(self, "_recognition_operation_id", None),
+                    "started_at": getattr(self, "_recognition_started_at", None),
+                    "completed_at": getattr(self, "_recognition_completed_at", None),
+                    "telemetry_failed": getattr(self, "_recognition_telemetry_failed", False),
                     **self._recognition_progress}
 
     def _recognition_line(self, line: str) -> None:
@@ -995,12 +1070,15 @@ class FingerprintProvider:
             if not self._recognition_active or self._cancel_event.is_set():
                 return
             if line.startswith("bauth_identify_init "):
-                fields = dict(kv.split("=", 1) for kv in line.split() if "=" in kv)
-                if (_hex_u32(fields.get("result")) == 0
-                        and _hex_u32(fields.get("origin")) == 4
-                        and _hex_u32(fields.get("status2")) == 0):
+                from native_tee_backend import trusted_identify_reply
+                if trusted_identify_reply(line, "bauth_identify_init"):
+                    self._recognition_event("initialization_succeeded")
                     self._recognition_progress = {"stage": "waiting", "visual": "waiting"}
+                else:
+                    self._recognition_event("initialization_failed")
             elif line.startswith("TOUCH pass=") and self._recognition_progress.get("stage") in ("waiting", "acquisition"):
+                if self._recognition_progress.get("stage") != "acquisition":
+                    self._recognition_event("acquisition")
                 self._recognition_progress = {"stage": "acquisition", "visual": "acquiring"}
 
     def _test_once(self, unlock: bool = False, credential: Any = None,
@@ -1032,7 +1110,9 @@ class FingerprintProvider:
         nonce = secrets.token_hex(16)
         try:
             auth = native.fingerprint_authorize_identify(credential)
-            if not isinstance(auth, dict) or not auth.get("success"):
+            self._recognition_event("authorization_succeeded" if isinstance(auth, dict) and auth.get("success") is True
+                                    else "authorization_failed")
+            if not isinstance(auth, dict) or auth.get("success") is not True:
                 self._recognition_stopped = True
                 return {"success": False, "matched": False, "authenticated": False,
                         "error": "authorization_failed",
@@ -1053,30 +1133,38 @@ class FingerprintProvider:
             self._recognition_stopped = True
             return {"success": False, "matched": False, "authenticated": False,
                     "error": "untrusted_result"}
-        matched = (bool(r.get("success")) and bool(r.get("matched"))
-                   and r.get("code") == 0
-                   and r.get("nonce") == nonce)
-        # A synthetic/forged dict lacking the native driver's own TA success
-        # marker cannot establish a match.  Require both Secure-World replies
-        # (init + final) to be origin 4 and status 0, not just a bare marker.
-        detail = str(r.get("detail") or "")
-        lines = detail.splitlines()
-        from native_tee_backend import trusted_identify_reply
-        if matched and (
-                "MATCH_SUCCESS" not in lines
-                or not any(trusted_identify_reply(line, "bauth_identify_init") for line in lines)
-                or not any(trusted_identify_reply(line, "bauth_identify_final") for line in lines)):
-            matched = False
+        from native_tee_backend import identify_sequence_ok
+        if self._cancel_event.is_set():
+            return {"success": False, "matched": False, "authenticated": False,
+                    "error": "cancelled"}
+        matched = (r.get("success") is True and r.get("matched") is True
+                   and type(r.get("code")) is int and r["code"] == 0
+                   and r.get("nonce") == nonce and isinstance(r.get("detail"), str)
+                   and identify_sequence_ok(r["detail"]))
         if not matched and r.get("error") != "no_match":
             self._recognition_stopped = True
+        # When the native identify path already returned a precise sanitized
+        # detail (an identify_refused word, or a structured {error, reply}
+        # carrying the TA result/origin/status2), surface it rather than
+        # collapsing every failure to a bare error string. This lets the UI
+        # distinguish authorization vs transport vs recognition failures 1:1.
+        native_detail = r.get("detail") if isinstance(r.get("detail"), (str, dict)) else None
+        if matched:
+            rdetail = "Secure-world match confirmed (non-unlocking diagnostic)."
+        elif isinstance(native_detail, dict):
+            rdetail = json.dumps(native_detail, sort_keys=True)
+        elif native_detail and native_detail != r.get("error"):
+            rdetail = native_detail
+        else:
+            rdetail = r.get("error", "untrusted_result")
         return {"success": matched, "matched": matched,
                 # NEVER an unlock authentication, even on a true match.
                 "authenticated": False,
                 "non_unlocking": True,
                 "error": None if matched else r.get("error", "untrusted_result"),
                 "code": r.get("code"),
-                "detail": "Secure-world match confirmed (non-unlocking diagnostic)."
-                          if matched else r.get("error", "untrusted_result")}
+                "diagnostic": r.get("diagnostic"),
+                "detail": rdetail}
 
 
 _PROVIDER: Optional[FingerprintProvider] = None
@@ -1111,6 +1199,12 @@ def handle(verb: str, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]
     if verb in ("enrollment-status", "enrollment-progress", "enrollment-wait"):
         return p.enrollment_status(str(params.get("job_id") or ""))
     if verb == "recognition-status":
+        if params.get("observation") in ("verify_clicked", "monitor_probe"):
+            import fingerprint_events
+            try:
+                fingerprint_events.append(secrets.token_hex(16), params["observation"])
+            except (OSError, ValueError):
+                return {"success": False, "error": "telemetry_unavailable"}
         return p.recognition_status()
     if verb == "cancel":
         return p.cancel()

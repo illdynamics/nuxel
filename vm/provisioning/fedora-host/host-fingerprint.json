@@ -1,0 +1,47 @@
+{
+  "architecture": "x86_64",
+  "captured_utc": "2026-12-31T15:12:46.862377+00:00",
+  "cpu": {
+    "logical_cpus": 16,
+    "model": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz"
+  },
+  "display_hostname_in_repo": false,
+  "gpu": {
+    "compute_capability": "8.6",
+    "count": 1,
+    "driver": "580.142",
+    "model": "GeForce RTX 3060 Laptop GPU",
+    "vendor": "NVIDIA",
+    "vram_mib": 6144
+  },
+  "host_role": "fedora-engineering-laptop",
+  "kernel_running": "6.17.1-300.fc43.x86_64",
+  "memory": {
+    "total_bytes": 33376059392
+  },
+  "os": {
+    "CPE_NAME": "cpe:/o:fedoraproject:fedora:43",
+    "NAME": "Fedora Linux",
+    "PRETTY_NAME": "Fedora Linux 43 (Workstation Edition)",
+    "VERSION_ID": "43"
+  },
+  "privacy": "Hostname, /proc load average, private registry UUIDs/MACs and all raw home paths remain in the private vault only.",
+  "schema_version": 1,
+  "source_host": "fedora",
+  "storage_root": {
+    "filesystem": "xfs",
+    "size": "464G",
+    "source": "/dev/mapper/vg-lv",
+    "used_percent_at_capture": 93
+  },
+  "virtualization": {
+    "binfmt_qemu_aarch64": "enabled",
+    "docker": "29.10.1",
+    "libvirt": "absent",
+    "podman": "5.8.9",
+    "qemu_system": "absent",
+    "qemu_user_static": "10.1.5",
+    "vagrant": "2.4.9",
+    "virtualbox": "7.2.22"
+  }
+}

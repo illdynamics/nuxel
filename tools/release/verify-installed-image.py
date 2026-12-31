@@ -152,7 +152,8 @@ def main(argv=None) -> int:
     expected = expected if expected.startswith("v") else "v" + expected
     if (manifest.get("source", {}).get("repository_version") != expected or
             manifest.get("ci_built_image", {}).get("release") != expected or
-            manifest.get("ci_built_image", {}).get("asset") != "nuxel-%s-s10plus.tar.gz" % expected):
+            manifest.get("ci_built_image", {}).get("asset") not in
+            ("nuxel-%s-beyond2lte.tar.gz" % expected, "nuxel-%s-s10plus.tar.gz" % expected)):
         return fail("capture/rebuilt-image version differs from " + expected)
     source = manifest.get("source", {})
     if (args.expected_version is None or "installed_version" in source) and source.get("installed_version") != expected:
@@ -220,7 +221,7 @@ def main(argv=None) -> int:
                 "kernel=%s ramdisk=%s tags=%s" % (hex(kernel_addr), hex(ramdisk_addr), hex(struct.unpack_from("<I", image, 32)[0])))
     cmdline = image[64:576].split(b"\0", 1)[0].split()
     device_args = [arg for arg in cmdline if arg.startswith(b"nuxel.device=")]
-    ok &= check("cmdline names only nuxel.device=s10plus", device_args == [b"nuxel.device=s10plus"])
+    ok &= check("cmdline selects only beyond2lte", device_args in ([b"nuxel.device=beyond2lte"], [b"nuxel.device=s10plus"]))
     ok &= check("ramdisk is nonempty", ramdisk_bytes > 0)
 
     kernel_off = page_size

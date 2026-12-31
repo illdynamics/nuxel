@@ -1,10 +1,10 @@
 // Nuxel Calculator service worker - cache-first (the app is fully offline).
-const CACHE_NAME = 'nuxel-recorder-v4-perf11';
+const CACHE_NAME = 'nuxel-recorder-v6-usbc-r6';
 const ASSETS = [
   './',
   './index.html',
   './css/recorder.css?v=p36502',
-  './js/recorder.js?v=perf11',
+  './js/recorder.js?v=usbc-r6',
   './manifest.json',
   '../../nuxel-common/bridge.js',
   './js/recorder-wav.js',

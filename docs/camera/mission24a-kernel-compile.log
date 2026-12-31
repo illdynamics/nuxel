@@ -1,0 +1,413 @@
++ NUXEL=/Users/wicked/x/nuxel-cam-m24
++ KSRC=/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src
++ KOUT=/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out
++ mkdir -p /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out
++ bash /Users/wicked/x/nuxel-cam-m24/tools/kernel-relax-werror.sh /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src
+[relax-werror] stripped hard-coded -Werror from 0 Makefile(s)
+++ uname -s
++ '[' Darwin = Darwin ']'
++ bash /Users/wicked/x/nuxel-cam-m24/tools/kernel-case-collision-fix.sh /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src
+[case-collision] fixed=0
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0001-nuxel-phone-features.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0003-nuxel-initramfs-delivery-diagnostics.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0003-nuxel-initramfs-delivery-diagnostics.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0003-nuxel-initramfs-delivery-diagnostics.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0003-nuxel-initramfs-delivery-diagnostics.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0004-nuxel-abox-boot-done-and-bt-hciuart.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0004-nuxel-abox-boot-done-and-bt-hciuart.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0004-nuxel-abox-boot-done-and-bt-hciuart.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0004-nuxel-abox-boot-done-and-bt-hciuart.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0005-nuxel-udmabuf-kbase-buffers.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0005-nuxel-udmabuf-kbase-buffers.patch
++ req=0
++ '[' -f /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0005-nuxel-udmabuf-kbase-buffers.patch.required ']'
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0005-nuxel-udmabuf-kbase-buffers.patch
++ '[' 0 = 1 ']'
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0006-sec-ts-lpm-bind.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0006-sec-ts-lpm-bind.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0006-sec-ts-lpm-bind.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0006-sec-ts-lpm-bind.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0007-nuxel-sec-nfc-nci-transport.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0007-nuxel-sec-nfc-nci-transport.patch
++ req=0
++ '[' -f /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0007-nuxel-sec-nfc-nci-transport.patch.required ']'
++ req=1
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0007-nuxel-sec-nfc-nci-transport.patch
++ '[' 1 = 1 ']'
+++ basename /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0007-nuxel-sec-nfc-nci-transport.patch
++ echo 'REQUIRED_FAIL 0007-nuxel-sec-nfc-nci-transport.patch'
+REQUIRED_FAIL 0007-nuxel-sec-nfc-nci-transport.patch
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0007-sec-nfc-class-name.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0007-sec-nfc-class-name.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0007-sec-nfc-class-name.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0007-sec-nfc-class-name.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0008-mfc-firmware-fail-closed.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0008-mfc-firmware-fail-closed.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0008-mfc-firmware-fail-closed.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0008-mfc-firmware-fail-closed.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0008-nuxel-userns-flatpak.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0008-nuxel-userns-flatpak.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0008-nuxel-userns-flatpak.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0008-nuxel-userns-flatpak.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0009-nuxel-statx-mnt-id.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0009-nuxel-statx-mnt-id.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0009-nuxel-statx-mnt-id.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0009-nuxel-statx-mnt-id.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0010-nuxel-dp-shadow-timeout-recovery.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0010-nuxel-dp-shadow-timeout-recovery.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0010-nuxel-dp-shadow-timeout-recovery.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0010-nuxel-dp-shadow-timeout-recovery.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0011-nuxel-usb-ncm-lifecycle.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0011-nuxel-usb-ncm-lifecycle.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0011-nuxel-usb-ncm-lifecycle.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0011-nuxel-usb-ncm-lifecycle.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0014-nuxel-ucount-inc-user-namespaces-fix.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0014-nuxel-ucount-inc-user-namespaces-fix.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0014-nuxel-ucount-inc-user-namespaces-fix.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0014-nuxel-ucount-inc-user-namespaces-fix.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0016-nuxel-chroot-false-positive-userns.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0016-nuxel-chroot-false-positive-userns.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0016-nuxel-chroot-false-positive-userns.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0016-nuxel-chroot-false-positive-userns.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0017-nuxel-sec-nfc-ese-gate.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0017-nuxel-sec-nfc-ese-gate.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0017-nuxel-sec-nfc-ese-gate.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0017-nuxel-sec-nfc-ese-gate.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0018-nuxel-sec-nfc-force-clk.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0018-nuxel-sec-nfc-force-clk.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0018-nuxel-sec-nfc-force-clk.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0018-nuxel-sec-nfc-force-clk.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0019-nuxel-sec-nfc-clk-hold-session.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0019-nuxel-sec-nfc-clk-hold-session.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0019-nuxel-sec-nfc-clk-hold-session.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0019-nuxel-sec-nfc-clk-hold-session.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0020-nuxel-ssp-hub-power-and-pm.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0020-nuxel-ssp-hub-power-and-pm.patch
++ req=0
++ '[' -f /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0020-nuxel-ssp-hub-power-and-pm.patch.required ']'
++ req=1
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0020-nuxel-ssp-hub-power-and-pm.patch
++ '[' 1 = 1 ']'
+++ basename /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0020-nuxel-ssp-hub-power-and-pm.patch
++ echo 'REQUIRED_FAIL 0020-nuxel-ssp-hub-power-and-pm.patch'
+REQUIRED_FAIL 0020-nuxel-ssp-hub-power-and-pm.patch
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0021-nuxel-s3nrn82-nci-read-and-strap.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0021-nuxel-s3nrn82-nci-read-and-strap.patch
++ req=0
++ '[' -f /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0021-nuxel-s3nrn82-nci-read-and-strap.patch.required ']'
++ req=1
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0021-nuxel-s3nrn82-nci-read-and-strap.patch
++ '[' 1 = 1 ']'
+++ basename /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0021-nuxel-s3nrn82-nci-read-and-strap.patch
++ echo 'REQUIRED_FAIL 0021-nuxel-s3nrn82-nci-read-and-strap.patch'
+REQUIRED_FAIL 0021-nuxel-s3nrn82-nci-read-and-strap.patch
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0022-nuxel-fimc-is-linux-firmware-paths.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0022-nuxel-fimc-is-linux-firmware-paths.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0022-nuxel-fimc-is-linux-firmware-paths.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0022-nuxel-fimc-is-linux-firmware-paths.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0023-nuxel-nfc-fw-sha1-stack-safe.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0023-nuxel-nfc-fw-sha1-stack-safe.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0023-nuxel-nfc-fw-sha1-stack-safe.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0023-nuxel-nfc-fw-sha1-stack-safe.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0023-nuxel-ssp-native-bringup-reconciled.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0023-nuxel-ssp-native-bringup-reconciled.patch
++ req=0
++ '[' -f /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0023-nuxel-ssp-native-bringup-reconciled.patch.required ']'
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0023-nuxel-ssp-native-bringup-reconciled.patch
++ '[' 0 = 1 ']'
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0024-nuxel-userns-clone-sysctl-register.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0024-nuxel-userns-clone-sysctl-register.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0024-nuxel-userns-clone-sysctl-register.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0024-nuxel-userns-clone-sysctl-register.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0025-nuxel-ssp-rail-force-coldcycle.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0025-nuxel-ssp-rail-force-coldcycle.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0025-nuxel-ssp-rail-force-coldcycle.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0025-nuxel-ssp-rail-force-coldcycle.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0026-nuxel-ssp-phase1-romsync.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0026-nuxel-ssp-phase1-romsync.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0026-nuxel-ssp-phase1-romsync.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0026-nuxel-ssp-phase1-romsync.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0027-nuxel-ssp-kernel-firmware-download.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0027-nuxel-ssp-kernel-firmware-download.patch
++ req=0
++ '[' -f /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0027-nuxel-ssp-kernel-firmware-download.patch.required ']'
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0027-nuxel-ssp-kernel-firmware-download.patch
++ '[' 0 = 1 ']'
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0028-nuxel-vgem-render-node.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0028-nuxel-vgem-render-node.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0028-nuxel-vgem-render-node.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0028-nuxel-vgem-render-node.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0029-nuxel-kbase-import-instrumentation.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0029-nuxel-kbase-import-instrumentation.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0029-nuxel-kbase-import-instrumentation.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0029-nuxel-kbase-import-instrumentation.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0030-nuxel-decon-persistent-fbdev-backing.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0030-nuxel-decon-persistent-fbdev-backing.patch
++ req=0
++ '[' -f /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0030-nuxel-decon-persistent-fbdev-backing.patch.required ']'
++ req=1
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0030-nuxel-decon-persistent-fbdev-backing.patch
++ '[' 1 = 1 ']'
+++ basename /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0030-nuxel-decon-persistent-fbdev-backing.patch
++ echo 'REQUIRED_FAIL 0030-nuxel-decon-persistent-fbdev-backing.patch'
+REQUIRED_FAIL 0030-nuxel-decon-persistent-fbdev-backing.patch
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0031-nuxel-decon-udmabuf-iovmm-map-fix.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0031-nuxel-decon-udmabuf-iovmm-map-fix.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0031-nuxel-decon-udmabuf-iovmm-map-fix.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0031-nuxel-decon-udmabuf-iovmm-map-fix.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0032-nuxel-decon-complete-iovmm-lifetime.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0032-nuxel-decon-complete-iovmm-lifetime.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0032-nuxel-decon-complete-iovmm-lifetime.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0032-nuxel-decon-complete-iovmm-lifetime.patch
++ continue
++ for p in '$NUXEL/kernel/s10plus/patches/*.patch'
++ grep -qE '^# STUB([[:space:]]|$)' /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0033-nuxel-s3nrn82-nci-wake-and-reinit.patch
++ git -C /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src apply --reverse --check /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0033-nuxel-s3nrn82-nci-wake-and-reinit.patch
++ echo 'ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0033-nuxel-s3nrn82-nci-wake-and-reinit.patch'
+ALREADY /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/patches/0033-nuxel-s3nrn82-nci-wake-and-reinit.patch
++ continue
++ python3 /Users/wicked/x/nuxel-cam-m24/tools/s10plus/camera-stage-kernel.py --tree /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src --drivers /Users/wicked/x/nuxel-cam-m24/drivers/s10-camera-v4l2
+CAMERA_SOURCE_STAGED: 11 files; no hardware action
++ cd /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src
++ make O=/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- exynos9820-beyond2lte_defconfig
+  GEN     ./Makefile
+#
+# configuration written to .config
+#
++ cp /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config.pre-camera
++ for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MUX_GPIO=m
++ k=MEDIA_CONTROLLER
++ v=y
++ [[ y = m ]]
++ /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/scripts/config --file /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config --set-val MEDIA_CONTROLLER y
++ for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MUX_GPIO=m
++ k=VIDEO_V4L2_SUBDEV_API
++ v=y
++ [[ y = m ]]
++ /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/scripts/config --file /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config --set-val VIDEO_V4L2_SUBDEV_API y
++ for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MUX_GPIO=m
++ k=V4L2_FWNODE
++ v=m
++ [[ m = m ]]
++ [[ V4L2_FWNODE != VIDEO_S10_CAMERA ]]
++ grep -qx CONFIG_V4L2_FWNODE=y /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config.pre-camera
++ /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/scripts/config --file /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config --set-val V4L2_FWNODE m
++ for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MUX_GPIO=m
++ k=VIDEOBUF2_DMA_CONTIG
++ v=m
++ [[ m = m ]]
++ [[ VIDEOBUF2_DMA_CONTIG != VIDEO_S10_CAMERA ]]
++ grep -qx CONFIG_VIDEOBUF2_DMA_CONTIG=y /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config.pre-camera
++ /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/scripts/config --file /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config --set-val VIDEOBUF2_DMA_CONTIG m
++ for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MUX_GPIO=m
++ k=VIDEO_S10_CAMERA
++ v=m
++ [[ m = m ]]
++ [[ VIDEO_S10_CAMERA != VIDEO_S10_CAMERA ]]
++ /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/scripts/config --file /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config --set-val VIDEO_S10_CAMERA m
++ for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MUX_GPIO=m
++ k=MUX_GPIO
++ v=m
++ [[ m = m ]]
++ [[ MUX_GPIO != VIDEO_S10_CAMERA ]]
++ grep -qx CONFIG_MUX_GPIO=y /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config.pre-camera
++ /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/scripts/config --file /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config --set-val MUX_GPIO m
++ make O=/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- olddefconfig
++ python3 /Users/wicked/x/nuxel-cam-m24/tools/s10plus/camera-stage-kernel.py --verify-config /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config --baseline /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out/.config.pre-camera
+CAMERA_CONFIG_DELTA_OK: MEDIA_CONTROLLER, MULTIPLEXER, MUX_GPIO, V4L2_FWNODE, VIDEOBUF2_DMA_CONTIG, VIDEO_S10_CAMERA, VIDEO_V4L2_SUBDEV_API
++ make O=/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- prepare
+  GEN     ./Makefile
+scripts/kconfig/conf  --silentoldconfig Kconfig
+  CHK     include/config/kernel.release
+  UPD     include/config/kernel.release
+  Using /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src as source for kernel
+  GEN     ./Makefile
+  WRAP    arch/arm64/include/generated/uapi/asm/errno.h
+  WRAP    arch/arm64/include/generated/uapi/asm/ioctl.h
+  WRAP    arch/arm64/include/generated/uapi/asm/ioctls.h
+  WRAP    arch/arm64/include/generated/uapi/asm/ipcbuf.h
+  WRAP    arch/arm64/include/generated/uapi/asm/kvm_para.h
+  WRAP    arch/arm64/include/generated/uapi/asm/mman.h
+  WRAP    arch/arm64/include/generated/uapi/asm/msgbuf.h
+  WRAP    arch/arm64/include/generated/uapi/asm/poll.h
+  WRAP    arch/arm64/include/generated/uapi/asm/resource.h
+  WRAP    arch/arm64/include/generated/uapi/asm/sembuf.h
+  WRAP    arch/arm64/include/generated/uapi/asm/shmbuf.h
+  WRAP    arch/arm64/include/generated/uapi/asm/socket.h
+  WRAP    arch/arm64/include/generated/uapi/asm/sockios.h
+  WRAP    arch/arm64/include/generated/uapi/asm/swab.h
+  WRAP    arch/arm64/include/generated/uapi/asm/termbits.h
+  WRAP    arch/arm64/include/generated/uapi/asm/termios.h
+  WRAP    arch/arm64/include/generated/uapi/asm/types.h
+  WRAP    arch/arm64/include/generated/asm/bugs.h
+  WRAP    arch/arm64/include/generated/asm/clkdev.h
+  WRAP    arch/arm64/include/generated/asm/delay.h
+  WRAP    arch/arm64/include/generated/asm/div64.h
+  WRAP    arch/arm64/include/generated/asm/dma.h
+  WRAP    arch/arm64/include/generated/asm/dma-contiguous.h
+  WRAP    arch/arm64/include/generated/asm/early_ioremap.h
+  WRAP    arch/arm64/include/generated/asm/emergency-restart.h
+  WRAP    arch/arm64/include/generated/asm/hw_irq.h
+  WRAP    arch/arm64/include/generated/asm/irq_regs.h
+  WRAP    arch/arm64/include/generated/asm/kdebug.h
+  WRAP    arch/arm64/include/generated/asm/kmap_types.h
+  WRAP    arch/arm64/include/generated/asm/local.h
+  WRAP    arch/arm64/include/generated/asm/local64.h
+  WRAP    arch/arm64/include/generated/asm/mcs_spinlock.h
+  WRAP    arch/arm64/include/generated/asm/mm-arch-hooks.h
+  WRAP    arch/arm64/include/generated/asm/msi.h
+  WRAP    arch/arm64/include/generated/asm/preempt.h
+  WRAP    arch/arm64/include/generated/asm/rwsem.h
+  WRAP    arch/arm64/include/generated/asm/segment.h
+  WRAP    arch/arm64/include/generated/asm/serial.h
+  WRAP    arch/arm64/include/generated/asm/set_memory.h
+  WRAP    arch/arm64/include/generated/asm/sizes.h
+  WRAP    arch/arm64/include/generated/asm/switch_to.h
+  WRAP    arch/arm64/include/generated/asm/trace_clock.h
+  WRAP    arch/arm64/include/generated/asm/unaligned.h
+  WRAP    arch/arm64/include/generated/asm/user.h
+  WRAP    arch/arm64/include/generated/asm/vga.h
+  WRAP    arch/arm64/include/generated/asm/xor.h
+  CHK     include/generated/uapi/linux/version.h
+  UPD     include/generated/uapi/linux/version.h
+  CHK     include/generated/utsrelease.h
+  UPD     include/generated/utsrelease.h
+  HOSTCC  scripts/basic/bin2c
+  CC      kernel/bounds.s
+  CHK     include/generated/bounds.h
+  UPD     include/generated/bounds.h
+  CHK     include/generated/timeconst.h
+  UPD     include/generated/timeconst.h
+  CC      arch/arm64/kernel/asm-offsets.s
+  CHK     include/generated/asm-offsets.h
+  UPD     include/generated/asm-offsets.h
+  CALL    /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/scripts/checksyscalls.sh
+  LDS     arch/arm64/kernel/vdso/vdso.lds
+  VDSOA   arch/arm64/kernel/vdso/gettimeofday.o
+  VDSOA   arch/arm64/kernel/vdso/note.o
+  VDSOA   arch/arm64/kernel/vdso/sigreturn.o
+  VDSOL   arch/arm64/kernel/vdso/vdso.so.dbg
+  VDSOSYM include/generated/vdso-offsets.h
++ make O=/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/out ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu- 'HOSTCFLAGS=-I/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/arch/arm64/include/uapi -I/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/uapi' -j8 M=drivers/media/platform/s10-camera-v4l2
+
+  WARNING: Symbol version dump ./Module.symvers
+           is missing; modules will have no dependencies and modversions.
+
+  AR      drivers/media/platform/s10-camera-v4l2/built-in.o
+  CC [M]  drivers/media/platform/s10-camera-v4l2/exynos9820-csis.o
+  CC [M]  drivers/media/platform/s10-camera-v4l2/s5k-cis.o
+  CC [M]  drivers/media/platform/s10-camera-v4l2/ak7374.o
+  CC [M]  drivers/media/platform/s10-camera-v4l2/s10-isppre-hold.o
+In file included from /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/asm-generic/bug.h:16,
+                 from /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/arch/arm64/include/asm/bug.h:37,
+                 from /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/bug.h:5,
+                 from /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/bitfield.h:18,
+                 from /Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/drivers/media/platform/s10-camera-v4l2/exynos9820-csis.c:15:
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/drivers/media/platform/s10-camera-v4l2/exynos9820-csis.c: In function 'csis_settle_for':
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:809:23: warning: comparison of distinct pointer types lacks a cast [-Wcompare-distinct-pointer-types]
+  809 |         (void) (&max1 == &max2);                        \
+      |                       ^~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:791:9: note: in definition of macro '__min'
+  791 |         t1 min1 = (x);                                  \
+      |         ^~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:857:28: note: in expansion of macro 'min'
+  857 | #define clamp(val, lo, hi) min((typeof(val))max(val, lo), hi)
+      |                            ^~~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:818:9: note: in expansion of macro '__max'
+  818 |         __max(typeof(x), typeof(y),                     \
+      |         ^~~~~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:857:45: note: in expansion of macro 'max'
+  857 | #define clamp(val, lo, hi) min((typeof(val))max(val, lo), hi)
+      |                                             ^~~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/drivers/media/platform/s10-camera-v4l2/exynos9820-csis.c:584:17: note: in expansion of macro 'clamp'
+  584 |         speed = clamp(roundup(speed, 10), CSIS_SETTLE_MIN_RATE, CSIS_SETTLE_MAX_RATE);
+      |                 ^~~~~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:809:23: warning: comparison of distinct pointer types lacks a cast [-Wcompare-distinct-pointer-types]
+  809 |         (void) (&max1 == &max2);                        \
+      |                       ^~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:791:20: note: in definition of macro '__min'
+  791 |         t1 min1 = (x);                                  \
+      |                    ^
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:857:28: note: in expansion of macro 'min'
+  857 | #define clamp(val, lo, hi) min((typeof(val))max(val, lo), hi)
+      |                            ^~~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:818:9: note: in expansion of macro '__max'
+  818 |         __max(typeof(x), typeof(y),                     \
+      |         ^~~~~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:857:45: note: in expansion of macro 'max'
+  857 | #define clamp(val, lo, hi) min((typeof(val))max(val, lo), hi)
+      |                                             ^~~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/drivers/media/platform/s10-camera-v4l2/exynos9820-csis.c:584:17: note: in expansion of macro 'clamp'
+  584 |         speed = clamp(roundup(speed, 10), CSIS_SETTLE_MIN_RATE, CSIS_SETTLE_MAX_RATE);
+      |                 ^~~~~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:793:23: warning: comparison of distinct pointer types lacks a cast [-Wcompare-distinct-pointer-types]
+  793 |         (void) (&min1 == &min2);                        \
+      |                       ^~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:802:9: note: in expansion of macro '__min'
+  802 |         __min(typeof(x), typeof(y),                     \
+      |         ^~~~~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/include/linux/kernel.h:857:28: note: in expansion of macro 'min'
+  857 | #define clamp(val, lo, hi) min((typeof(val))max(val, lo), hi)
+      |                            ^~~
+/Users/wicked/x/nuxel-cam-m24/kernel/s10plus/.build/src/drivers/media/platform/s10-camera-v4l2/exynos9820-csis.c:584:17: note: in expansion of macro 'clamp'
+  584 |         speed = clamp(roundup(speed, 10), CSIS_SETTLE_MIN_RATE, CSIS_SETTLE_MAX_RATE);
+      |                 ^~~~~
+/bin/sh: scripts/genksyms/genksyms: No such file or directory
+make[2]: *** [drivers/media/platform/s10-camera-v4l2/s5k-cis.o] Error 1
+make[1]: *** [_module_drivers/media/platform/s10-camera-v4l2] Error 2
+make: *** [sub-make] Error 2
++ exit 15

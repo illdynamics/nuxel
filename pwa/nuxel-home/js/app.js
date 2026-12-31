@@ -239,6 +239,7 @@ class NuxelHome {
         this._suppressBackUntil = 0;
         this._backBusy = false;
         this._backRequestId = 0;
+        this._suspendNonce = 0;
         this._backApplyGeneration = 0;
         this._pwaBackStrikes = 0;
         this._fgInvisibleCount = 0;
@@ -490,6 +491,45 @@ class NuxelHome {
         } catch (e) { /* a cross-origin or torn-down frame is ignored */ }
     }
 
+    _retireCameraPreviewAfterSuspend(app, frame) {
+        // WebKit can keep the multipart preview request alive after the iframe
+        // clears its image URL.  Home owns this background event, but the
+        // iframe must first process nuxel:suspend (suspended=true / stopStream)
+        // or a stale policy tick could re-attach the preview after the helper
+        // was retired.  The Camera Web app acknowledges suspend with a nonce;
+        // retire only after the ack (bounded), then kill the MJPEG helper.
+        if (!app || app.id !== 'org.nuxel.CameraPWA') return;
+        const retire = () => {
+            this._httpBridge('POST', '/api/v1/camera/live/retire-home',
+                { app_id: 'org.nuxel.Home' }, 4000).then(result => {
+                if (!result || result.success !== true)
+                    this._inputTrace('camera-preview-retire failed');
+            });
+        };
+        const win = frame && frame.contentWindow;
+        if (!win || typeof win.postMessage !== 'function') { retire(); return; }
+        const nonce = 's' + (++this._suspendNonce);
+        let settled = false;
+        const finish = () => {
+            if (settled) return;
+            settled = true;
+            window.removeEventListener('message', onMessage, true);
+            retire();
+        };
+        const onMessage = (event) => {
+            if (event.source !== win || event.origin !== window.location.origin) return;
+            const doc = event.data;
+            if (!doc || doc.type !== 'nuxel:suspend-ack' || doc.nonce !== nonce) return;
+            finish();
+        };
+        window.addEventListener('message', onMessage, true);
+        try {
+            win.postMessage({ type: 'nuxel:suspend', reason: 'background', nonce: nonce },
+                window.location.origin);
+        } catch (e) { finish(); return; }
+        setTimeout(finish, 800);
+    }
+
     _backgroundForegroundApp(replacing = false) {
         const { app, frame } = this.appSession;
         if (!app || this.appSession.state === 'CLOSED') return false;
@@ -505,6 +545,7 @@ class NuxelHome {
         // Once that session is backgrounded or replaced it must never stay
         // painted on the glass: close it here so Home can never be trapped.
         try { NuxelFpGlassOverlay.close(); } catch (e) {}
+        this._retireCameraPreviewAfterSuspend(app, frame);
         // A native application owns a separate top-level Wayland surface, not a
         // DOM iframe.  Home/lock must only MINIMIZE it: calling
         // _closeAppSurface() retired the launcher session (and a Terminal PTY)
@@ -560,6 +601,38 @@ class NuxelHome {
                 Promise.resolve(host.action('force-redraw')).catch(() => {});
             }
         } catch (e) {}
+        return true;
+    }
+
+    // OPERATION XXXVIII A73/27000: open Nuxel Settings on a named tab
+    // (Quick Settings Location long-press).  Launches or resumes the Settings
+    // surface then posts the tab selection to its frame; the Settings PWA
+    // selects the tab exactly as if the user clicked it.
+    openSettingsTab(tab) {
+        const app = (window.appRegistry && window.appRegistry.getApp)
+            ? window.appRegistry.getApp('nuxel-settings') : null;
+        if (!app) return false;
+        const deliver = () => {
+            const surface = this.appSurfaces.get(app.id);
+            const target = surface && surface.frame;
+            if (!target || !target.contentWindow) return false;
+            try {
+                target.contentWindow.postMessage({ type: 'nuxel:open-settings-tab', tab: tab || 'location' },
+                                                 window.location.origin);
+                return true;
+            } catch (e) { return false; }
+        };
+        const existing = this.appSurfaces.get(app.id);
+        if (existing && existing.frame) {
+            this._resumeApp(app);
+            deliver();
+            return true;
+        }
+        try { window.appRegistry.launchApp(app.id); } catch (e) { return false; }
+        let tries = 0;
+        const timer = setInterval(() => {
+            if (deliver() || ++tries > 60) clearInterval(timer);
+        }, 100);
         return true;
     }
 
@@ -837,6 +910,11 @@ class NuxelHome {
         document.addEventListener('pwa:open', (event) => {
             const { app, url } = event.detail;
             this._openPwa(app, url);
+        });
+
+        // Deep link into a Settings tab (Quick Settings Location long-press).
+        document.addEventListener('nuxel:open-settings-tab', (event) => {
+            if (event && event.detail && event.detail.tab) this.openSettingsTab(event.detail.tab);
         });
 
         // Handle native launch events
@@ -2836,6 +2914,7 @@ document.addEventListener('DOMContentLoaded', () => {
         }
     } catch (e) {}
     window.nuxel = new NuxelHome();
+    try { window.nuxelHome = window.nuxel; } catch (e) {}
     /* Same-origin PWA iframes (and hardware-button remapping) resolve the
        launcher controller through window.root in the Nuxel builds.  The
        native host's `launch <id>` hook runs window.appRegistry.launchApp(),

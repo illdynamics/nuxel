@@ -1,0 +1,9 @@
+# M23B R3 — standard camera portal + PipeWire consumer (2026-12-29)
+# xdg-desktop-portal 1.20.4 session bus /run/user/1000, nuxel uid 1000
+portal_access_response (uint32 0, @a{sv} {})
+portal_pw_fd 9 socket:[7016586]
+# provider marker before: {"verified":true,"seq":108,...}
+# provider marker after : {"verified":true,"seq":0,"sha256":"00ec5653...","width":3104,"height":2326,"bayer":"grbg10le"}
+# gst-launch pipewiresrc fd=<portal remote> num-buffers=8 ! fakesink => rc=0
+# result: AccessCamera Response 0 (granted); OpenPipeWireRemote returned a
+# real PipeWire socket fd; 8 frames consumed; provider marker refreshed.

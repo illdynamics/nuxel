@@ -11,6 +11,8 @@
 # mixing host headers or host libraries into an aarch64 link must fail.
 set -euo pipefail
 H="$(cd "$(dirname "$0")" && pwd)"
+OUT=${1:-${OUT:-$H/nuxel-radiod}}
+case "$OUT" in /*) ;; *) OUT="$PWD/$OUT" ;; esac
 cd "$H"
 
 CC=${CC:-gcc}
@@ -23,7 +25,8 @@ SYSROOT=${SYSROOT:-}
 PKG_CONFIG=${PKG_CONFIG:-pkg-config}
 PKG_CONFIG_SYSROOT_DIR=${PKG_CONFIG_SYSROOT_DIR:-$SYSROOT}
 PKG_CONFIG_LIBDIR=${PKG_CONFIG_LIBDIR:-}
-export PKG_CONFIG_SYSROOT_DIR PKG_CONFIG_LIBDIR
+export PKG_CONFIG_SYSROOT_DIR
+if [[ -n "$PKG_CONFIG_LIBDIR" ]]; then export PKG_CONFIG_LIBDIR; else unset PKG_CONFIG_LIBDIR; fi
 export PKG_CONFIG_PATH=${PKG_CONFIG_PATH:-}
 
 SYSROOT_FLAGS=()
@@ -32,7 +35,6 @@ if [ -n "$SYSROOT" ]; then
   SYSROOT_FLAGS=(--sysroot="$SYSROOT")
 fi
 
-OUT=${OUT:-$H/nuxel-radiod}
 mkdir -p "$(dirname "$OUT")"
 OUT_DIR="$(cd "$(dirname "$OUT")" && pwd)"
 OUT_FILE="$OUT_DIR/$(basename "$OUT")"
@@ -83,8 +85,8 @@ fi
 # OUT in place when this invocation fails; it would be too easy to deploy a
 # stale binary after a broken compiler or missing library.
 if ! "$CC" "${SYSROOT_FLAGS[@]}" "${CFLAGS_BASE[@]}" \
-    "${ALSA_CFLAGS[@]}" "${ALSA_LIBS[@]}" "${PULSE_CFLAGS[@]}" "${PULSE_LIBS[@]}" \
-    "${SYSTEMD_CFLAGS[@]}" "${SYSTEMD_LIBS[@]}" "${SQLITE_CFLAGS[@]}" "${SQLITE_LIBS[@]}" "${AMR_LIBS[@]}" -lm \
+    "${ALSA_CFLAGS[@]}" "${PULSE_CFLAGS[@]}" \
+    "${SYSTEMD_CFLAGS[@]}" "${SQLITE_CFLAGS[@]}" -pthread \
     -I"$H/src" -o "$TMP_OUT" \
  "$H/src/radiod.c" "$H/src/oes_cert.c" "$H/src/transport.c" "$H/src/sipc5_fmt.c" \
  "$H/src/rfs_proto.c" "$H/src/rfs_respond.c" "$H/src/fmt_tx.c" \
@@ -94,7 +96,8 @@ if ! "$CC" "${SYSROOT_FLAGS[@]}" "${CFLAGS_BASE[@]}" \
  "$H/src/ims_pdn.c" "$H/src/ims_service.c" "$H/src/ims_init.c" \
  "$H/src/ims_iil.c" "$H/src/ims_iil_rx.c" "$H/src/iil_pdn.c" "$H/src/iil_auth.c" \
  "$H/src/ims_sdm.c" "$H/src/ims_msisdn.c" \
- "$H/src/ims_sip.c" "$H/src/ims_sip_tr.c" "$H/src/ims_security.c" "$H/src/ims_sms.c"; then
+ "$H/src/ims_sip.c" "$H/src/ims_sip_tr.c" "$H/src/ims_security.c" "$H/src/ims_sms.c" \
+ "${SYSTEMD_LIBS[@]}" "${SQLITE_LIBS[@]}" "${ALSA_LIBS[@]}" "${PULSE_LIBS[@]}" "${AMR_LIBS[@]}" -lm; then
   echo "build-radiod: compiler or linker failed for $CC" >&2
   exit 1
 fi
@@ -103,7 +106,7 @@ fi
 # Linux aarch64; a native x86_64 build is diagnostics only and cannot be
 # deployed to the SM-G975F.
 if ! "$CC" "${SYSROOT_FLAGS[@]}" -dM -E -x c /dev/null 2>/dev/null | \
-     grep -q '^#define __aarch64__ 1$'; then
+     grep '^#define __aarch64__ 1$' >/dev/null; then
   echo "build-radiod: selected compiler is not an aarch64 target: $CC" >&2
   rm -f "$OUT_FILE" 2>/dev/null || true
   exit 1

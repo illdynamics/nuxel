@@ -1,0 +1,97 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>M23B camera check</title>
+<style>
+body{background:#121822;color:white;font:16px sans-serif;margin:12px}
+button{font-size:18px;padding:12px}video{display:block;width:100%;height:44vh;background:black}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px}
+</style>
+<button id="list">List</button> <button id="start">Start</button> <button id="stop">Stop</button>
+<pre id="info"></pre>
+<pre id="sample"></pre>
+<video id="preview" playsinline muted autoplay></video>
+<pre id="events"></pre>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const video = byId('preview');
+const log = message => {
+  const panel = byId('events');
+  panel.textContent = (new Date().toISOString().slice(11,19) + ' ' + message +
+    '\n' + panel.textContent).split('\n').slice(0,7).join('\n');
+};
+let generation = 0;
+// Hash a small sample of decoded pixels locally. Never send or store images.
+const canvas = document.createElement('canvas');
+canvas.width = 64;
+canvas.height = 64;
+const context = canvas.getContext('2d', {willReadFrequently:true});
+async function pixelDigest(source) {
+  context.drawImage(source, 0, 0, canvas.width, canvas.height);
+  const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+  context.clearRect(0, 0, canvas.width, canvas.height);
+  const bytes = new Uint8Array(await crypto.subtle.digest('SHA-256', pixels));
+  return Array.from(bytes.subarray(0, 8), b => b.toString(16).padStart(2, '0')).join('');
+}
+async function listInputs() {
+  const inputs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  byId('info').textContent = 'Secure context ' + isSecureContext + ' · cameras ' +
+    inputs.length + '\n' + inputs.map(d => d.label || '(label hidden)').join(', ');
+}
+function stop() {
+  generation++;
+  byId('sample').textContent = '';
+  const stream = video.srcObject;
+  if (stream) {
+    stream.getTracks().forEach(t => { t.stop(); log('Stopped ' + t.readyState); });
+    video.srcObject = null;
+  }
+}
+async function start() {
+  stop();
+  const id = generation;
+  const stream = await navigator.mediaDevices.getUserMedia({video:true, audio:false});
+  if (id !== generation) {
+    stream.getTracks().forEach(t => t.stop());
+    return;
+  }
+  video.srcObject = stream;
+  const track = stream.getVideoTracks()[0];
+  let epoch = 0;
+  function state(message) {
+    if (generation !== id) return;
+    epoch++;
+    byId('sample').textContent = message;
+    log(message);
+  }
+  track.onended = () => state('Track ended');
+  track.onmute = () => state('Muted');
+  track.onunmute = () => state('Unmuted');
+  log(track.label + ' ' + track.readyState);
+  let last = -Infinity;
+  function frame(now, meta) {
+    if (generation !== id || track.readyState !== 'live') return;
+    if (!track.muted && now - last > 1000) {
+      const current = ++epoch;
+      const display = text => {
+        if (generation === id && current === epoch && !track.muted && track.readyState === 'live')
+          byId('sample').textContent = 'Presented ' + meta.presentedFrames + ' · ' + text;
+      };
+      pixelDigest(video).then(display, error => display('Pixel read failed ' + error.name));
+      log(meta.width + '×' + meta.height + ' presented ' + meta.presentedFrames +
+        ' time ' + meta.mediaTime.toFixed(2));
+      last = now;
+    }
+    video.requestVideoFrameCallback(frame);
+  }
+  video.requestVideoFrameCallback(frame);
+  await listInputs();
+}
+byId('start').onclick = () => start().catch(e => log(e.name + ' ' + e.message));
+byId('stop').onclick = stop;
+byId('list').onclick = () => listInputs().catch(e => log(e.name));
+window.addEventListener('pagehide',stop);
+byId('info').textContent = 'Secure context ' + isSecureContext;
+listInputs().catch(e => log(e.name));
+</script>

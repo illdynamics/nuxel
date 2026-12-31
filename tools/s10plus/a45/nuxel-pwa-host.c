@@ -2272,6 +2272,40 @@ static void action_perform(const char *action, char *result, size_t rn) {
 }
 
 static gint64 g_mic_grant_until_us;
+static gint64 g_camera_grant_until_us;
+
+/* A camera grant is tied to the bridge's live, revocable app permission and
+ * global privacy state.  The Home relay separately proves that the request
+ * came from the foreground Camera Web iframe.  The host never grants from an
+ * app-supplied identity or from a stale cached permission result. */
+static gboolean bridge_camera_permission_ready(void) {
+  GError *error = NULL;
+  GDBusConnection *bus = g_bus_get_sync(G_BUS_TYPE_SYSTEM, NULL, &error);
+  if (!bus) { g_clear_error(&error); return FALSE; }
+  const char *methods[] = { "CameraRoles", "CameraStatus" };
+  const char *proofs[] = { "\"success\": true", "\"privacy_blocked\": false" };
+  gboolean ready = TRUE;
+  for (int i = 0; i < 2; i++) {
+    GVariant *reply = g_dbus_connection_call_sync(bus, "org.nuxel.Bridge",
+        "/org/nuxel/Bridge", "org.nuxel.Bridge", methods[i],
+        g_variant_new("(s)", "org.nuxel.CameraPWA"), G_VARIANT_TYPE("(s)"),
+        G_DBUS_CALL_FLAGS_NONE, 2500, NULL, &error);
+    if (!reply) { ready = FALSE; g_clear_error(&error); break; }
+    const char *json = NULL;
+    g_variant_get(reply, "(&s)", &json);
+    if (!json || !strstr(json, proofs[i])) ready = FALSE;
+    g_variant_unref(reply);
+    if (!ready) break;
+  }
+  g_object_unref(bus);
+  return ready;
+}
+
+static gboolean trusted_local_uri(const char *uri, const char *origin) {
+  if (!uri || !origin || !g_str_has_prefix(uri, origin)) return FALSE;
+  const char c = uri[strlen(origin)];
+  return c == 0 || c == '/' || c == '?' || c == '#';
+}
 
 static void on_host_message(WebKitUserContentManager *m, WebKitJavascriptResult *r, gpointer d) {
   (void)m;
@@ -2355,6 +2389,21 @@ static void on_host_message(WebKitUserContentManager *m, WebKitJavascriptResult 
     g_mic_grant_until_us = g_get_monotonic_time() + 15 * G_TIME_SPAN_SECOND;
     host_reply(v, id, 1, "{\"ok\":true,\"grant\":\"audio-once\",\"ttl_ms\":15000}");
     st("HOST_MEDIA_MIC_AUTHORIZE ttl_ms=15000");
+    g_free(js);
+    return;
+  }
+  if (!strcmp(method, "media.camera-authorize")) {
+    const char *trusted = getenv("NUXEL_TRUSTED_ORIGIN");
+    if (!trusted || !*trusted) trusted = "http://127.0.0.1:8000";
+    const char *uri = webkit_web_view_get_uri(v);
+    gboolean allow = v == g_main_view && trusted_local_uri(uri, trusted) &&
+                     bridge_camera_permission_ready();
+    if (allow) g_camera_grant_until_us = g_get_monotonic_time() + 5 * G_TIME_SPAN_SECOND;
+    host_reply(v, id, allow,
+        allow ? "{\"ok\":true,\"grant\":\"video-once\",\"ttl_ms\":5000}" :
+                "{\"ok\":false,\"error\":\"camera-permission-or-privacy-denied\"}");
+    st("HOST_MEDIA_CAMERA_AUTHORIZE allow=%d ttl_ms=%d", allow ? 1 : 0,
+       allow ? 5000 : 0);
     g_free(js);
     return;
   }
@@ -3173,7 +3222,7 @@ static void on_permission(WebKitWebView *v, WebKitPermissionRequest *r, gpointer
   const char *trusted = getenv("NUXEL_TRUSTED_ORIGIN");
   if (!trusted || !*trusted) trusted = "http://127.0.0.1:8000";
   const gchar *uri = webkit_web_view_get_uri(v);
-  gboolean from_trusted = uri && g_str_has_prefix(uri, trusted);
+  gboolean from_trusted = trusted_local_uri(uri, trusted);
   gboolean allow = FALSE;
   const char *reason = "denied-default";
   if (!from_trusted) {
@@ -3205,7 +3254,16 @@ static void on_permission(WebKitWebView *v, WebKitPermissionRequest *r, gpointer
                                     "allowed-microphone-recorder") :
                        "allowed-microphone-recorder-media-object";
     } else if (video) {
-      reason = "denied-camera-backend-deferred";
+      gboolean camera_grant = g_camera_grant_until_us > g_get_monotonic_time();
+      if (camera_grant && (!audio || host_grant) &&
+          bridge_camera_permission_ready()) {
+        allow = TRUE;
+        g_camera_grant_until_us = 0;
+        if (audio) g_mic_grant_until_us = 0;
+        reason = "allowed-camera-bridge-grant";
+      } else {
+        reason = "denied-camera-no-live-bridge-grant";
+      }
     } else {
       reason = "denied-microphone-no-host-grant";
     }

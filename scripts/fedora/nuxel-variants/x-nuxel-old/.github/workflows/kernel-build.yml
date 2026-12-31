@@ -1,0 +1,53 @@
+name: kernel-build
+
+# Reproducible kernel cross-compile CI job. Builds the Nuxel kernel for the
+# Pixel 10 Pro XL (mustang) but does NOT flash or boot on hardware; it stores
+# the kernel boot image as a workflow artifact. Runner must have the aarch64
+# cross toolchain installed (see ci/kernel-build.sh header).
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  kernel-build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install aarch64 cross toolchain
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            gcc-aarch64-linux-gnu \
+            binutils-aarch64-linux-gnu \
+            g++-aarch64-linux-gnu \
+            make \
+            git \
+            python3
+
+      - name: Print toolchain info
+        run: aarch64-linux-gnu-gcc --version
+
+      - name: Build kernel (ci/kernel-build.sh)
+        run: bash ci/kernel-build.sh
+        env:
+          # Point at the currently-resolvable gs repo; override once the
+          # android-gs-mustang-6.12 branch is published.
+          KERNEL_REPO: https://android.googlesource.com/kernel/gs
+          KERNEL_BRANCH: android-gs-mustang-6.12
+          KERNEL_DEFCONFIG: gs501_defconfig
+          CROSS_COMPILE: aarch64-linux-gnu-
+          ARCH: arm64
+
+      - name: Upload kernel boot artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kernel-image
+          path: |
+            build/kernel-ci-artifacts/Image
+            build/kernel-ci-artifacts/Image.gz
+          if-no-files-found: error

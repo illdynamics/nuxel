@@ -1,0 +1,26 @@
+[rpmfusion-nonfree]
+enabled=1
+name=RPM Fusion for Fedora $releasever - Nonfree
+metadata_expire=14d
+repo_gpgcheck=0
+metalink=https://mirrors.rpmfusion.org/metalink?repo=nonfree-fedora-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-rpmfusion-nonfree-fedora-$releasever
+gpgcheck=1
+
+[rpmfusion-nonfree-debuginfo]
+enabled=0
+name=RPM Fusion for Fedora $releasever - Nonfree - Debug
+metadata_expire=7d
+repo_gpgcheck=0
+metalink=https://mirrors.rpmfusion.org/metalink?repo=nonfree-fedora-debug-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-rpmfusion-nonfree-fedora-$releasever
+gpgcheck=1
+
+[rpmfusion-nonfree-source]
+enabled=0
+name=RPM Fusion for Fedora $releasever - Nonfree - Source
+metadata_expire=7d
+repo_gpgcheck=0
+metalink=https://mirrors.rpmfusion.org/metalink?repo=nonfree-fedora-source-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-rpmfusion-nonfree-fedora-$releasever
+gpgcheck=1

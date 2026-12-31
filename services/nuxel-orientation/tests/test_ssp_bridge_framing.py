@@ -129,3 +129,31 @@ def test_sensor_request_tl_carries_time_sync():
     assert payload[0] == 32
     assert payload[1] == len(frame)
     assert payload[2:] == frame
+
+
+def test_meif_receive_hook_counts_frames_without_fix():
+    b = bridge.Bridge(object())
+    assert b.meif_rx_frames == 0
+    wire = b"\xa5\x93\x0b\x00\x00\x00\xa5\x68"
+    assert b.process_meif_rx(wire) == 1
+    assert b.meif_rx_frames == 1
+    assert b.stats.get("meif_rx_000b") == 1
+
+
+def test_verified_meif_gate_refuses_before_transport_contract():
+    b = bridge.Bridge(object())
+    try:
+        b.send_verified_meif(b"\x02\x80")
+    except (RuntimeError, ValueError):
+        pass
+    else:
+        raise AssertionError("unverified MEIF transmit was accepted")
+
+
+def test_gnss_rx_classifier_never_promotes_to_fix():
+    kind, summary = bridge.classify_gnss_rx_frame(bytes([0xA1, 0, 0]) + b"\x00" * 7, b"\x00" * 8)
+    assert kind == "sensor"
+    kind, summary = bridge.classify_gnss_rx_frame(bytes([0x55, 0, 0]) + b"\x00" * 7, b"\xa5\x93")
+    assert kind == "gnss"
+    kind, summary = bridge.classify_gnss_rx_frame(b"", b"")
+    assert kind == "other"

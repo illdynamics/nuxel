@@ -1,0 +1,49 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+boot=8959c560-ed78-444c-b049-83018e41d111 isp=1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a node=61
+start_stop_1 rc=0 result mono=2853.534746 elapsed=1.350 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.058 max_gap_ms=24.754 p95_gap_ms=18.412
+start_stop_2 rc=0 result mono=2854.668352 elapsed=1.060 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.175 max_gap_ms=24.936 p95_gap_ms=18.872
+start_stop_3 rc=0 result mono=2855.856455 elapsed=1.116 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=56.675 max_gap_ms=33.793 p95_gap_ms=25.423
+start_stop_4 rc=0 result mono=2857.031607 elapsed=1.078 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=59.083 max_gap_ms=33.593 p95_gap_ms=24.646
+start_stop_5 rc=0 result mono=2858.236621 elapsed=1.092 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=59.625 max_gap_ms=29.609 p95_gap_ms=23.505
+start_stop_6 rc=0 result mono=2859.414071 elapsed=1.067 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.099 max_gap_ms=27.176 p95_gap_ms=22.571
+start_stop_7 rc=0 result mono=2860.579232 elapsed=1.107 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=57.269 max_gap_ms=33.470 p95_gap_ms=26.393
+start_stop_8 rc=0 result mono=2861.719976 elapsed=1.067 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.100 max_gap_ms=19.251 p95_gap_ms=17.641
+start_stop_9 rc=0 result mono=2862.911138 elapsed=1.081 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.060 max_gap_ms=28.048 p95_gap_ms=25.207
+start_stop_10 rc=0 result mono=2864.060621 elapsed=1.060 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.071 max_gap_ms=26.093 p95_gap_ms=19.630
+start_stop_11 rc=0 result mono=2865.175716 elapsed=1.047 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.057 max_gap_ms=24.381 p95_gap_ms=17.717
+start_stop_12 rc=0 result mono=2866.391298 elapsed=1.125 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=58.213 max_gap_ms=34.590 p95_gap_ms=28.282
+start_stop_13 rc=0 result mono=2867.566330 elapsed=1.081 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=59.688 max_gap_ms=34.120 p95_gap_ms=23.708
+start_stop_14 rc=0 result mono=2868.724994 elapsed=1.060 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.067 max_gap_ms=31.035 p95_gap_ms=24.758
+start_stop_15 rc=0 result mono=2869.873908 elapsed=1.063 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.856 max_gap_ms=28.568 p95_gap_ms=19.739
+start_stop_16 rc=0 result mono=2871.038788 elapsed=1.104 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=57.153 max_gap_ms=33.878 p95_gap_ms=18.728
+start_stop_17 rc=0 result mono=2872.221935 elapsed=1.074 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.050 max_gap_ms=28.474 p95_gap_ms=24.828
+start_stop_18 rc=0 result mono=2873.346448 elapsed=1.050 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=59.588 max_gap_ms=27.340 p95_gap_ms=25.394
+start_stop_19 rc=0 result mono=2874.503035 elapsed=1.069 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.009 max_gap_ms=27.139 p95_gap_ms=18.099
+start_stop_20 rc=0 result mono=2875.655679 elapsed=1.070 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.090 max_gap_ms=21.225 p95_gap_ms=17.297
+immediate_1 rc=0 result mono=2875.835790 elapsed=0.102 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+immediate_2 rc=0 result mono=2875.969762 elapsed=0.060 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+immediate_3 rc=0 result mono=2876.119918 elapsed=0.074 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+immediate_4 rc=0 result mono=2876.287308 elapsed=0.094 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+immediate_5 rc=0 result mono=2876.453964 elapsed=0.092 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+immediate_6 rc=0 result mono=2876.604639 elapsed=0.067 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+immediate_7 rc=0 result mono=2876.782204 elapsed=0.101 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+immediate_8 rc=0 result mono=2876.936171 elapsed=0.086 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+immediate_9 rc=0 result mono=2877.078872 elapsed=0.077 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+immediate_10 rc=0 result mono=2877.229365 elapsed=0.085 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+nv12-nv12_first rc=0 result mono=2879.643190 elapsed=2.327 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=28.571 max_gap_ms=83.570 p95_gap_ms=38.287
+nv12-nv12_second rc=0 result mono=2882.012805 elapsed=2.299 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.285 max_gap_ms=83.436 p95_gap_ms=33.711
+dma-dma_first rc=0 result mono=2883.139733 elapsed=1.070 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.066 max_gap_ms=19.308 p95_gap_ms=18.092
+dma-dma_second rc=0 result mono=2884.264846 elapsed=1.066 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.085 max_gap_ms=24.920 p95_gap_ms=24.245
+nv12-dma_first rc=0 result mono=2886.664560 elapsed=2.279 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.271 max_gap_ms=83.509 p95_gap_ms=34.039
+nv12-dma_second rc=0 result mono=2887.812245 elapsed=1.076 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=59.079 max_gap_ms=33.433 p95_gap_ms=24.741
+dma-nv12_first rc=0 result mono=2888.945009 elapsed=1.040 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=60.095 max_gap_ms=27.903 p95_gap_ms=24.722
+dma-nv12_second rc=0 result mono=2891.295803 elapsed=2.250 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.526 max_gap_ms=65.232 p95_gap_ms=34.424
+csis_active_after_idle=0 fail=0

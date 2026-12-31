@@ -113,6 +113,16 @@ int BAuth_Enroll_Init(void *ctx, const void *token, uint32_t token_len,
 int BAuth_Enroll_Do(void *ctx, const void *in, uint32_t in_len,
                     void *out, void *out_len, void *out2);
 int BAuth_Enroll_Final(void *ctx, void *out, void *out_len, void *out2);
+/* Vendor ABI @0x4ff0, eight arguments:
+   x0 ctx, x1 challenge, w2 challenge_len, x3 user, w4 user_len,
+   x5 set_id, w6 set_id_len, x7 out.
+
+   This target's vendor wrapper passes the 69-byte Gatekeeper token as the
+   challenge input. TCI[0x08] receives *(uint32_t *)out, TCI[0x0c] receives
+   the first word of the x3 user argument, TCI[0x10..0x10f] receives the
+   challenge bytes, TCI[0x110] receives set_id, length at TCI[0x6410c] is
+   user_len (max 0x64000), TCI[0x64114] receives a second user/set-id word,
+   and length at TCI[0x64118] is set_id_len (max 0x400). */
 int BAuth_Identify_Init(void *ctx, const void *challenge, uint32_t clen,
                         const void *user, uint32_t ulen, const void *set_id,
                         uint32_t sid_len, void *out);

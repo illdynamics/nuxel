@@ -1,0 +1,18 @@
+{
+ "boot_probe": true,
+ "ids": [
+  47
+ ],
+ "payload_hex": "03",
+ "wait": 3.0,
+ "correlated_count": 0,
+ "rows": [
+  {
+   "rpc_id": 47,
+   "replies_observed": 5,
+   "app_reply_count": 0,
+   "rpc24_count": 5,
+   "error": "uncorrelated: 0 app replies, 5 rpc-24"
+  }
+ ]
+}

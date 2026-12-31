@@ -1,0 +1,12 @@
+# SCOOPAGEDDON R3 recovered from Fedora ~/.config/systemd/user/tmux.service.
+[Unit]
+Description=Persistent tmux main session
+
+[Service]
+Type=forking
+ExecStart=/usr/bin/tmux new-session -d -s main
+ExecStop=/usr/bin/tmux kill-session -t main
+RemainAfterExit=yes
+
+[Install]
+WantedBy=default.target

@@ -1,0 +1,8 @@
+boot=b7027f27-55d0-4acd-9b78-6b4d45e81b0e isp=316330332539136f27225205e4076272cdecb019776e8e0ccb1206a2bf52dedb  /usr/libexec/nuxel/nuxel-isp
+00-nv12-1 start=1798316718.213914170 node=54 serial=38769 requested=1
+00-nv12-1 end=1798316720.070251784 rc=0 eos=1 identity=1 caps=video/x-raw, format=(string)NV12
+01-nv12-1 start=1798316720.197439976 node=54 serial=38769 requested=1
+01-nv12-1 end=1798316721.458890629 rc=0 eos=1 identity=1 caps=video/x-raw, format=(string)NV12
+02-nv12-60 start=1798316721.558725437 node=54 serial=38769 requested=60
+02-nv12-60 end=1798316743.698776267 rc=137 eos=0 identity=14 caps=video/x-raw, format=(string)NV12
+FAIL: 02-nv12-60
