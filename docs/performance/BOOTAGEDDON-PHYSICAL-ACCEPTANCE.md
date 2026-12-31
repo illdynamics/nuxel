@@ -1,9 +1,111 @@
-# BOOTAGEDDON R3 physical acceptance · 31 December 2026
+# BOOTAGEDDON R4 physical acceptance · 31 December 2026
 
-**Blocked before baseline.** PR #147 stays draft. No deployment, reboot,
-flash, release, version change, M18B, SMOOTHAGEDDON or M24B occurred.
-[Evidence](../../evidence/bootageddon/physical/886b6632-diagnostic/README.md)
-and [resumption procedure](BOOTAGEDDON-PHYSICAL-FINISHER.md).
+**Baseline in progress.** Three normal R3 warm profiles are reusable.
+Five cold baselines remain. The handset still runs the original kernel and
+userspace. No R4 reboot, deployment or flash. PR #147 stays draft.
+
+[Timing evidence](../../evidence/bootageddon/physical/r4-preflight/observations.json)
+· [Deployment inventory](../../evidence/bootageddon/physical/r4-preflight/stage.json)
+· [Resumption procedure](BOOTAGEDDON-PHYSICAL-FINISHER.md)
+
+## Timing comparison
+
+Seconds from the device kernel clock. The kernel phase includes initramfs.
+Lock means the first positive display and boot-lock sample in the observation
+log. Sampling began after SSH became available. No physical touch endpoint
+can be inferred from these captures. All three profiles reported NORMAL,
+registered touch, persisted NFC off and zero failed units at final sampling.
+
+| Warm baseline | Kernel | Initramfs marker | Root mounted | sda3 wait | Wayland | Lock sample | Userspace | Total |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| [610b7ff9](../../evidence/bootageddon/physical/r3-baseline-warm-1/manifest.json) | 4.547 | 2.269 | 2.369 | 44.560 | 55.247 | 66.533 | 93.320 | 97.868 |
+| [d0fc1526](../../evidence/bootageddon/physical/r3-baseline-warm-2/manifest.json) | 4.565 | 2.281 | 2.382 | 44.591 | 55.832 | 66.630 | 77.142 | 81.707 |
+| [69de0a44](../../evidence/bootageddon/physical/r3-baseline-warm-3/manifest.json) | 4.558 | 2.285 | 2.385 | 44.585 | 55.413 | 66.672 | 76.936 | 81.494 |
+| Median | 4.558 | 2.281 | 2.382 | 44.585 | 55.413 | 66.630 | 77.142 | 81.707 |
+| Worst | 4.565 | 2.285 | 2.385 | 44.591 | 55.832 | 66.672 | 93.320 | 97.868 |
+| Candidate median / worst | — | — | — | — | — | — | — | — |
+
+The [cold attempt](../../evidence/bootageddon/physical/r3-baseline-cold-1/manifest.json)
+returned in CHARGER_LPM with touch registered. The host observed USB
+connected 39.053 s after detach. The exact reconnect instant is unknown.
+The earlier 30 s claim was unsupported. No verified off interval or T0.
+The recovery reboot into 0383304d-e329-4013-8247-570a58ff647a also stays
+excluded. R4 captured that same boot again. It reported 4.489 s kernel,
+93.745 s userspace and 98.234 s total. The sda3 job waited from 7.535780
+to 52.228746 s, local-fs became active at 52.229738 s and Wayland at
+55.490335 s. These fresh logs confirm the timeout preceded local-fs on
+the Wayland dependency chain. Its removal has no measured result yet.
+
+## Graphical handover
+
+| Warm run | Animation first commit | Player stopped | Phoc output added | First pending configure timeout |
+| --- | ---: | ---: | ---: | ---: |
+| 1 | 3.815 | 54.951 | 55.621 | 63.634 |
+| 2 | 3.780 | 55.447 | 56.310 | 63.439 |
+| 3 | 4.080 | 55.081 | 55.897 | 63.271 |
+
+Original dmesg timestamps show that init observed ttyGS0 readiness
+0.949–0.950 s after the console reported ready. Init observed the first
+animation frame 0.450–0.755 s after the player committed it. Both waits
+use one-second polls. The verified BOOT contains the unchanged live
+ramdisk. A different initramfs would require separate qualification.
+
+Phoc logged a 3000 ms configure timeout in every warm run. The records
+do not identify the pending surface or its effect on presentation.
+The player-stop to lock-sample interval includes startup and observation
+lag. Neither screen color, secure frame visibility nor input response is
+known. Keep exclusive framebuffer ownership and lock enforcement intact.
+
+## Service behavior
+
+* All three Wi-Fi jobs started twice. The installed stage36000 apply
+  script unconditionally restarts the oneshot during boot. Warm 1 received
+  SIGTERM at 59.918 s and timed out stopping at 75.007 s. The diagnostic
+  repeated this from 60.217 to 75.229 s. Warm 2 and 3 had already finished
+  the first job. Change 14b110d1 uses start to join the existing job.
+  RemainAfterExit preserves a completed radio policy.
+* Interface restore took 21.310–21.323 s. On warm 1 it began at 75.656 s,
+  after the lock sample. On warm 2 and 3 it ran through that sample and
+  delayed multi-user via the SSP and display services. The enabled WebKit
+  build took 10.913–13.763 s concurrently. Neither duration represents
+  guaranteed lockscreen savings.
+* Call audio and consent restarted during startup. Warm 1 also had an HTTP
+  bridge SIGSEGV. ZeroTier trust failed transiently. Recheck all on the
+  candidate. Zero NFC responses with stored OFF give no storm verdict.
+
+## Live preflight and staging
+
+Pinned SSH over ZeroTier and USB port 2022 reached the same SM-G975F
+rev26 and boot ID. The UDC was configured. Battery rose from 96% to 100%
+during preflight, outside 40–80%. No disconnect was verified during the
+120 s owner window. Initial battery temperature was 26.1°C, highest zone
+47°C. Root ext4 was rw with 9.8 GiB available and both error counters zero.
+The camera provider and runtime were active. The installed verify_loaded
+check passed for configuration, modules, overlay and all five firmware
+identities. This does not qualify capture or the new kernel.
+
+All four partition sizes and hashes matched the R3 snapshot. BOOT matches
+the R9D copy byte for byte. Only bootargs differed in the decoded merged
+device tree. Both R3 checksum lists passed. The rollback files and EFS
+link matched the handset. The integrated kernel inputs have not changed.
+The candidate still fails the installed camera version prerequisite.
+The recovery partition readback and normal USB connection leave current
+independent TWRP or Heimdall transport unverified.
+
+The private online/r4-preflight directory holds proposed-r4.tgz and
+rollback-r4.tgz. These combine the five unit changes and four session
+changes with the actual boot apply script. The rollback preserves the live
+0755 bootmode unit mode. The proposed unit is 0644. Both directions passed
+the normal installer in a temporary root, with all ten modes and hashes
+checked. EFS legacy unit retirement and link restoration remain separate.
+The payload excludes kernel, camera approval and native DECON binaries.
+[Private checksums](../../evidence/bootageddon/physical/r4-preflight/private-files.sha256)
+are relative to the original 886b6632 recovery directory.
+
+## Original R3 preflight
+
+The following records the first diagnostic before the later USB session.
+[Original evidence](../../evidence/bootageddon/physical/886b6632-diagnostic/README.md)
 
 ## Recovery and live identity
 
@@ -100,15 +202,17 @@ no modems. Registration and actual calls remain unverified. Read-only
 camera verification matched loaded module identities, overlay, config and
 all five firmware hashes. No capture, privacy or orientation test was run.
 
-## Physical matrix and certification
+## Current physical matrix and certification
 
-Zero valid baseline cold (0/5), baseline warm (0/3), candidate cold (0/5)
-or candidate warm (0/3) boots. No matrix IDs exist. Dashes mean unmeasured.
+Baseline cold 0/5, warm profiles 3/3, candidate cold 0/5 and warm 0/3.
+One excluded charger boot and one excluded recovery reboot. The matrix has
+3/16 profiles (18.75%). Physical endpoint qualification is still open.
+Dashes mean unmeasured.
 
 | Metric | Baseline median / worst | Candidate median / worst |
 | --- | --- | --- |
 | Physical power to touch-responsive lockscreen | — | — |
-| Kernel / initramfs / userspace | — | — |
+| Cold kernel / initramfs / userspace | — | — |
 | Visible splash / compositor ready | — | — |
 | First presented lock frame / input ready | — | — |
 | Black / white durations | — | — |
@@ -120,5 +224,4 @@ gate and secure splash handover are **unevaluated**. No absolute or
 percentage savings, ranked reductions or firmware limitation can be
 established. Physical NFC operation, tag discovery, controller absence,
 suspend, calls, audio, mobile data, Wi-Fi, camera, GPU, GNSS, fingerprint,
-security, idle and final health remain unqualified. The 16-boot matrix
-is 0% complete. There is no qualified R3 kernel for handover.
+security, idle and final health remain unqualified. No candidate kernel is qualified for handover.

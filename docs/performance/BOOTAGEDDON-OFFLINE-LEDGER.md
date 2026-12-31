@@ -5,6 +5,9 @@ Worktree: `~/x/nuxel-daily-driver-boot-optimize`
 Base: `origin/main` = `679daeb3ff9a0e03689d1db96f1559c0c3961659`
 Target: Samsung Galaxy S10+ SM-G975F, beyond2lte, Exynos 9820, board rev 26
 
+For the live checkpoint see [R4 physical acceptance](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md)
+and section 21. Historical R2 status follows.
+
 Status: **R2 offline engineering complete — full ARM64 kernel built; physical
 qualification pending.**
 No handset was accessed, flashed, rebooted or deployed by this mission.
@@ -693,5 +696,23 @@ sidecar to 0037. Merge 022448bc integrated origin/main 988f4c1b, retained
 main's bounded NFC daemon and repaired the SSP 0035 hunk count (6 old lines,
 18 new). Both SSP changes are required. The camera-qualified handset uses
 a modular config, a separate DT layout and strict camera build approval.
-Do not deploy the R2 image. R3 recovered the exact live BOOT. No R3
-deployment, reboot, physical timing qualification, PR merge or release.
+Do not deploy the R2 image. R3 recovered the exact live BOOT. At this
+first checkpoint, no reboot or deployment had occurred.
+
+## 21. Online R3 evidence and R4 staging, 2026-12-31
+
+The online R3 session collected three normal warm profiles, one excluded
+charger startup and one diagnostic recovery reboot. Changes 8939d018 and
+c9b9608d address Bluetooth OFF restoration, user D-Bus startup for call
+audio and consent, and portal ownership. The original 83 session regression
+results and staging logs remain private. Main 988f4c1b was already integrated.
+
+R4 verified the private captures and read the unchanged handset. The
+[physical report](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md) gives the measured
+Wi-Fi restart race behind 14b110d1 and the ten-file installer round trip.
+Profiler ff3a0e3f rejects unverified cold intervals and records the original
+early kernel markers. Focused native tests passed for Wi-Fi policy, restore
+persistence and boot profiling (30 tests across the final files). No new
+kernel build. The battery exceeded the test band and USB remained attached.
+The next observations are baseline cold boots. No candidate deployment,
+physical savings, acceptance, merge or release.

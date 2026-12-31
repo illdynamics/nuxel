@@ -1,4 +1,4 @@
-# BOOTAGEDDON R3 physical finisher
+# BOOTAGEDDON R4 physical finisher
 
 See [physical acceptance](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md) for the last
 actual readbacks. The archived [R2 procedure](https://github.com/illdynamics/nuxel/blob/955a1f12a42a3f10299858cfd27496e41547d253/docs/performance/BOOTAGEDDON-PHYSICAL-FINISHER.md)
@@ -31,7 +31,10 @@ current camera requirements.
 
 ## One observation per actual boot
 
-Run five cold and three warm baseline boots before installing any change.
+Retain the three R3 warm profiles. Finish five valid cold baseline boots
+before changing the live installation. Recheck the 40–80% band before
+shutdown and at capture. Record battery temperature, thermal zones and
+Wi-Fi state at both ends. Let the handset cool to comparable conditions.
 Keep battery, thermal range, USB/power, Wi-Fi and persisted interface states
 comparable. Verify recovery and record pre-state before every run. Start an
 independent video or external clock before power-on. Cold boots require a
@@ -40,6 +43,41 @@ to power on and poll for a new ID. Warm boots start from running Home with
 a normal reboot. Record the reboot request separately. Give boot and service
 readiness independent timeouts. Neither SSH availability nor a service start
 proves readiness.
+
+### Charger-mode exclusion
+
+Do not reuse the R3 USB-connected poweroff loop. The phone can power
+itself back on in charger mode even with a registered touchscreen.
+
+1. With the verified recovery cable attached, check both pinned paths.
+   USB uses the same pinned host key as the ZeroTier alias.
+
+   ```sh
+   ssh -o StrictHostKeyChecking=yes -o BatchMode=yes -p 2022 \
+     -o HostName=10.100.10.1 -o HostKeyAlias=10.11.12.99 nuxel-s10 \
+     cat /proc/sys/kernel/random/boot_id
+   ssh -o StrictHostKeyChecking=yes -o BatchMode=yes nuxel-s10 \
+     cat /proc/sys/kernel/random/boot_id
+   ```
+
+2. Start continuous independent observation. Ask the owner to unplug
+   while the phone remains on. Poll up to 120 s for host USB absence,
+   the same boot ID over ZeroTier, UDC not attached and battery discharging.
+   Abort if any check fails. Keep USB out. Request normal systemctl poweroff
+   over pinned ZeroTier only after confirming owner presence and all gates.
+3. Establish shutdown independently. A lost SSH session, dark panel or
+   USB detach alone cannot establish power loss. Record the start of
+   verified continuous off time. Wait at least 60 s plus measurement
+   uncertainty. If shutdown or continuity is uncertain, exclude the run.
+4. Prompt for normal power-button startup within 120 s. Start elapsed
+   timing at the actual press. Observe first penguin, transitions, lock
+   and visible response to a harmless touch while locked. Stop recording
+   before credential entry. Keep USB out through the response. Poll for
+   return using a separate boot timeout. Allow another 120 s for requested
+   cable reconnection after normal startup. Check new ID, boot guard,
+   touchscreen and recovery availability. Preserve invalid attempts.
+5. Check Home after normal owner unlock. Record independent T14 and T15
+   separately. Avoid any repair or manual service start in a qualifying run.
 
 Capture as early as SSH permits. Use a new private directory on the host.
 
@@ -78,7 +116,14 @@ exclusion, secure wake authorization or fence checks to remove a transition.
 For reviewed cold evidence use a JSON object with boot_id and events keyed
 by T0 through T15. Omit unknown events and already recorded fields. Each
 event needs numeric seconds and uncertainty_s plus source and clock strings.
-T0 and T13 require the same independent clock, e.g. video:run-01. Use the
+Add a top-level `off_interval` with `continuous` true and the same four
+event fields. Its seconds value is the start of verified shutdown on the
+same independent timeline as T0 and T13, e.g. video:run-01. Include both
+endpoint uncertainties when checking the minimum interval. The review
+tool checks the new ID, boot guard, registration, battery and interval.
+Review the independent evidence, pre-state, thermals and autonomous
+startup separately. Capture logs provide T3 and T4 when markers survive.
+Keep animation commits distinct from visible T7. Use the
 unmodified profile and a separate output.
 
 ```sh
@@ -103,6 +148,13 @@ evidence/bootageddon/physical/&lt;run&gt;.
   version and manifest checks before deployment. Keep the approved live
   modules and all five firmware hashes. Never forge the old kernel build
   string or relax approval checks. Verify rollback of that pairing.
+* Recheck the R4 [ten-file plan](../../evidence/bootageddon/physical/r4-preflight/stage.json)
+  against the installed files and final branch. The private proposed-r4.tgz
+  supersedes the separate units and session payloads. Keep rollback-r4.tgz
+  and the original efs-units.tar together. The changed stage36000 apply
+  script must reach the wrapper's active path. Preserve the newer live
+  camera runtime. The native DECON instrumentation needs an independently
+  verified matching binary before it can provide candidate fence evidence.
 * Install scoped userspace changes with scripts/nuxel-live-install.py and
   preserve owner overrides and installed version fields. Follow the
   [EFS migration](../../tools/fingerprint/runtime/README.md). Check the

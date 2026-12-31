@@ -1,0 +1,130 @@
+{
+  "source": "ff3a0e3fd24cd0304e90013f655a242828d33150",
+  "deployed": false,
+  "plans": {
+    "proposed-r4.tgz": [
+      {
+        "source": "nuxel-bridge.service",
+        "target": "/etc/systemd/system/nuxel-bridge.service",
+        "mode": 420,
+        "sha256": "fabfee9fe2bc1d12f27364fc7232f19114b51692a3b3289c5cf767db19ec9a13"
+      },
+      {
+        "source": "nuxel-notifications.service",
+        "target": "/etc/systemd/system/nuxel-notifications.service",
+        "mode": 420,
+        "sha256": "ed391ed099dd196d9daacdf5af0c9d3c5b2b0d26ce610ea271c6028869223e8a"
+      },
+      {
+        "source": "nuxel-bootmode-oneshot.service",
+        "target": "/etc/systemd/system/nuxel-bootmode-oneshot.service",
+        "mode": 420,
+        "sha256": "c7c0cbc1218aa9dc2b13ceea4217d9ba0cf5269f4e78413e6acd2fe73c5fb47d"
+      },
+      {
+        "source": "nuxel-nfcd.service",
+        "target": "/etc/systemd/system/nuxel-nfcd.service",
+        "mode": 420,
+        "sha256": "a71cb7fa5d58ac19ec74d6593ad3a7c7856ac588274b1fe4772cc1b5f4514d83"
+      },
+      {
+        "source": "20-efs-ordering.conf",
+        "target": "/etc/systemd/system/nuxel-fp-ree-runtime.service.d/20-efs-ordering.conf",
+        "mode": 420,
+        "sha256": "0f7dd9d051e36f281dc4d7b9f39f41b91ff53b235fc6f5f02140a7d7ffc63df4"
+      },
+      {
+        "source": "nuxel-callaudio-bridge.service",
+        "target": "/etc/systemd/system/nuxel-callaudio-bridge.service",
+        "mode": 420,
+        "sha256": "f6b892390c0c800d34d71f030bdce7d32b5386ab34b838b3744b83097bcf795e"
+      },
+      {
+        "source": "nuxel-consent-agent.service",
+        "target": "/etc/systemd/system/nuxel-consent-agent.service",
+        "mode": 420,
+        "sha256": "35bbd08b72cbc9b85b6df65d636695b3c8500cdb1fef9e02abf4ba9d81bef0b4"
+      },
+      {
+        "source": "nuxel-session.sh",
+        "target": "/usr/lib/nuxel/nuxel-session.sh",
+        "mode": 493,
+        "sha256": "9e26d85fdcb50a7d4cdfc84d9f737a37aa5110254f182e4b4e9783cd2120fcdf"
+      },
+      {
+        "source": "hw_providers.py",
+        "target": "/usr/lib/nuxel/nuxel-bridge/hw_providers.py",
+        "mode": 420,
+        "sha256": "a81d50527aea7ccd0c9fe5ce3ed46b7da48a12ca4645b7245f54f9da6c9871f4"
+      },
+      {
+        "source": "nuxel-apply-pwnage36000.sh",
+        "target": "/usr/lib/nuxel/stage36000/apply-pwnage36000.sh",
+        "mode": 493,
+        "sha256": "6e4ce78bc1663fe52995bbf82c034b8c978b45d9d4080ef91320802258a4f92e"
+      }
+    ],
+    "rollback-r4.tgz": [
+      {
+        "source": "nuxel-bridge.service",
+        "target": "/etc/systemd/system/nuxel-bridge.service",
+        "mode": 420,
+        "sha256": "e5d28fd55de3b963f5ed31e8103a24578c6cf1c444c602b131a452ea61766319"
+      },
+      {
+        "source": "nuxel-notifications.service",
+        "target": "/etc/systemd/system/nuxel-notifications.service",
+        "mode": 420,
+        "sha256": "91ef9ebdd419acaf2cb266402d0932fb1ba58c2ce72231c43a249bf5656d16ab"
+      },
+      {
+        "source": "nuxel-bootmode-oneshot.service",
+        "target": "/etc/systemd/system/nuxel-bootmode-oneshot.service",
+        "mode": 493,
+        "sha256": "63831fc1cd01b8d1dc40ffd88fca9c84f55349ef0f7ab8065f3db2fef20a32e0"
+      },
+      {
+        "source": "nuxel-nfcd.service",
+        "target": "/etc/systemd/system/nuxel-nfcd.service",
+        "mode": 420,
+        "sha256": "1c4ff421254d22f8e894e2921c9e7b7dadea2d767c8f6fc62c437d443a2d8d0d"
+      },
+      {
+        "source": "20-efs-ordering.conf",
+        "target": "/etc/systemd/system/nuxel-fp-ree-runtime.service.d/20-efs-ordering.conf",
+        "mode": 420,
+        "sha256": "b519dd3b1d1ae53cf8819ce1da9b4d1053436817ee5efa4928e5ef45e13ac304"
+      },
+      {
+        "source": "nuxel-callaudio-bridge.service",
+        "target": "/etc/systemd/system/nuxel-callaudio-bridge.service",
+        "mode": 420,
+        "sha256": "d93e54cba921713eaa48f496d6d12d222e19b3b91a33411a86a87793dff310a5"
+      },
+      {
+        "source": "nuxel-consent-agent.service",
+        "target": "/etc/systemd/system/nuxel-consent-agent.service",
+        "mode": 420,
+        "sha256": "2ccb4ccec2a8adf5b2d122edd797045ccfab87f17b4597a347b2b418defe9a1f"
+      },
+      {
+        "source": "nuxel-session.sh",
+        "target": "/usr/lib/nuxel/nuxel-session.sh",
+        "mode": 493,
+        "sha256": "9bcb25726edef3984d53d55e4f5926c6a79a309a912693d790a47affe3a667ab"
+      },
+      {
+        "source": "hw_providers.py",
+        "target": "/usr/lib/nuxel/nuxel-bridge/hw_providers.py",
+        "mode": 420,
+        "sha256": "035a0a8c77bfbb1899f6d145dc2ce010072796029aa2b8357b7a60621bf37403"
+      },
+      {
+        "source": "nuxel-apply-pwnage36000.sh",
+        "target": "/usr/lib/nuxel/stage36000/apply-pwnage36000.sh",
+        "mode": 493,
+        "sha256": "aec44de292f56fe352b037077b3f5cf65083399ec89ef6c23a10425425ec2e50"
+      }
+    ]
+  }
+}
