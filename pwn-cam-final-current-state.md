@@ -2305,3 +2305,11 @@ R7 deployed Flatpak permission synchronization and camera link checks.
 Global disable refused startup. Normal session locked. Native application
 recovery, production PWA, both browsers and final physical regressions open.
 See the [R7 checkpoint and gate matrix](docs/camera/mission23b-r7-checkpoint.md).
+
+## M23B R14 · 2026-12-31
+
+G5 and G6 passed. All six M23B non-power gates are closed. M18B power
+qualification remains pending and M12 artistic calibration stays deferred.
+
+See the [R14 acceptance matrix](docs/camera/mission23b-r14-final-acceptance.md) and
+[physical handover](docs/camera/mission23b-physical-handover.md#m23b-r14--2026-12-31).

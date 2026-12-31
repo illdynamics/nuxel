@@ -598,3 +598,11 @@ See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).
 The [R13 matrix](mission23b-r13-final-acceptance.md) supersedes the R9
 summary. It consolidates the R12 correction and application evidence,
 the verified runtime manifest and the remaining browser dependency.
+
+## M23B R14 · 2026-12-31
+
+G5 and G6 passed. All six M23B non-power gates are closed. M18B power
+qualification remains pending and M12 artistic calibration stays deferred.
+
+See the [R14 acceptance matrix](mission23b-r14-final-acceptance.md) and
+[physical handover](mission23b-physical-handover.md#m23b-r14--2026-12-31).

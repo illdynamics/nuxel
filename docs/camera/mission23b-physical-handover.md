@@ -343,3 +343,21 @@ timed out even with no remaining tasks. Use normal site controls and
 correlate the R9 observer with the browser events on each role. Return
 the loopback permission to Ask, remove the harness, verify release and
 recheck production state before closing the Chrome integration row.
+
+## M23B R14 · 2026-12-31
+
+All six non-power gates passed. The handset is locked, front_main idle,
+timeout and display scale restored. The owner's Default Keyring is
+configured. No Chrome test permission remains. An external reboot during
+cleanup interrupted observation of the last process exit. The earlier
+GUI close after capture exited 0 and released the camera.
+
+For future Chrome qualification, follow the R13 loopback staging instructions
+and install the [R14 launcher](evidence/m23b-r14/launch-chrome.sh) beside
+server.py. Run it in the unlocked UID 1000 session. The required option is
+`--enable-features=WebRtcPipeWireCamera`. Keep the normal production profile
+and genuine site prompt. The launcher leaves global browser settings alone.
+M18B power work has not started.
+
+See the [R14 acceptance matrix](mission23b-r14-final-acceptance.md) and
+[checkpoint ledger](evidence/m23b-r14/checkpoint-ledger.json).

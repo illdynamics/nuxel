@@ -370,3 +370,15 @@ with physical results in bd35fc51. e428e5f7 records the local COSMIC
 build and signed Firefox rollback test. db16607c records read-only
 observations. Both external candidates remain unqualified.
 See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).
+
+## M23B R14 · 2026-12-31
+
+From cffa1104, 40da29ed verified keyring and secure startup. 63dcbf2a
+enabled Chrome’s WebRTC PipeWire backend and correlated S5K3J1. 65f1c484
+verified live revocation, denied retry and S5K4HA recovery. 7b3da6c0
+closed G5. R14 closes G6 after the post-boot restoration checks.
+All six M23B non-power gates are closed. M18B power qualification
+remains pending and M12 artistic calibration stays deferred.
+
+See the [R14 acceptance matrix](mission23b-r14-final-acceptance.md) and
+[physical handover](mission23b-physical-handover.md#m23b-r14--2026-12-31).

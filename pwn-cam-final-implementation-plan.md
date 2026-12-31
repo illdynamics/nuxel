@@ -1400,3 +1400,13 @@ COSMIC c6484af8 build on an unlocked session. Finish the normal-profile
 Chrome matrix after owner keyring setup and Firefox after ff893bef yields
 a verified RPM. Recheck affected regressions before integration.
 See the [R9 acceptance matrix](docs/camera/mission23b-r9-final-acceptance.md).
+
+## M23B R14 · 2026-12-31
+
+Use the R14 launch command for Chrome WebRTC. The original Chrome invocation
+returned NotFoundError before consent. G5 and G6 passed. All six M23B
+non-power gates are closed. M18B power qualification remains pending and M12
+artistic calibration stays deferred.
+
+See the [R14 acceptance matrix](docs/camera/mission23b-r14-final-acceptance.md) and
+[physical handover](docs/camera/mission23b-physical-handover.md#m23b-r14--2026-12-31).

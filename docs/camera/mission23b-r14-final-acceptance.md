@@ -118,6 +118,55 @@ clean shutdown row relies exclusively on the earlier measured exit.
 The reboot supplies no evidence for that row.
 
 Qualification covers the [tested launcher](evidence/m23b-r14/launch-chrome.sh)
-and stock profile. The package's unmodified default invocation did not
+and stock profile. The R13 invocation without this option did not
 expose the camera in this test. No global browser flags, desktop entries,
 hardware node permissions or browser security settings were changed.
+
+## G6 integration and restoration · PASS
+
+[Checkpoint ledger](evidence/m23b-r14/checkpoint-ledger.json) ·
+[R13 integration evidence](mission23b-r13-final-acceptance.md#integrated-smoke)
+
+The Chrome consumer followed the single provider across the guarded role
+change. The app lost access on revoke. The same origin recovered after
+consent and delivered the auxiliary stream. No camera implementation or
+calibration bytes changed. The launcher changes only this invocation.
+R13's source reconciliation and physical transport results still apply.
+
+On boot `8b3d8a9c-8668-43b3-aee2-8872c96f2245` the handset came up
+on front_aux at display scale 1. Restored scale 2 and selected front_main
+through the guarded system service. The reboot cleared the volatile
+harness. A loopback camera grant survived. With Chrome closed and the
+handset locked, the agent removed only the test origin's camera exception
+from Default/Preferences as UID 1000. The rest of the file was preserved
+and the parsed result compared with the original minus that member.
+Final camera default Ask, zero matching exceptions. Default Keyring
+alias retained. Other owner preferences left intact.
+
+At 13:04:16–28 CET the approved loaded stack and all 22 strict runtime
+digests passed. R8 grant and state comparisons matched 6/6. Global policy
+matched R9. XDG host and COSMIC yes, Snapshot no. Portal present. The R11
+timeout file matched byte for byte (300000 ms, never false, lock after
+5000 ms). Button manager active, shell and security provider locked.
+Torch zero, no idle inhibitor, failed units, Chrome, crashpad, prompter,
+diagnostic worker, harness directory or port 18743 listener.
+
+Provider 10760 active with zero restarts, owner 10768 and ISP 10783.
+Sensor STREAMOFF at 13:03:58. The R9 observer at 13:04:26.518 found one
+source (147), zero peers, S5K3J1 on front_main and four suspended receivers.
+The sensor itself was suspended. No reboot initiated by the agent, no
+flash and no build.
+
+## Final matrix
+
+| Gate | Decision | Evidence |
+| --- | --- | --- |
+| G1 privacy | PASS | [R13](mission23b-r13-final-acceptance.md#acceptance) and R14 site withdrawal and restoration |
+| G2 native applications | PASS | [R13](mission23b-r13-final-acceptance.md#acceptance) |
+| G3 production Camera Web | PASS | [R13](mission23b-r13-final-acceptance.md#acceptance) |
+| G4 Firefox WebRTC | PASS | [R13](mission23b-r13-final-acceptance.md#acceptance) |
+| G5 Chrome WebRTC | PASS | R14 Chrome rows above with WebRtcPipeWireCamera |
+| G6 integrated regression | PASS | R13 five sensors and DMA-BUF, R14 Chrome integration and verified idle |
+
+All six non-power gates are closed. M18B power qualification remains
+pending. M12 artistic calibration stays deferred.

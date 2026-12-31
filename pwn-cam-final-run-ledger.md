@@ -3965,3 +3965,12 @@ provider 14/14 on target, portal and Lua checks passed. Global policy restored,
 STREAMOFF, same boot. Firefox teardown overlap localized and Chrome guest
 navigation verified. No browser camera pass.
 See the [R7 checkpoint and gate matrix](docs/camera/mission23b-r7-checkpoint.md).
+
+## M23B R14 · 2026-12-31
+
+40da29ed → 63dcbf2a → 65f1c484. G5 and G6 passed. All six M23B non-power
+gates are closed. M18B power qualification remains pending and M12 artistic
+calibration stays deferred.
+
+See the [R14 acceptance matrix](docs/camera/mission23b-r14-final-acceptance.md) and
+[physical handover](docs/camera/mission23b-physical-handover.md#m23b-r14--2026-12-31).

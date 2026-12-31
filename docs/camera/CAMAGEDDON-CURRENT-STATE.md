@@ -179,3 +179,11 @@ Chrome and the affected regressions keep five groups open. C 23:03 verified
 14 installed files, original permissions, front_main idle and STREAMOFF.
 No integration handover.
 See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).
+
+## M23B R14 · 2026-12-31
+
+G5 and G6 passed. All six M23B non-power gates are closed. M18B power
+qualification remains pending and M12 artistic calibration stays deferred.
+
+See the [R14 acceptance matrix](mission23b-r14-final-acceptance.md) and
+[physical handover](mission23b-physical-handover.md#m23b-r14--2026-12-31).
