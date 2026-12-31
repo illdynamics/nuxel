@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -230,6 +231,7 @@ static void demosaic_nv12(const uint8_t *s, int stride, uint8_t *d, int W, int H
  * (e.g. portrait), the crop is applied on width.
  * Returns (crop_x, crop_y, crop_w, crop_h) within the source bounds.  The
  * geometry is a pure function so it can be tested without capture hardware. */
+
 static void aspect_crop(int W, int H, int OW, int OH,
                         int *crop_x, int *crop_y, int *crop_w, int *crop_h) {
     int cw = W, ch = H, cx = 0, cy = 0;
@@ -282,6 +284,7 @@ static void demosaic_nv12_scaled(const uint8_t *s, int stride, uint8_t *d,
                 int b = crop_y + (int)(((int64_t)oy * crop_h) / OH);
                 sx = W - 1 - b; sy = a;
             } else if (rot == 3) {
+                /* 180 degrees plus independent user mirror, respecting crop. */
                 sx = crop_x + crop_w - 1 - (int)(((int64_t)oxx * crop_w) / OW);
                 sy = crop_y + crop_h - 1 - (int)(((int64_t)oy * crop_h) / OH);
             } else {
@@ -362,6 +365,7 @@ static void pw_gpu_timer_cb(void *userdata, uint64_t expirations) {
 #include <linux/memfd.h>
 #include <linux/fcntl.h>
 #include <linux/udmabuf.h>
+#include <linux/dma-buf.h>
 #ifndef EGL_ALREADY_SIGNALED_KHR
 #define EGL_ALREADY_SIGNALED_KHR 0x30F2
 #endif
@@ -412,6 +416,10 @@ static float gpu_rg = 1.0f, gpu_gg = 1.0f, gpu_bg = 1.0f;
 static uint64_t gpu_frames = 0, gpu_copy_raw = 0, gpu_copy_pub = 0, gpu_dropped = 0;
 static uint64_t gpu_upload_ns = 0, gpu_submit_ns = 0, gpu_finish_ns = 0;
 static uint64_t gpu_copyns = 0, gpu_markerns = 0, gpu_aens = 0, gpu_qns = 0;
+/* MemFd fallback performs CPU demosaic on the capture thread. Keep its cost
+ * separate from RAW staging so a high-rate source is never promoted on the
+ * strength of sensor cadence alone. */
+static uint64_t memfd_demosaic_ns = 0, memfd_demosaic_frames = 0;
 static uint64_t gpu_clock_ns(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -447,6 +455,10 @@ static int gpu_recycle_detach_ack = 0;
 
 static GLuint gpu_p_color_gr88 = 0;
 static struct { int fd; uint8_t *map; size_t size; } gpu_memfd[8];
+/* Opt-in until the physical MemFd encoder path passes cadence/endurance. */
+static int gpu_memfd_render = 0;
+static int gpu_memfd_unguarded = 0;
+static uint64_t gpu_memfd_read_ns = 0, gpu_memfd_read_frames = 0;
 
 /* Mission 21 performance: GPU completion is tracked with a per-slot EGL/GL
  * fence instead of glFinish() on the PipeWire data-loop thread.  The render
@@ -461,9 +473,12 @@ static int gpu_fence_supported = 0;
 /* Eight fixed NV12 DMA-BUF targets imported into EGL as R8 render targets.
  * Each PipeWire output buffer owns one fixed fd; the producer only writes a
  * slot after PipeWire dequeues that buffer back from its consumer. */
-#define GPUBUF_N 16
+#define GPUBUF_PW_N 16
+#define GPUBUF_MEMFD_SLOT GPUBUF_PW_N
+#define GPUBUF_N (GPUBUF_PW_N + 1)
 static struct {
     int fd;
+    uint8_t *map;
     unsigned pitch;
     size_t size;
     GLuint luma_tex, chroma_tex, fbo_luma, fbo_chroma;
@@ -665,9 +680,10 @@ static int gpu_init_backend(int rw,int rh,int ow,int oh,int rotation,int mirror_
     { static const GLfloat v[]={-1,-1,1,-1,-1,1,1,1}; glGenBuffers(1,&gpu_vbo); glBindBuffer(GL_ARRAY_BUFFER,gpu_vbo); glBufferData(GL_ARRAY_BUFFER,sizeof(v),v,GL_STATIC_DRAW); }
     unsigned ch=(unsigned)((oh+1)/2); /* NV12 shares one contiguous block; strand at luma pitch */
     for(int i=0;i<GPUBUF_N;i++){
-        uint8_t *map=NULL;gpub[i].fd=gpu_dmabuf_alloc(ow,oh+ch,&gpub[i].pitch,&gpub[i].size,&map);
+        uint8_t *map=NULL;gpub[i].fd=gpu_dmabuf_alloc(ow,oh+ch,&gpub[i].pitch,&gpub[i].size,
+                                                        i == GPUBUF_MEMFD_SLOT ? &map : NULL);
         if(gpub[i].fd<0){fprintf(stderr,"gpu dmabuf alloc failed: %s\\n",strerror(errno));return -1;}
-        if(map)munmap(map,gpub[i].size);
+        gpub[i].map=map;
         gpub[i].luma_image=gpu_import_r8(gpub[i].fd,ow,oh,gpub[i].pitch,0);
         gpub[i].chroma_image=gpu_import_r8(gpub[i].fd,ow,ch,gpub[i].pitch,(unsigned)(gpub[i].pitch*oh));
         if(gpub[i].luma_image==EGL_NO_IMAGE_KHR||gpub[i].chroma_image==EGL_NO_IMAGE_KHR){fprintf(stderr,"gpu dmabuf EGL import failed\\n");return -1;}
@@ -1029,7 +1045,7 @@ static void pw_on_add_buffer(void *userdata, struct pw_buffer *b) {
     }
     if (b->buffer->n_datas < 2) return;
     int idx = gpu_addbuf_idx++;
-    if (idx >= GPUBUF_N) return;
+    if (idx >= GPUBUF_PW_N) return;
     unsigned pitch = (pub_ow + 63) & ~63u, ch = (pub_oh + 1) / 2;
     for (int i = 0; i < 2; i++) {
         struct spa_data *d = &b->buffer->datas[i];
@@ -1057,6 +1073,38 @@ static void pw_on_remove_buffer(void *userdata, struct pw_buffer *b) {
     for (int i = 0; i < GPUBUF_N; i++) {
         if (gpub[i].fd == d->fd) { gpu_release_slot(i); return; }
     }
+}
+
+/* Render into a private linear NV12 DMA-BUF, wait for GPU completion, then
+ * copy its two pitched planes into a consumer-owned compact MemFd.  The
+ * private target is reused only by this data-loop thread after the read ends. */
+static int gpu_copy_memfd_frame(struct spa_data *d, int v4l2_idx, uint64_t serial, int64_t pts) {
+    struct dma_buf_sync sync = { .flags = DMA_BUF_SYNC_START | DMA_BUF_SYNC_READ };
+    const unsigned w = (unsigned)pub_ow, h = (unsigned)pub_oh;
+    const int slot = GPUBUF_MEMFD_SLOT;
+    if (!d->data || !d->chunk || !gpub[slot].map || d->maxsize < (size_t)w*h*3/2)
+        return -1;
+    if (gpu_render_slot_dmabuf(v4l2_idx, serial, pts, slot) != 0) {
+        glFinish();
+        return -1;
+    }
+    /* A completed render is required before either CPU read or V4L2 QBUF. */
+    if (gpu_finish_frame(slot) != 0) { glFinish(); return -1; }
+    uint64_t start = gpu_clock_ns();
+    if (ioctl(gpub[slot].fd, DMA_BUF_IOCTL_SYNC, &sync) != 0) return -1;
+    uint8_t *dst = d->data;
+    const uint8_t *src = gpub[slot].map;
+    for (unsigned y = 0; y < h; y++) memcpy(dst + (size_t)y*w, src + (size_t)y*gpub[slot].pitch, w);
+    for (unsigned y = 0; y < (h+1)/2; y++)
+        memcpy(dst + (size_t)w*h + (size_t)y*w,
+               src + (size_t)gpub[slot].pitch*h + (size_t)y*gpub[slot].pitch, w);
+    sync.flags = DMA_BUF_SYNC_END | DMA_BUF_SYNC_READ;
+    if (ioctl(gpub[slot].fd, DMA_BUF_IOCTL_SYNC, &sync) != 0) return -1;
+    gpu_memfd_read_ns += gpu_clock_ns() - start;
+    gpu_memfd_read_frames++;
+    d->chunk->offset = 0; d->chunk->stride = pub_ow;
+    d->chunk->size = (uint32_t)((size_t)w*h*3/2);
+    return 0;
 }
 
 static void pw_on_process(void *userdata) {
@@ -1113,20 +1161,30 @@ static void pw_on_process(void *userdata) {
         }
         if (!gpu_dmabuf_negotiated) {
             struct spa_data *d = &buf->datas[0];
-            /* The conversion is completed on the capture thread before
-             * publication.  Keep the PipeWire data-loop callback bounded:
-             * doing a full CPU demosaic here can starve graph teardown and
-             * leave the source running after the MemFd consumer exits. */
-            if (d->data && d->chunk && rawq[rs].data) {
-                memcpy(d->data, rawq[rs].data, (size_t)pub_ow * pub_oh * 3 / 2);
-                d->chunk->offset = 0; d->chunk->stride = pub_ow;
-                d->chunk->size = (uint32_t)((size_t)pub_ow * pub_oh * 3 / 2);
+            /* The default conversion is completed on the capture thread.
+             * The opt-in GPU path waits for completion and copies one frame
+             * into a consumer-owned MemFd on this thread.  The 30 FPS guard
+             * remains until its measured cost and teardown are qualified. */
+            int ready = gpu_memfd_render && rawq[rs].v4l2_idx >= 0
+                ? gpu_copy_memfd_frame(d, rawq[rs].v4l2_idx, rawq[rs].serial, rawq[rs].pts) == 0
+                : d->data && d->chunk && rawq[rs].data;
+            if (ready) {
+                if (!gpu_memfd_render || rawq[rs].v4l2_idx < 0) {
+                    memcpy(d->data, rawq[rs].data, (size_t)pub_ow * pub_oh * 3 / 2);
+                    d->chunk->offset = 0; d->chunk->stride = pub_ow;
+                    d->chunk->size = (uint32_t)((size_t)pub_ow * pub_oh * 3 / 2);
+                    gpu_copy_pub++;
+                }
                 struct spa_meta_header *meta = spa_buffer_find_meta_data(buf, SPA_META_Header, sizeof(*meta));
                 if (meta) { meta->flags = 0; meta->offset = 0; meta->pts = rawq[rs].pts; meta->dts_offset = 0; meta->seq = rawq[rs].serial; }
                 int r = pw_stream_queue_buffer(pw_stream, b);
-                if (r == 0) { __atomic_add_fetch(&pub_queued, 1, __ATOMIC_RELAXED); gpu_copy_pub++; }
+                if (r == 0) __atomic_add_fetch(&pub_queued, 1, __ATOMIC_RELAXED);
                 else { gpu_dropped++; }
-            } else pw_stream_queue_buffer(pw_stream, b);
+            } else {
+                if (d->chunk) d->chunk->size = 0;
+                gpu_dropped++;
+                pw_stream_queue_buffer(pw_stream, b);
+            }
             gpu_release_cpu_raw(rawq[rs].v4l2_idx);
             __atomic_store_n(&rawq_tail, tail + 1, __ATOMIC_RELEASE);
             return;
@@ -1264,6 +1322,10 @@ static int pw_publisher_start(const char *node_name, const char *dev,
     if (!pub_frame) return -1;
     pub_head = pub_tail = 0; rawq_head = rawq_tail = 0; gpu_addbuf_idx = 0;
     if (gpu_enabled) {
+        gpu_memfd_render = gpu_raw_dmabuf && getenv("NUXEL_GPU_MEMFD") &&
+            strcmp(getenv("NUXEL_GPU_MEMFD"), "1") == 0;
+        gpu_memfd_unguarded = gpu_memfd_render && getenv("NUXEL_GPU_MEMFD_UNGUARDED") &&
+            strcmp(getenv("NUXEL_GPU_MEMFD_UNGUARDED"), "1") == 0;
         size_t rawbytes = (size_t)iw * ih * 2;
         for (int i = 0; i < RAWQ_SLOTS; i++) {
             if (!rawq[i].data) rawq[i].data = aligned_alloc(64, rawbytes);
@@ -1320,19 +1382,26 @@ static int pw_publisher_start(const char *node_name, const char *dev,
             SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
             SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps), 0);
         params[0] = spa_pod_builder_pop(&b, &frame);
+        /* The cadence-neutral fallback format must still carry a declared
+         * rate: a rate-less Format leaves stock GStreamer pipewiresrc with
+         * unfixed caps (framerate 0/1) and the pipeline never leaves PAUSED.
+         * Cadence-neutrality is preserved by keeping the DRM modifier off;
+         * consumers may still re-negotiate their own preview cadence. */
         params[1] = spa_pod_builder_add_object(&b,
             SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
             SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
             SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
             SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
-            SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size));
+            SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
+            SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
         nparams = 2;
     } else params[0] = spa_pod_builder_add_object(&b,
         SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
         SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
         SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
         SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
-        SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size));
+        SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
+        SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
     pw_thread_loop_lock(pw_loop);
     uint32_t flags = PW_STREAM_FLAG_DRIVER | PW_STREAM_FLAG_RT_PROCESS;
     if (gpu_enabled) flags |= PW_STREAM_FLAG_ALLOC_BUFFERS;
@@ -1423,6 +1492,10 @@ static void pw_publisher_stop(void) {
     if (pw_loop) { pw_thread_loop_destroy(pw_loop); pw_loop = NULL; }
     if (pub_frame) { free(pub_frame); pub_frame = NULL; }
     for (int i = 0; i < RAWQ_SLOTS; i++) if (rawq[i].data) { free(rawq[i].data); rawq[i].data = NULL; }
+    for (int i = 0; i < GPUBUF_N; i++) if (gpub[i].map) {
+        munmap(gpub[i].map, gpub[i].size);
+        gpub[i].map = NULL;
+    }
     /* Release the zero-copy RAW EGL imports (the data loop is stopped, bind
      * the context on this thread briefly to destroy the images/textures). */
     if (gpu_enabled && gpu_display != EGL_NO_DISPLAY && gpu_context != EGL_NO_CONTEXT) {
@@ -1904,6 +1977,11 @@ int main(int argc, char **argv) {
             else { fprintf(stderr, "bad --rot %s\n", r); free(pos); return 2; }
         }
         else if (strcmp(argv[a], "--mirror") == 0) { g_mirror = 1; }
+        else if (strcmp(argv[a], "--mode-id") == 0 && a + 1 < argc) {
+            /* Shared capability identity only; this executable never writes
+             * sensor registers.  The runtime/provider lease owns mode ioctl. */
+            (void)argv[++a];
+        }
         else if (strcmp(argv[a], "--gpu") == 0) { gpu_enabled = 1; }
         else if (strcmp(argv[a], "--dmabuf") == 0) { gpu_enabled = 1; gpu_raw_dmabuf = 1; }
         else { pos[npos++] = argv[a]; }
@@ -2261,13 +2339,13 @@ int main(int argc, char **argv) {
              * cadence.  front_aux (--out-fps 24) never engages it. */
             if (out_fps > 30 && step == 1 &&
                 !__atomic_load_n(&gpu_dmabuf_negotiated, __ATOMIC_ACQUIRE) &&
-                (gpu_raw_dmabuf || !gpu_enabled)) {
+                (gpu_raw_dmabuf || !gpu_enabled) && !gpu_memfd_unguarded) {
                 memfd_decimate_flip ^= 1;
                 if (memfd_decimate_flip) {
                     converted++;
                     if (!memfd_decimate_logged) {
                         memfd_decimate_logged = 1;
-                        fprintf(stderr, "isp: MemFd consumer at %d fps output cadence with CPU demosaic; decimating to the 30 fps preview cadence\n", out_fps);
+                        fprintf(stderr, "isp: MemFd consumer at %d fps output cadence; decimating to the unqualified-path 30 fps preview cadence\n", out_fps);
                     }
                     if (ioctl(fd, VIDIOC_QBUF, &b) == 0) queued[b.index] = 1; else { fprintf(stderr, "isp: V4L2 QBUF failed errno=%d (%s) after %llu frames; ending generation\n", errno, strerror(errno), (unsigned long long)frames); break; }
                     continue;
@@ -2306,7 +2384,7 @@ int main(int argc, char **argv) {
                 { double nowf = mono_now();
                   if (last_frame_t > 0.0) { double d = nowf - last_frame_t; if (d > 0.0 && d < 0.25) active_wall += d; }
                   last_frame_t = nowf; }
-                if (!__atomic_load_n(&gpu_dmabuf_negotiated, __ATOMIC_ACQUIRE)) {
+                if (!__atomic_load_n(&gpu_dmabuf_negotiated, __ATOMIC_ACQUIRE) && !gpu_memfd_render) {
                     /* MemFd compatibility: finish CPU conversion while the
                      * V4L2 buffer is still ours, then publish the NV12 slot.
                      * The exported RAW mapping is expensive for random CPU
@@ -2319,8 +2397,11 @@ int main(int argc, char **argv) {
                     }
                     gpu_copyns += gpu_clock_ns() - copy_start;
                     gpu_copy_raw++;
+                    uint64_t demosaic_start = gpu_clock_ns();
                     demosaic_nv12_scaled(scratch, gpu_raw_w * 2, gs,
                                          gpu_raw_w, gpu_raw_h, pub_ow, pub_oh, gpu_rot, gpu_mirror);
+                    memfd_demosaic_ns += gpu_clock_ns() - demosaic_start;
+                    memfd_demosaic_frames++;
                     pw_publisher_push_gpu_slot_idx(b.sequence,
                         (int64_t)b.timestamp.tv_sec * 1000000000 + (int64_t)b.timestamp.tv_usec * 1000, -1);
                 } else {
@@ -2427,6 +2508,16 @@ int main(int argc, char **argv) {
     /* stderr for the live journal; stdout duplicate for the provider's
      * supervisor to parse after exit (its engine-stderr pipe is inherited). */
     fprintf(stderr, "%s\n", statsline);
+    if (memfd_demosaic_frames)
+        fprintf(stderr, "isp: MemFd CPU demosaic frames=%llu total=%.3fs mean=%.3fms (RAW staging and publication copies excluded)\n",
+                (unsigned long long)memfd_demosaic_frames,
+                (double)memfd_demosaic_ns / 1e9,
+                (double)memfd_demosaic_ns / memfd_demosaic_frames / 1e6);
+    if (gpu_memfd_read_frames)
+        fprintf(stderr, "isp: MemFd GPU readback frames=%llu total=%.3fs mean=%.3fms (GPU render and completion excluded)\n",
+                (unsigned long long)gpu_memfd_read_frames,
+                (double)gpu_memfd_read_ns / 1e9,
+                (double)gpu_memfd_read_ns / gpu_memfd_read_frames / 1e6);
     fprintf(stdout, "%s\n", statsline);
     fflush(stdout);
 

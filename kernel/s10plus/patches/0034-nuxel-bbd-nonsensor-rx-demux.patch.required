@@ -1,0 +1,7 @@
+This patch is MANDATORY for native GNSS receive: without it, non-sensor
+(RPC-30/31 GNSS + RPC-3 firmware) TL replies are routed into the SSP
+ssp_msg parser via bbd_nuxel_peer_rx() and dropped before the sole ttyBCM
+owner can parse the TL stream, leaving rx=0 and no RPC-30 application
+response. The patch keeps non-sensor records in the ttyBCM circular queue
+and adds bounded peer-RX diagnostics. Sensor RPC-33 replies are unaffected
+(dispatched earlier in bbd_rpc_lh.c via bbd_sensor_write).

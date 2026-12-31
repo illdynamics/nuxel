@@ -64,4 +64,4 @@ focus of the app/backend work (see `CAMERA-APP-COMPLETE.md`, `PHOTOS-MEDIA-STORA
 - A **completed Camera UI** that correctly handles permission deny/allow, front/rear device
   state (persisted before stream teardown), Photo/Video mode, timer, and honest unavailable
   states for flash/focus/zoom.
-- A **completed Photos app** over the shared media index with real file-backed thumbnails.
+- A **completed Nuxel Gallery** (org.nuxel.Photos) over the shared media index with real file-backed thumbnails.

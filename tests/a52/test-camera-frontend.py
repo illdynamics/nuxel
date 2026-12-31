@@ -65,7 +65,7 @@ def main() -> int:
           "honest hardware/permission states are surfaced")
     check("capture_verified" in cam, "capture-verified flag is consulted (never assumed)")
 
-    # 7. Photos app is file-backed: list/open/delete verbs, lazy-load
+    # 7. Nuxel Gallery (org.nuxel.Photos) is file-backed: list/open/delete verbs, lazy-load
     check(("'camera', 'open'" in ph and "'camera', 'delete'" in ph)
           or ("'storage', 'media-list'" in ph and "'storage', 'delete'" in ph),
           "photos.js uses camera.open and camera.delete verbs")

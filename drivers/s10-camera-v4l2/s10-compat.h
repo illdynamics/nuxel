@@ -25,6 +25,21 @@
 #include <media/v4l2-device.h>
 #include <media/v4l2-subdev.h>
 
+/* ---- Mission 22A receiver-contract private controls ---------------------
+ * V4L2_CID_USER_BASE is an alias of V4L2_CID_BASE (V4L2_CID_GAMMA is
+ * USER_BASE+16, V4L2_CID_EXPOSURE is USER_BASE+17), so the original
+ * "USER_BASE + 16/17/18" ids collided with the standard sensor exposure
+ * control: v4l2_ctrl_new() silently drops a duplicate id, and the CSIS
+ * PD_TAIL_H readback resolved to the live exposure value (12139 lines on
+ * the 2L4 2016x1512 baseline) instead of the 378-px tail height, so the
+ * receiver programmed a bogus CH1 resolution and aborted the stream with
+ * 16 receiver errors (QBUF/DQBUF EIO).  These three controls now live in
+ * a driver-private user-class block clear of every mainline CID.
+ */
+#define S10_CID_PD_TAIL_W   (V4L2_CID_USER_BASE + 0x1a80)
+#define S10_CID_PD_TAIL_H   (V4L2_CID_USER_BASE + 0x1a81)
+#define S10_CID_MODE_SELECT (V4L2_CID_USER_BASE + 0x1a82)
+
 /* ---- dev_err_probe -----------------------------------------------------
  * v5.10 drivers/base/core.c. 4.14 lacks it; log once and return errno.
  */

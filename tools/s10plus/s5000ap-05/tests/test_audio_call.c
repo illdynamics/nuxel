@@ -256,9 +256,7 @@ int main(void)
     test_resampler();
     test_resampler_spectral();
 #endif
-    /* Mirror the device service (94-call-mic/98-speaker-default drop-ins):
-     * calls default to the loudspeaker. */
-    setenv("NUXEL_CALL_DEFAULT_ROUTE", "speaker", 1);
+    unsetenv("NUXEL_CALL_DEFAULT_ROUTE");
     audio_call_install_loopback();
     struct audio_call_cfg cfg;
     memset(&cfg, 0, sizeof cfg);
@@ -309,13 +307,18 @@ int main(void)
      * reports a route the loopback cannot confirm as applied. */
     CHECK(audio_call_cm_set_route(a, RTP_ROUTE_BLUETOOTH) == false);
     CHECK(audio_call_cm_set_route(a, RTP_ROUTE_HEADSET) == false);
-    /* Default route is the LOUDSPEAKER (the S10+ receiver is not connected);
-     * the owner may still switch to earpiece explicitly. */
-    CHECK(audio_call_current_route(a) == RTP_ROUTE_SPEAKER);
-    CHECK(audio_call_cm_set_route(a, RTP_ROUTE_EARPIECE) == true);
-    CHECK(audio_call_current_route(a) == RTP_ROUTE_EARPIECE);
-    CHECK(audio_call_cm_set_route(a, RTP_ROUTE_SPEAKER) == true);
-    CHECK(audio_call_current_route(a) == RTP_ROUTE_SPEAKER);
+    for (int i = 0; i < 3; i++) {
+        CHECK(audio_call_current_route(a) == RTP_ROUTE_EARPIECE);
+        CHECK(!audio_call_route_verified(a));
+        CHECK(audio_call_cm_open(a));
+        CHECK(audio_call_cm_set_route(a, RTP_ROUTE_SPEAKER));
+        CHECK(audio_call_current_route(a) == RTP_ROUTE_SPEAKER);
+        CHECK(audio_call_cm_set_route(a, RTP_ROUTE_EARPIECE));
+        CHECK(audio_call_current_route(a) == RTP_ROUTE_EARPIECE);
+        CHECK(audio_call_cm_set_route(a, RTP_ROUTE_SPEAKER));
+        CHECK(!audio_call_route_verified(a));
+        audio_call_cm_close(a);
+    }
     audio_call_cm_set_ring(a, true);
     audio_call_cm_set_ring(a, false);
     const struct audio_call_stats *st = audio_call_stats(a);

@@ -1,0 +1,20 @@
+# SCOOPAGEDDON R3 sanitized from Fedora /etc/systemd/system/vibetunnel.service.
+# Placeholders must be replaced locally. This service has no authentication and
+# must remain bound to 127.0.0.1 or be placed behind an authenticated tunnel.
+[Unit]
+Description=VibeTunnel Terminal Server (sanitized template)
+After=network.target
+
+[Service]
+Type=simple
+User=<USER>
+WorkingDirectory=<VIBETUNNEL_CHECKOUT>/web
+ExecStart=/usr/bin/node <VIBETUNNEL_CHECKOUT>/web/dist/cli.js --port 3333 --bind 127.0.0.1 --no-auth
+Restart=always
+RestartSec=5
+
+Environment=NODE_ENV=production
+Environment=VIBETUNNEL_LOG_LEVEL=info
+
+[Install]
+WantedBy=multi-user.target

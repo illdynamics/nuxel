@@ -39,6 +39,16 @@ FLAG_EXTENDED = 1 << 7
 FLAG_INTERNAL_PACKET = 1 << 8
 FLAG_IGNORE_SEQID = 1 << 9
 
+# Internal TL message opcodes (matched DTK9 lhd internal-message decoder 0x407f0).
+# The AP performs a transport-layer internal sync BEFORE any RPC so the MCU's
+# RpcEngine establishes its reliable send/receive bases.  Without it the MCU
+# RpcEngine asserts rpc_engine.cpp:222 on the first answered RPC (see
+# evidence/opxlv/TL-INTERNAL-SYNC-CONTRACT.md).
+TL_INTERNAL_OPCODE_SYNC_REQUEST = 0x00
+TL_INTERNAL_OPCODE_SYNC_RESPONSE = 0x01
+# Sync request TL flags: INTERNAL | IGNORE_SEQID (matched lhd 0x3f1c4 w1=0x300).
+TL_INTERNAL_SYNC_FLAGS = FLAG_INTERNAL_PACKET | FLAG_IGNORE_SEQID
+
 # CRC-8 table (GlUtlCrc::ucCrcTable) - exact copy from bbd_rpc_lh.c
 CRC_TABLE = (
     0x00, 0x4d, 0x9a, 0xd7, 0x79, 0x34, 0xe3, 0xae, 0xf2, 0xbf, 0x68, 0x25, 0x8b, 0xc6, 0x11, 0x5c,
@@ -158,6 +168,10 @@ class TransportLayerParser:
 
     Port of bbd_parse_asic_data() + TransportLayer_PacketReceived() parse states
     (WAIT_FOR_ESC_SOP, WAIT_FOR_SOP, WAIT_FOR_MESSAGE_COMPLETE, WAIT_FOR_EOP).
+
+    This class only decodes the wire format.  Acknowledgement policy lives in
+    TransportLayerSession so there is exactly one owner of sequence,
+    duplicate filtering and ACK/NACK decisions for a TL endpoint.
     """
 
     def __init__(self):
@@ -167,6 +181,18 @@ class TransportLayerParser:
         self.garbage_bytes = 0
         self.packets = 0
         self.parser_state_names = ('ESC_SOP', 'SOP', 'MSG', 'EOP')
+        self.generation = 0
+        self.last_rx_seq = None
+        self.last_packet_crc = None
+
+    def new_generation(self):
+        """Reset TL receive state for a new firmware/MCU generation."""
+        self.state = 0
+        self.rx_len = 0
+        self.msg = bytearray()
+        self.generation = (self.generation + 1) & 0xFF
+        self.last_rx_seq = None
+        self.last_packet_crc = None
 
     def push(self, data: bytes, on_packet=None):
         """Feed raw (escaped stream) bytes; returns list of decoded packets.
@@ -258,6 +284,7 @@ class TransportLayerParser:
         payload_size = body[p]; p += 1
         flags = body[p]; p += 1
         original_flags = flags
+        ignore_seqid = False
         reliable_ack_seq = reliable_nack_seq = None
         reliable = False
         reliable_seq = None
@@ -294,7 +321,7 @@ class TransportLayerParser:
             elif bit == FLAG_INTERNAL_PACKET:
                 internal = True
             elif bit == FLAG_IGNORE_SEQID:
-                pass
+                ignore_seqid = True
             else:
                 flags |= bit
                 break
@@ -313,7 +340,132 @@ class TransportLayerParser:
             "ack": ack,
             "ack_seq": ack_seq,
             "internal": internal,
+            "ignore_seqid": ignore_seqid,
+            "crc": body[-1],
+            "generation": self.generation,
         }
+
+
+class TransportLayerSession:
+    """Single authoritative TL endpoint state (vendor TransportLayer policy).
+
+    Mirrors drivers/sensorhub/brcm/bbdpl/bbd_rpc_lh.c:
+      * packet-sequence loss accounting with FLAG_IGNORE_SEQID;
+      * delayed packet ACK after >200 unacknowledged payload packets;
+      * reliable duplicate detection by (reliable_seq, crc, payload length);
+      * immediate PACKET_ACK|RELIABLE_ACK for fresh/duplicate reliable frames;
+      * PACKET_ACK|RELIABLE_NACK on a reliable sequence gap;
+      * generation reset clears all receive state.
+
+    It deliberately owns no outbound TL sequence.  The shared transport owner
+    allocates outbound sequence numbers and serialises every frame; this class
+    returns the exact ACK/NACK intent that the owner must transmit.  That keeps
+    exactly one wire sequence domain and prevents duplicate ACKs from a second
+    transmitter.
+    """
+
+    DELAYED_ACK_PACKETS = 200
+
+    def __init__(self, parser=None):
+        self.parser = parser if parser is not None else TransportLayerParser()
+        self.reset()
+
+    def reset(self):
+        self.last_rx_seq = None
+        self.delay_ack_count = 0
+        # Vendor member m_ucReliableSeqId starts at zero and the first
+        # accepted reliable packet is 1 ((0+1)&0xFF), matching bbd_rpc_lh.c.
+        self.reliable_seq = 0
+        self.reliable_crc = None
+        self.reliable_len = None
+        self.rx_packet_lost = 0
+        self.packet_received = 0
+        self.ack_received = 0
+        self.reliable_packet_received = 0
+        self.ack_intents = 0
+        self.generation = getattr(self.parser, "generation", 0)
+
+    def new_generation(self):
+        """Invalidate all sequence/reliability state across an MCU generation."""
+        self.parser.new_generation()
+        self.reset()
+        # Reliable sequence starts at 0; an MCU generation's first fresh
+        # reliable frame is always reliable_seq=1.  A frame at 0 is only a
+        # duplicate of the initial sentinel, never a fresh transaction.
+
+    def process(self, data: bytes):
+        """Feed raw stream bytes; return (accepted_packets, ack_intents).
+
+        Each intent is ``(seq_id, flags, details)`` for build_frame().  One
+        intent is produced per received packet at most; it is an intent only,
+        never a second transmitter.
+        """
+        intents = []
+        accepted = []
+
+        def on_packet(pkt):
+            intent, accept = self._policy(pkt)
+            if intent is not None:
+                intents.append(intent)
+            if accept:
+                accepted.append(pkt)
+
+        self.parser.push(data, on_packet=on_packet)
+        return accepted, intents
+
+    def _policy(self, pkt):
+        seq_id = int(pkt["seq_id"]) & 0xFF
+        expected = ((self.last_rx_seq + 1) & 0xFF) if self.last_rx_seq is not None else 1
+        if seq_id != expected and not pkt.get("ignore_seqid"):
+            self.rx_packet_lost = (self.rx_packet_lost + ((seq_id - expected) & 0xFF)) & 0xFFFFFFFF
+        self.last_rx_seq = seq_id
+
+        ack_received = bool(pkt.get("ack"))
+        if not ack_received or pkt.get("payload_size", 0) > 0:
+            self.delay_ack_count += 1
+            self.packet_received = (self.packet_received + 1) & 0xFFFFFFFF
+        else:
+            self.ack_received = (self.ack_received + 1) & 0xFFFFFFFF
+
+        flags = 0
+        details = {}
+        if self.delay_ack_count > self.DELAYED_ACK_PACKETS:
+            flags |= FLAG_PACKET_ACK
+            details[FLAG_PACKET_ACK] = seq_id
+            self.delay_ack_count = 0
+
+        accept = True
+        if pkt.get("reliable"):
+            rel_seq = int(pkt.get("reliable_seq", 0)) & 0xFF
+            crc = pkt.get("crc")
+            plen = int(pkt.get("payload_size", 0))
+            if crc is None:
+                crc = crc8_packet(bytes([int(pkt.get("payload_size", 0)) & 255,
+                                        int(pkt.get("flags", 0)) & 255]) + bytes(pkt.get("payload") or b""))
+            if (rel_seq == self.reliable_seq and crc == self.reliable_crc
+                    and plen == self.reliable_len):
+                flags |= FLAG_PACKET_ACK | FLAG_RELIABLE_ACK
+                details[FLAG_PACKET_ACK] = seq_id
+                details[FLAG_RELIABLE_ACK] = rel_seq
+                accept = False  # duplicate: re-ACK, do not process twice
+            elif rel_seq == ((self.reliable_seq + 1) & 0xFF):
+                flags |= FLAG_PACKET_ACK | FLAG_RELIABLE_ACK
+                details[FLAG_PACKET_ACK] = seq_id
+                details[FLAG_RELIABLE_ACK] = rel_seq
+                self.reliable_seq = rel_seq
+                self.reliable_crc = crc
+                self.reliable_len = plen
+                self.reliable_packet_received = (self.reliable_packet_received + 1) & 0xFFFFFFFF
+            else:
+                flags |= FLAG_PACKET_ACK | FLAG_RELIABLE_NACK
+                details[FLAG_PACKET_ACK] = seq_id
+                details[FLAG_RELIABLE_NACK] = self.reliable_seq
+                accept = False
+        intent = None
+        if flags:
+            self.ack_intents = (self.ack_intents + 1) & 0xFFFFFFFF
+            intent = (seq_id, flags, details)
+        return intent, accept
 
 
 def parse_rpc_payload(payload: bytes):
@@ -344,3 +496,80 @@ def parse_rpc_payload(payload: bytes):
         out.append((rpc_id, bytes(payload[i:i + rpc_len])))
         i += rpc_len
     return out
+
+
+def build_internal_sync_request(token: int) -> bytes:
+    """Build the 2-byte TL internal sync request payload (opcode 0 + token).
+
+    Matched DTK9 lhd 0x3f1c0..0x3f1e4: the sync request is the internal TL
+    message ``[0x00, token]`` sent with flags
+    INTERNAL|IGNORE_SEQID (0x300), not an RPC record.  ``token`` is a u8 that
+    increments per sync attempt and is echoed back by the MCU.
+    """
+    return bytes((TL_INTERNAL_OPCODE_SYNC_REQUEST, token & 0xFF))
+
+
+def build_internal_sync_frame(tl_seq: int, token: int) -> bytes:
+    """Build a complete outbound TL frame carrying an internal sync request."""
+    payload = build_internal_sync_request(token)
+    return build_frame(tl_seq & 0xFF, payload, TL_INTERNAL_SYNC_FLAGS, {
+        FLAG_INTERNAL_PACKET: 0,
+        FLAG_IGNORE_SEQID: 0,
+    })
+
+
+def parse_internal_sync_response(payload: bytes):
+    """Decode an 8-byte internal sync response (opcode 1).
+
+    Verified against the hash-matched DTK9 ``lhd`` (SHA-256 ``6362e80d...``).
+
+    Build side (``0x40b10``) appends one byte per field taken from lhd's own
+    state: ``token``, ``+0x428(1064)``, ``+0x430(1072)``, ``+0x431(1073)``,
+    ``+0xc56`` (the OUTBOUND TL packet-sequence counter), ``+0x34f0`` (reliable
+    send base) and ``+0x34f1`` (next reliable receive).  With the opcode byte
+    that makes the 8-byte wire record:
+
+        [opcode=1, token, +0x428, +0x430, +0x431, +0xc56, +0x34f0, +0x34f1]
+
+    Receive side (``0x408c0`` opcode-1 target) installs a byte cursor over
+    ``payload[1..7]`` via ``0x410a0``/``0x410cc`` and reads six bytes into
+    ``w22=token``, ``w21=d[2]``, ``(d[3] read and discarded)``, ``w20=d[4]``,
+    ``w23=d[5]``, ``w24=d[6]``.  The apply block at ``0x40a9c..0x40aec`` writes,
+    gated on sync-active (``+0x350d``) and a matching token echo:
+
+        +0xc56 (outbound packet seq) = d[2] + 1     (strb w9 = w21 + 1)
+        +0x34f0 (reliable send base) = d[4] + 1     (strb w10 = w20 + 1)
+        +0x34f1 (next reliable recv) = d[4]         (strb w20)
+        +0x428 (1064)                = d[5]         (strb w23)
+        +0x431 (1073)                = d[6] - 1     (sub w13, w24, #1)
+
+    The peer's ``+0x428`` byte is therefore the base of OUR outbound
+    packet-sequence domain, and its ``+0x431`` byte carries both reliable bases.
+    An earlier revision read the packet sequence from ``d[5]`` and the reliable
+    bases from ``d[6]``; that layout is wrong and left the owner transmitting on
+    a stale outbound sequence while the MCU expected a much higher one.
+
+    Returns a dict or None when the payload is not a well-formed sync response.
+    """
+    d = bytes(payload or b"")
+    if len(d) != 8 or d[0] != TL_INTERNAL_OPCODE_SYNC_RESPONSE:
+        return None
+    return {
+        "opcode": d[0],
+        # Token echo; the receiver ignores a response whose token does not match.
+        "token": d[1],
+        # Peer +0x428: base of our OUTBOUND TL packet-sequence domain (lhd 0xc56).
+        "outbound_packet_seq_minus_one": d[2],
+        "next_packet_seq": (d[2] + 1) & 0xFF,
+        # Read and discarded by the vendor receive path.
+        "discarded": d[3],
+        # Peer +0x431: both reliable bases derive from this single byte.
+        "reliable_base_byte": d[4],
+        "next_reliable_send": (d[4] + 1) & 0xFF,
+        "next_reliable_receive": d[4],
+        # Peer +0x430 -> our +0x428.
+        "f428": d[5],
+        # Peer byte -> our +0x431 minus one.
+        "f431_minus_one": (d[6] - 1) & 0xFF,
+        "reserved": d[7],
+    }

@@ -8,7 +8,10 @@
   var resultEl = document.getElementById('edge-lighting-result');
   var capEl = document.getElementById('edge-lighting-capability');
   var LABELS = { basic: 'Basic', wave: 'Wave', bubble: 'Bubble', multicolor: 'Multicolor',
-                 heart: 'Heart', fireworks: 'Fireworks', eclipse: 'Eclipse', echo: 'Echo' };
+                 heart: 'Heart', fireworks: 'Fireworks', eclipse: 'Eclipse', echo: 'Echo',
+    aurora: 'Aurora', meteor: 'Meteor', voltage: 'Voltage',
+    nebula: 'Nebula', comet: 'Comet', plasma: 'Plasma', prism: 'Prism', blizzard: 'Blizzard',
+    solar: 'Solar', sonar: 'Sonar', tidal: 'Tidal', laser: 'Laser', embers: 'Embers' };
 
   function bridge() { return window.NuxelBridge; }
   function call(ns, verb, params) {
@@ -32,12 +35,35 @@
     }).then(function (r) { return r.json(); }).then(function (res) { token = (res && res.token) || ''; return rpc(); });
   }
 
+  var triggers = document.getElementById('edge-triggers');
+  function syncHome(res) {
+    if (res && res.success && res.config && window.parent !== window) {
+      window.parent.postMessage({ type: 'nuxel:edge-lighting-resync', config: res.config }, window.location.origin);
+    }
+  }
+  triggers.addEventListener('change', function (event) {
+    var input = event.target;
+    var patch = input.name === 'unlock' ? { lifecycle: { unlock: input.checked } } : { [input.name]: input.checked };
+    triggers.disabled = true;
+    call('edge-lighting', 'set', patch).then(function (res) {
+      if (!res || !res.success) throw new Error('Save failed');
+      syncHome(res);
+      resultEl.textContent = 'Edge FX preferences saved.';
+    }).catch(function () {
+      resultEl.textContent = 'Could not save Edge FX preferences.';
+    }).then(refresh);
+  });
+
   function render(status) {
     if (!status || !status.success) {
       stateEl.textContent = 'Edge lighting provider unavailable: ' + ((status && status.error) || 'no response');
       return;
     }
     var c = status.config || {};
+    Array.from(triggers.elements).forEach(function (input) {
+      input.checked = (input.name === 'unlock' ? (c.lifecycle || {}).unlock : c[input.name]) !== false;
+    });
+    triggers.disabled = false;
     stateEl.textContent = 'Effect: ' + (LABELS[c.effect] || c.effect) +
       ' · ' + (c.enabled ? 'enabled' : 'off') +
       '\nColour: ' + (c.color_mode === 'theme' ? 'Nuxel theme accent' : (c.color || c.color_mode)) +
@@ -49,7 +75,7 @@
       return m.id + '=' + (m.available ? 'available' : 'unavailable');
     }).join(', ');
     capEl.textContent = 'AMOLED display effect, not a physical LED. Screen modes: ' + modes +
-      '. Reduced motion uses a short static pulse.';
+      '. Reduced motion uses a still frame of the selected effect.';
   }
 
   function refresh() {
@@ -79,6 +105,7 @@
     call('edge-lighting', 'status', {}).then(function (st) {
       var want = !(st && st.config && st.config.enabled);
       return call('edge-lighting', 'set', { enabled: want }).then(function (res) {
+        syncHome(res);
         if (resultEl) resultEl.textContent = res && res.success
           ? 'Edge lighting ' + (want ? 'on' : 'off') + '.'
           : 'Not changed: ' + ((res && (res.error || res.detail)) || 'provider refused');

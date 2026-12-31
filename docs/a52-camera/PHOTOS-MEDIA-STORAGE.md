@@ -30,7 +30,7 @@ survives app/browser restart and reboot, and is never silently lost to a
 - **No base64 in list:** the list verb returns metadata only; pixel data is
   lazy-loaded per visible item.
 
-## Photos app behaviour (file-backed)
+## Nuxel Gallery behaviour (org.nuxel.Photos, file-backed)
 
 - Grid (newest first), lazy thumbnail load via `IntersectionObserver` +
   `camera.open`; search/filter; album-by-date; fullscreen viewer with swipe

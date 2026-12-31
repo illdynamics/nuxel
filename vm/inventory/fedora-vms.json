@@ -1,0 +1,182 @@
+{
+  "schema_version": 1,
+  "source_host": "fedora",
+  "captured_utc": "2026-12-31T15:12:51.628248+00:00",
+  "inventory_scope": "Scoped persistent VM/container configuration locations and virtualization package queries; no VM or service was started.",
+  "backends_installed": {
+    "virtualbox": {
+      "version": "7.2.22_175245_fedora40-1",
+      "present": true
+    },
+    "vagrant": {
+      "version": "2.4.9-1",
+      "present": true
+    },
+    "qemu_user_static": {
+      "version": "10.1.5-1.fc43",
+      "present": true,
+      "binfmt_qemu_aarch64": "enabled",
+      "interpreter": "/usr/bin/qemu-aarch64-static"
+    },
+    "qemu_system": {
+      "present": false,
+      "note": "qemu-system-x86_64, qemu-system-aarch64 and qemu-img are not installed"
+    },
+    "libvirt": {
+      "present": false,
+      "note": "libvirtd.service not-found; no domain/network XML directories"
+    },
+    "cloud_init": {
+      "present": false
+    },
+    "multipass": {
+      "present": false
+    },
+    "gnome_boxes": {
+      "present": false
+    },
+    "podman": {
+      "version": "5.8.9",
+      "present": true,
+      "machines_found": 0,
+      "containers_metadata_count": 0
+    },
+    "docker": {
+      "version": "29.10.1",
+      "present": true,
+      "note": "service enabled; no container VM definitions collected"
+    }
+  },
+  "libvirt": {
+    "domains": 0,
+    "networks": 0,
+    "storage_pools": 0,
+    "xml_files_in_git": 0
+  },
+  "qemu_system_launchers": {
+    "found": 0,
+    "profiles_in_git": 0
+  },
+  "discovered_vms": [
+    {
+      "name": "AutoWonQNet-v7",
+      "backend": "virtualbox",
+      "guest_os": "Debian_64 / Parrot Security HTB box",
+      "guest_architecture": "x86_64",
+      "persisted_state": "poweroff",
+      "persisted_state_source": "~/.vagrant.d/data/machine-index/index",
+      "source_config_private": "~/vbox/AutoWonQNet-v7/AutoWonQNet-v7.vbox",
+      "source_config_sha256": "0dd49960e76351b4125878c6f108cf915b68492b89342718a04802631aebd392",
+      "source_config_size_bytes": 11812,
+      "resources": {
+        "vcpus": 6,
+        "ram_mib": 12288,
+        "vram_mib": 128,
+        "graphics_controller": "VMSVGA",
+        "accelerate_3d": true,
+        "nested_hw_virt": true
+      },
+      "firmware": "legacy BIOS (VirtualBox <Firmware/> empty at capture)",
+      "storage_placeholders": [
+        {
+          "controller": "SATA port 0",
+          "type": "VMDK",
+          "location": "<VM_DIR>/box-disk001.vmdk",
+          "declared_size_bytes": 47276562488,
+          "copied": false
+        },
+        {
+          "controller": "SATA port 1",
+          "type": "VDI",
+          "location": "~/vbox/autowonqnet-data.vdi",
+          "declared_size_bytes": 2097152,
+          "copied": false
+        },
+        {
+          "controller": "SATA port 2",
+          "type": "DVD",
+          "location": "<VBOX_GUEST_ADDITIONS_ISO>",
+          "copied": false
+        }
+      ],
+      "network": {
+        "adapter0": "NAT 82540EM with 15 forwarded TCP ports",
+        "adapter1": "HostOnly vboxnet0 82540EM"
+      },
+      "shared_folders_count": 9,
+      "snapshots_copied": 0,
+      "tpm_copied": 0,
+      "nuxel_relevant": false,
+      "rescue_disposition": "inventory_and_sanitized_profile_only",
+      "exclusion_reason": "Unrelated red-team lab platform; provisioning files reference guest credentials and private lab data; disk images are excluded.",
+      "profile_doc": "vm/virtualbox/profiles/auto-wonqnet-v7.md",
+      "nvram_copied": 0
+    },
+    {
+      "name": "phackinux",
+      "backend": "vagrant-virtualbox",
+      "guest_os": "ParrotOS (box scastellarin/parrotOS)",
+      "guest_architecture": "x86_64",
+      "persisted_state": "unregistered_or_absent_in_machine_index",
+      "source_vagrantfile_private": "~/phackinux/Vagrantfile",
+      "source_vagrantfile_sha256": "b8e1ee283bca1b6af81f30ce98970fb36d817966d2d60620f2a82a1006a497aa",
+      "resources": {
+        "vcpus": 2,
+        "ram_mib": 2048,
+        "disk_gb": 32
+      },
+      "network": {
+        "primary": "NAT",
+        "secondary": "public_network bridge via BRIDGED_IF",
+        "port_forwards": [
+          {
+            "guest": 3389,
+            "host": 2233
+          },
+          {
+            "guest": 4443,
+            "host": 2244
+          },
+          {
+            "guest": 5900,
+            "host": 2255
+          }
+        ]
+      },
+      "nuxel_relevant": false,
+      "rescue_disposition": "inventory_and_sanitized_profile_only",
+      "exclusion_reason": "Unrelated security-lab VM; Vagrantfile injects an operator SSH public key into guest root and vagrant accounts.",
+      "profile_doc": "vm/virtualbox/profiles/phackinux.md"
+    }
+  ],
+  "nuxel_vm_profiles_recovered": 0,
+  "rebuildable_rescued_nuxel_vm_profiles": 0,
+  "new_reconstruction_targets": [
+    {
+      "name": "fedora43-rtx3060-gpu-worker",
+      "kind": "physical-host-profile",
+      "status": "documented-not-rebuilt",
+      "path": "vm/provisioning/fedora-host/gpu-worker-profile.json"
+    },
+    {
+      "name": "qemu-user-aarch64-emulation",
+      "kind": "host-emulation-profile",
+      "status": "present-on-source-host",
+      "path": "vm/qemu/linux-host/README.md"
+    }
+  ],
+  "sensitive_exclusions": [
+    "VM disks (VMDK/VDI/qcow2)",
+    "Snapshots",
+    "NVRAM/TPM state",
+    "guest credentials",
+    "Vagrant SSH private keys",
+    "private shared-folder contents",
+    "offensive/provisioning repository contents"
+  ],
+  "limitations": [
+    "No libvirt or QEMU system VMs were installed on the Fedora source host.",
+    "VirtualBox state was read from persistent files; no VBoxManage live query was run to avoid starting VBoxSVC.",
+    "R1/R2 Mac VM profiles were not present in this checkout, so collision checks against them could not be completed."
+  ]
+}

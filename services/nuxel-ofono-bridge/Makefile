@@ -6,7 +6,7 @@ PKGS    := gio-2.0 glib-2.0
 GIO_CFLAGS := $(shell pkg-config --cflags $(PKGS))
 GIO_LIBS   := $(shell pkg-config --libs $(PKGS))
 
-nuxel-ofono-bridge: nuxel-ofono-bridge.c
+nuxel-ofono-bridge: nuxel-ofono-bridge.c ../nuxel-radio-bridge/ear-gui.h
 	$(CC) $(CFLAGS) $(GIO_CFLAGS) -o $@ $< $(GIO_LIBS)
 
 install: nuxel-ofono-bridge

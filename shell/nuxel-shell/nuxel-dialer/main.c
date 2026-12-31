@@ -102,6 +102,7 @@ static void dialer_set_in_call_layout(NuxelDialer *dialer, gboolean in_call);
 static gboolean dialer_autodial_tick(gpointer user);
 static gboolean dialer_selftest_press(gpointer user);
 static void dialer_refresh_audio_controls(NuxelDialer *dialer);
+static void dialer_reset_call_audio_state(NuxelDialer *dialer);
 static void on_mute_toggled(GtkToggleButton *b, gpointer user);
 static void on_speaker_toggled(GtkToggleButton *b, gpointer user);
 static void on_keypad_toggled(GtkToggleButton *b, gpointer user);
@@ -226,7 +227,9 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
     dialer->refreshing = FALSE;
     dialer->refresh_status_inflight = FALSE;
     if (!reply || error) {
+        gboolean was_call = dialer->in_call;
         dialer->in_call = FALSE; dialer->incoming = FALSE;
+        if (was_call) dialer_reset_call_audio_state(dialer);
         dialer_stop_duration(dialer);
         gtk_label_set_text(GTK_LABEL(dialer->call_status), error ? error->message : "Call state unknown");
     } else {
@@ -263,7 +266,9 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             g_variant_get_child(list, (gsize)pick, "(u&s&sb)", &id, &state, &number, &incoming);
             dialer->in_call = TRUE;
             dialer->incoming = !strcmp(state, "incoming") || !strcmp(state, "waiting");
-            if (dialer->call_id != id || g_strcmp0(dialer->native_state, state)) {
+            gboolean new_call = dialer->call_id != id;
+            if (new_call) dialer_reset_call_audio_state(dialer);
+            if (new_call || g_strcmp0(dialer->native_state, state)) {
                 dialer_log_call(dialer, number, state);
                 dialer->call_id = id;
                 g_free(dialer->native_state);
@@ -323,6 +328,7 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
             if (was_call) {
                 g_free(dialer->current_number);
                 dialer->current_number = NULL;
+                dialer_reset_call_audio_state(dialer);
             }
             if (!dialer->command_pending)
                 gtk_label_set_text(GTK_LABEL(dialer->call_status), "No active call");
@@ -353,7 +359,9 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     if (!reply || error) {
         dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
         dialer->modem_ready = FALSE;
+        gboolean was_call = dialer->in_call;
         dialer->in_call = FALSE; dialer->incoming = FALSE;
+        if (was_call) dialer_reset_call_audio_state(dialer);
         if (getenv("NUXEL_DIALER_TRACE"))
             g_message("[DialerProbe] status unavailable: %s", error ? error->message : "no reply");
         gtk_label_set_text(GTK_LABEL(dialer->call_status),
@@ -447,7 +455,9 @@ native_status(GVariant *reply, const GError *error, gpointer user)
         g_message("[DialerProbe] status valid=%d modem_ready=%d", valid, dialer->modem_ready);
     if (!valid) {
         dialer->refreshing = FALSE; dialer->refresh_status_inflight = FALSE;
+        gboolean was_call = dialer->in_call;
         dialer->in_call = FALSE; dialer->incoming = FALSE;
+        if (was_call) dialer_reset_call_audio_state(dialer);
         gtk_label_set_text(GTK_LABEL(dialer->call_status), "Call list unavailable");
         dialer_update_ui(dialer);
         return;
@@ -564,6 +574,19 @@ native_answer(GtkWidget *button, gpointer user)
         native_command(dialer, "AnswerCallById", g_variant_new("(u)", dialer->call_id), "call:initiate");
     else if (dialer->in_call && dialer->call_id)
         native_command(dialer, "HangupCallById", g_variant_new("(u)", dialer->call_id), "call:end");
+}
+
+static void
+dialer_reset_call_audio_state(NuxelDialer *dialer)
+{
+    if (!dialer) return;
+    /* Invalidate any in-flight route/mute reply from the previous call and
+     * restore the per-call defaults.  radiod resets its software mute on
+     * teardown and starts every new call on the earpiece. */
+    dialer->audio_op_gen++;
+    dialer->muted = FALSE;
+    g_clear_pointer(&dialer->route_pending, g_free);
+    dialer->route_req_gen = 0;
 }
 
 /* ---- in-call controls ----------------------------------------------------
@@ -988,8 +1011,16 @@ dialer_initiate_call(NuxelDialer *dialer)
         gtk_label_set_text(GTK_LABEL(dialer->call_status), "No voice network registered");
         return;
     }
+    /* Qualification guard: this build is intentionally scoped to the one
+     * owner-approved test destination.  Incoming calls and in-call DTMF are
+     * separate paths and remain available. */
+    if (strcmp(number, "1200") != 0) {
+        gtk_label_set_text(GTK_LABEL(dialer->call_status),
+                           "Only 1200 is permitted in this qualification build");
+        return;
+    }
     if (getenv("NUXEL_DIALER_TRACE"))
-        g_message("[DialerProbe] initiate number=%s modem_ready=%d pending=%d", number, dialer->modem_ready, dialer->command_pending);
+        g_message("[DialerProbe] initiate modem_ready=%d pending=%d", dialer->modem_ready, dialer->command_pending);
     native_command(dialer, "Dial", g_variant_new("(s)", number), "call:initiate");
 }
 
@@ -1030,28 +1061,37 @@ dialer_update_ui(NuxelDialer *dialer)
  * ============================================================ */
 
 static const char *DIALER_CSS =
-    ".nuxel-page { background: #0a1628; }"
+    "window { background-color: #0b0f15; color: #e9f2f6; }"
+    ".nuxel-page { background-color: #0b0f15; color: #e9f2f6; }"
     ".nuxel-head { padding: 14px 16px 10px; }"
-    ".nuxel-title { font-size: 19px; font-weight: 700; color: #e6f0ff; }"
-    ".nuxel-panel { background: #12233c; border-radius: 14px; margin: 0 12px 12px 12px; padding: 12px; }"
-    ".nuxel-row { background: #1a3050; border-radius: 12px; padding: 12px; margin: 4px; }"
-    ".nuxel-row-title { font-weight: 700; font-size: 15px; color: #e6f0ff; }"
-    ".dim { color: #8aa3c7; font-size: 12px; }"
-    ".nuxel-display { font-size: 34px; font-weight: 700; color: #e6f0ff; padding: 12px 0 4px 0; }"
-    ".nuxel-digit { background: #1a3050; color: #e6f0ff; border-radius: 32px;"
-    "  min-width: 64px; min-height: 58px; font-size: 22px; font-weight: 600; }"
-    ".nuxel-digit:hover { background: #23446b; }"
-    ".nuxel-action { background: #12233c; color: #8aa3c7; border-radius: 20px;"
-    "  min-width: 42px; min-height: 44px; font-size: 15px; padding-left: 6px; padding-right: 6px; }"
-    ".nuxel-call { background: #46d18c; color: #06121f; border-radius: 34px;"
-    "  min-width: 68px; min-height: 68px; font-size: 26px; }"
-    ".nuxel-end { background: #ff5b5b; color: #fff5f5; border-radius: 34px;"
-    "  min-width: 68px; min-height: 68px; font-size: 18px; font-weight: 700; }"
-    "button.nuxel-action:checked { background: #2f6fbf; color: #f2f8ff; }"
+    ".nuxel-title { font-size: 19px; font-weight: 700; color: #00e5ef; }"
+    ".nuxel-panel { background-color: #060b10; background-image: linear-gradient(to bottom, #101b24, #060b10 28%); border: 1px solid #526370; border-top-color: #00b7c1; border-bottom-color: #00b7c1; border-radius: 6px; box-shadow: inset 0 0 0 2px #111b23; margin: 0 12px 12px 12px; padding: 11px; }"
+    ".nuxel-row { background-color: #1a212b; background-image: linear-gradient(to bottom, #262f3b, #151b23); border: 1px solid #3b4b59; border-left: 3px solid #00b7c1; border-radius: 5px; padding: 10px; margin: 4px; }"
+    ".nuxel-row-title { font-weight: 700; font-size: 15px; color: #e9f2f6; }"
+    ".dim { color: #a5b8c6; font-size: 12px; }"
+    ".nuxel-panel .dim { color: #8edce1; }"
+    ".nuxel-display { font-family: monospace; font-size: 34px; font-weight: 700; color: #00e5ef; padding: 12px 0 4px 0; }"
+    "button.nuxel-digit, button.nuxel-action, .nuxel-tabs button { background-color: #202833; background-image: linear-gradient(to bottom, #303b48, #212a35 45%, #151b23); color: #e9f2f6; border: 1px solid #536471; border-bottom-color: #10151c; border-radius: 6px; box-shadow: inset 0 1px #70808b, inset 0 -2px #0b1017; text-shadow: none; }"
+    "button.nuxel-digit { min-width: 64px; min-height: 58px; padding: 4px 6px; font-size: 24px; font-weight: 700; }"
+    "button.nuxel-digit .dim { color: #72d8df; font-size: 11px; font-weight: 600; }"
+    "button.nuxel-action { min-width: 42px; min-height: 44px; font-size: 15px; padding: 4px 6px; }"
+    "button.nuxel-call, button.nuxel-end { border: 1px solid #79faff; border-radius: 8px; min-width: 68px; min-height: 68px; padding: 0 6px; font-weight: 700; text-shadow: none; box-shadow: inset 0 1px #b4fcff, inset 0 -2px #008c98; }"
+    "button.nuxel-call { background-color: #00dce8; background-image: linear-gradient(to bottom, #42f4f7, #00dce8 45%, #00aebf); color: #061316; font-size: 26px; }"
+    "button.nuxel-end { background-color: #b62d43; background-image: linear-gradient(to bottom, #e64a58, #b62d43 50%, #8b2032); color: #fff5f5; border-color: #ff8290; box-shadow: inset 0 1px #ff9ca7, inset 0 -2px #771726; font-size: 18px; }"
+    "button.nuxel-digit:hover, button.nuxel-action:hover, .nuxel-tabs button:hover { background-image: linear-gradient(to bottom, #374652, #20343d); border-color: #00cbd5; }"
+    "button.nuxel-digit:active, button.nuxel-action:active, .nuxel-tabs button:active { background-image: linear-gradient(to bottom, #09272c, #16414a); border-color: #00e5ef; box-shadow: inset 0 2px 3px #071015; }"
+    "button.nuxel-call:hover { background-image: linear-gradient(to bottom, #8effff, #00c8d6); }"
+    "button.nuxel-call:active { background-image: linear-gradient(to bottom, #009da9, #00dce8); }"
+    "button.nuxel-end:hover { background-image: linear-gradient(to bottom, #f86572, #bd3145); }"
+    "button.nuxel-end:active { background-image: linear-gradient(to bottom, #8b2032, #d83b4e); }"
+    "button.nuxel-action:checked, .nuxel-tabs button:checked { background-color: #103139; background-image: linear-gradient(to bottom, #193e47, #10282f); border-color: #00e5ef; color: #80f5fa; box-shadow: inset 0 -2px #00cbd5; }"
+    "button.nuxel-digit:focus-visible, button.nuxel-action:focus-visible, button.nuxel-call:focus-visible, button.nuxel-end:focus-visible, .nuxel-tabs button:focus-visible { outline: 2px solid #e9f2f6; outline-offset: -4px; }"
+    "button.nuxel-digit:disabled, button.nuxel-action:disabled, button.nuxel-call:disabled, button.nuxel-end:disabled, .nuxel-tabs button:disabled { background-color: #242c34; background-image: none; border-color: #48535e; color: #8995a1; box-shadow: none; }"
     ".nuxel-tabs { padding: 0 0 4px 0; }"
-    ".nuxel-badge { background: rgba(255,184,77,0.15); color: #ffb84d;"
-    "  border-radius: 10px; padding: 2px 9px; font-size: 11px; font-weight: 700; }"
-    "listbox { background: transparent; } listbox row { background: transparent; }";
+    ".nuxel-tabs button { min-height: 36px; padding: 3px 8px; font-size: 15px; font-weight: 700; }"
+    ".nuxel-badge { background: #35291a; color: #ffcb77; border-radius: 4px; padding: 2px 9px; font-size: 11px; font-weight: 700; }"
+    ".nuxel-page listbox, .nuxel-page listbox row, .nuxel-page scrolledwindow { background-color: transparent; }"
+    ".nuxel-page scrollbar slider { background-color: #00aebf; border-radius: 4px; }";
 
 /* "clicked" passes the BUTTON as the first argument; the digit lives on the
  * button's "digit" data.  The old wiring handed "clicked" straight to

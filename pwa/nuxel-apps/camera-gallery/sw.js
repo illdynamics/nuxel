@@ -1,7 +1,7 @@
 // Network first for the app shell; a role-control update cannot keep old JS.
-const CACHE_NAME = 'nuxel-camera-v5-m14-mjpeg-r9';
+const CACHE_NAME = 'nuxel-camera-v7-m23a-wide-gate';
 const ASSETS = ['./', './index.html', './css/camera.css', './js/camera.js',
-  './manifest.json'];
+  './js/capability-model.js', './js/capability-model.json', './manifest.json'];
 
 self.addEventListener('install', event => {
   event.waitUntil(

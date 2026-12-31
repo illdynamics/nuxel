@@ -1,0 +1,12 @@
+# M23B R3 — GNOME Snapshot (org.gnome.Snapshot 49.0) via portal, 2026-12-29
+# launch as nuxel (HOME=/home/nuxel, Wayland /run/nuxel-wayland/wayland-0)
+# xdg portal log: "Creating org.freedesktop.portal.Request ... ashpd_*",
+#   "Received signal Response", "Calling org.freedesktop.portal.Camera:OpenPipeWireRemote"
+# first run as root failed the save only: "Could not take picture: Could not find XDG_PICTURES_DIR"
+#   (root HOME lacks ~/Pictures; re-launched as nuxel fixed it) -> environment, not app defect.
+# front_aux: Photo from 2026-12-29 17-36-12.625766.jpeg  (328387 B, 1080x1920 JPEG,
+#   Exif model=Nuxel-Camera, software=org.gnome.Snapshot)
+# front_main: Photo from 2026-12-29 17-45-08.331600.jpeg (43179 B, 1080x1920 JPEG)
+# preview live: provider frames 3104x2326 (front_aux) and 1824x1368 (front_main) advancing;
+#   screenshot diffs show preview+UI updating; shutter tap -> saved photo.
+# notes: GPU EGL software fallback in Snapshot (MESA warnings, no /dev/dri for nuxel).

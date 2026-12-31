@@ -1,0 +1,146 @@
+{
+  "schema": "nuxel.device-cleanup-candidates.v1",
+  "executed": false,
+  "candidate_directories": [
+    {
+      "path": "/root/nuxel-fingerprint-candidate-20261214-final",
+      "estimated_action": "inventory only; bounded collection",
+      "unique_tooling_rescued": true,
+      "local_preservation": "~/x/nuxel-scavenge-vault/device-originals/root/...",
+      "sensitive_contents": "possible device-specific source/fixtures; inspect before cleanup",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    },
+    {
+      "path": "/root/fp-ree-shim",
+      "unique_tooling_rescued": true,
+      "sensitive_contents": "runtime mount/EFS mountpoint; never delete based on script copy",
+      "cleanup_eligibility": "PROTECTED_DO_NOT_DELETE"
+    },
+    {
+      "path": "/root/fp-non-efs-store",
+      "unique_tooling_rescued": false,
+      "sensitive_contents": "protected storage; not traversed/copied",
+      "cleanup_eligibility": "PROTECTED_DO_NOT_DELETE"
+    },
+    {
+      "path": "/root/m23b-r9",
+      "unique_tooling_rescued": true,
+      "sensitive_contents": "camera runtime/profile logs possible",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    },
+    {
+      "path": "/root/m23b-r11",
+      "unique_tooling_rescued": true,
+      "sensitive_contents": "browser profile/config possible",
+      "cleanup_eligibility": "REQUIRES_ADDITIONAL_RESCUE"
+    },
+    {
+      "path": "/root/m21-isp-build",
+      "unique_tooling_rescued": true,
+      "sensitive_contents": "build binaries/logs; raw captures may contain image data",
+      "cleanup_eligibility": "REQUIRES_ADDITIONAL_RESCUE"
+    },
+    {
+      "path": "/usr/lib/nuxel",
+      "estimated_action": "executable/source tree; preserve current device runtime until dependency review",
+      "inspection_coverage": "R1B bounded handset delta sweep",
+      "unique_tooling_rescued": true,
+      "local_preservation": "unique source/config variants preserved in private vault and selected active tools imported",
+      "git_preservation": "selected active tool(s) in scripts/ plus private originals",
+      "sensitive_contents": "runtime state or security-sensitive path; inspect/do not bulk-copy",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    },
+    {
+      "path": "/usr/libexec/nuxel",
+      "estimated_action": "service/master tree; preserve while active",
+      "inspection_coverage": "R1B bounded handset delta sweep",
+      "unique_tooling_rescued": true,
+      "local_preservation": "unique source/config variants preserved in private vault and selected active tools imported",
+      "git_preservation": "selected active tool(s) in scripts/ plus private originals",
+      "sensitive_contents": "runtime state or security-sensitive path; inspect/do not bulk-copy",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    },
+    {
+      "path": "/usr/local/bin",
+      "estimated_action": "Nuxel diagnostic utility tree; runtime dependencies exist",
+      "inspection_coverage": "R1B bounded handset delta sweep",
+      "unique_tooling_rescued": true,
+      "local_preservation": "diagnostic/source tools preserved in private vault and repository",
+      "git_preservation": "selected active tool(s) in scripts/ plus private originals",
+      "sensitive_contents": "runtime state or security-sensitive path; inspect/do not bulk-copy",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    },
+    {
+      "path": "/etc/nuxel",
+      "estimated_action": "configuration and device state; not cleanup-safe by directory",
+      "inspection_coverage": "R1B bounded handset delta sweep",
+      "unique_tooling_rescued": true,
+      "local_preservation": "reviewed source/config delta preserved; no deletion performed",
+      "git_preservation": "selected active tool(s) in scripts/ plus private originals",
+      "sensitive_contents": "runtime state or security-sensitive path; inspect/do not bulk-copy",
+      "cleanup_eligibility": "PROTECTED_DO_NOT_DELETE"
+    },
+    {
+      "path": "/var/lib/nuxel",
+      "estimated_action": "runtime state/evidence and rollback data",
+      "inspection_coverage": "R1B bounded handset delta sweep",
+      "unique_tooling_rescued": true,
+      "local_preservation": "runtime state remains private; preservation reviewed only",
+      "git_preservation": "selected active tool(s) in scripts/ plus private originals",
+      "sensitive_contents": "runtime state or security-sensitive path; inspect/do not bulk-copy",
+      "cleanup_eligibility": "PROTECTED_DO_NOT_DELETE"
+    },
+    {
+      "path": "/opt/nuxel",
+      "estimated_action": "installed runtime support tree",
+      "inspection_coverage": "R1B bounded handset delta sweep",
+      "unique_tooling_rescued": true,
+      "local_preservation": "source-backed variants preserved; no cleanup performed",
+      "git_preservation": "selected active tool(s) in scripts/ plus private originals",
+      "sensitive_contents": "runtime state or security-sensitive path; inspect/do not bulk-copy",
+      "cleanup_eligibility": "PROTECTED_DO_NOT_DELETE"
+    },
+    {
+      "path": "/root/a45",
+      "estimated_action": "scratch build tree with source and build outputs",
+      "inspection_coverage": "R1B bounded handset delta sweep",
+      "unique_tooling_rescued": true,
+      "local_preservation": "source tree preserved in private vault; selected results in repository",
+      "git_preservation": "selected active tool(s) in scripts/ plus private originals",
+      "sensitive_contents": "runtime state or security-sensitive path; inspect/do not bulk-copy",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    },
+    {
+      "path": "/root/a83",
+      "estimated_action": "generated protocol/build tree",
+      "inspection_coverage": "R1B bounded handset delta sweep",
+      "unique_tooling_rescued": true,
+      "local_preservation": "generated protocol artifacts classified separately; source variants preserved",
+      "git_preservation": "selected active tool(s) in scripts/ plus private originals",
+      "sensitive_contents": "runtime state or security-sensitive path; inspect/do not bulk-copy",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    },
+    {
+      "path": "/root/a80-host-build",
+      "estimated_action": "host build scratch",
+      "inspection_coverage": "R1B bounded handset delta sweep",
+      "unique_tooling_rescued": true,
+      "local_preservation": "source variant preserved privately",
+      "git_preservation": "selected active tool(s) in scripts/ plus private originals",
+      "sensitive_contents": "runtime state or security-sensitive path; inspect/do not bulk-copy",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    },
+    {
+      "path": "/root/.nuxel-perf18c-backup-20261204T180705Z",
+      "estimated_action": "graphics rollback backup",
+      "inspection_coverage": "R1B bounded handset delta sweep",
+      "unique_tooling_rescued": true,
+      "local_preservation": "backup retained privately; service rollback semantics not executed",
+      "git_preservation": "selected active tool(s) in scripts/ plus private originals",
+      "sensitive_contents": "runtime state or security-sensitive path; inspect/do not bulk-copy",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    }
+  ],
+  "note": "Candidate manifest only; no cleanup was executed. Classifications require separate authorization and dependency verification.",
+  "generated_at": "2026-12-31T16:28:02.180511+00:00"
+}

@@ -1,5 +1,5 @@
 #!/bin/bash
-# M14 gallery REST regressions via Photos app-bound token
+# M14 gallery REST regressions via Nuxel Gallery app-bound token
 exec >/root/m16/gallery-regress.log 2>&1
 set -x
 TOK=$(/root/m16/tok.sh org.nuxel.Photos)

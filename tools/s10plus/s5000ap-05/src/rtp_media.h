@@ -24,6 +24,7 @@
 #include <stdint.h>
 
 #include "amr_codec.h"
+#include "pcm_codec.h"
 
 #define RTP_MAX_PACKET        1200u
 #define RTP_JITTER_SLOTS      96u
@@ -50,7 +51,8 @@ struct rtp_addr {
     uint16_t port;
 };
 
-enum rtp_media_codec { RTP_CODEC_AMR_NB = 0, RTP_CODEC_AMR_WB = 1 };
+enum rtp_media_codec { RTP_CODEC_AMR_NB = 0, RTP_CODEC_AMR_WB = 1,
+                       RTP_CODEC_PCMA = 2 };
 enum rtp_audio_route { RTP_ROUTE_EARPIECE = 0, RTP_ROUTE_SPEAKER = 1,
                        RTP_ROUTE_HEADSET = 2, RTP_ROUTE_BLUETOOTH = 3 };
 

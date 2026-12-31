@@ -37,6 +37,33 @@ def native():
 
 
 class Native(unittest.TestCase):
+    def test_record_flip_is_independent_of_preview_and_photo(self):
+        api = ROOT / 'services/nuxel-bridge/src/api.py'
+        fn = next(n for n in ast.walk(ast.parse(api.read_text()))
+                  if isinstance(n, ast.FunctionDef) and n.name == '_camera_record_flip')
+        ns = {}
+        exec(compile(ast.Module([fn], type_ignores=[]), str(api), 'exec'), ns)
+        flip = ns[fn.name]
+        for role in ('front_main', 'front_aux', 'rear_main', 'rear_wide', 'rear_tele'):
+            row = {}
+            self._call_bridge = lambda method, app: {
+                'success': True, 'cameras': {role: row}}
+            with self.assertRaises(ValueError):
+                flip(self, 'org.nuxel.CameraPWA', role)
+            for bits in range(8):
+                row.update(mirror_preview=bool(bits & 1), mirror_photo=bool(bits & 2),
+                           mirror_video=bool(bits & 4))
+                self.assertEqual(flip(self, 'org.nuxel.CameraPWA', role),
+                                 row['mirror_video'])
+
+    def test_shared_front_sources_do_not_bake_in_preview_mirroring(self):
+        import json
+        root = ROOT / 'shell/nuxel-camera-portal/calibration'
+        for name in ('s5k3j1-front-main', 's5k4ha-front-aux'):
+            config = json.loads((root / (name + '.json')).read_text())
+            self.assertIs(config['mirror'], False)
+            self.assertEqual(config['rot'], 'ccw')
+
     def test_denial(self):
         app = native()
         replies = {"CameraStatus": {"capture_verified": False, "privacy_blocked": False},
@@ -60,9 +87,21 @@ class Native(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             app["authorize"](True)
 
+    def test_pwa_recorder_uses_realtime_software_vp8(self):
+        src = (ROOT / 'services/nuxel-bridge/src/camera_preview_stream.py').read_text()
+        self.assertIn('vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000', src)
+        self.assertIn('opusenc bitrate=128000 ! queue ! mux.audio_0', src)
+        self.assertIn('webmmux name=mux', src)
+        self.assertNotIn('openh264enc', src)
+        api = (ROOT / 'services/nuxel-bridge/src/api.py').read_text()
+        self.assertIn('rec_id[:10] + ".webm"', api)
+        self.assertIn('"mime": "video/webm"', api)
+
     def test_encoder(self):
         # Exercise GStreamer via its C API so the host need not run GTK.
         app = native()
+        self.assertIn('vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000', app['RECORD'])
+        self.assertNotIn('openh264enc', app['RECORD'])
         with tempfile.TemporaryDirectory() as d:
             clip = Path(d) / 'clip.webm'
             graph = (app['PREVIEW'] + app['RECORD']).replace(
@@ -70,6 +109,13 @@ class Native(unittest.TestCase):
                 'pulsesrc name=mic', 'audiotestsrc num-buffers=94 samplesperbuffer=1024').replace(
                 'filesink name=clip', 'filesink name=clip location=' + str(clip))
             gst_library = ctypes.util.find_library("gstreamer-1.0")
+            if not gst_library:
+                import shutil
+                gst_bin = shutil.which("gst-launch-1.0")
+                if gst_bin:
+                    candidate = Path(gst_bin).resolve().parent.parent / "lib/libgstreamer-1.0.dylib"
+                    if candidate.is_file():
+                        gst_library = str(candidate)
             if not gst_library:
                 self.skipTest("GStreamer C library unavailable on this host")
             lib = C.CDLL(gst_library)

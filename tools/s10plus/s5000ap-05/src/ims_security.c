@@ -274,15 +274,17 @@ static bool sa(struct ims_security *s,unsigned i,const uint8_t *ck,const uint8_t
     /* Use the SA hard expiry as a last-resort cleanup trigger; the caller
      * normally removes/replaces the set on registration refresh. */
     v->lft.hard_use_expires_seconds=0;
-    struct { struct xfrm_algo_auth a;uint8_t key[20]; } auth={0};
-    strcpy(auth.a.alg_name,s->remote.sha1?"hmac(sha1)":"hmac(md5)");
-    auth.a.alg_key_len=s->remote.sha1?160:128;auth.a.alg_trunc_len=96;memcpy(auth.key,ik,16);
-    struct { struct xfrm_algo a;uint8_t key[16]; } enc={0};
-    strcpy(enc.a.alg_name,s->remote.aes?"cbc(aes)":"ecb(cipher_null)");enc.a.alg_key_len=s->remote.aes?128:0;
-    if(s->remote.aes)memcpy(enc.key,ck,16);
-    bool ok=attr(&r,XFRMA_ALG_AUTH_TRUNC,&auth,sizeof auth.a+auth.a.alg_key_len/8) &&
-        attr(&r,XFRMA_ALG_CRYPT,&enc,sizeof enc.a+enc.a.alg_key_len/8) && exchange(&r);
-    explicit_bzero(&auth,sizeof auth);explicit_bzero(&enc,sizeof enc);explicit_bzero(&r,sizeof r);return ok;
+    uint8_t auth_buf[sizeof(struct xfrm_algo_auth)+20]={0};
+    struct xfrm_algo_auth *auth=(void *)auth_buf;
+    strcpy(auth->alg_name,s->remote.sha1?"hmac(sha1)":"hmac(md5)");
+    auth->alg_key_len=s->remote.sha1?160:128;auth->alg_trunc_len=96;memcpy(auth->alg_key,ik,16);
+    uint8_t enc_buf[sizeof(struct xfrm_algo)+16]={0};
+    struct xfrm_algo *enc=(void *)enc_buf;
+    strcpy(enc->alg_name,s->remote.aes?"cbc(aes)":"ecb(cipher_null)");enc->alg_key_len=s->remote.aes?128:0;
+    if(s->remote.aes)memcpy(enc->alg_key,ck,16);
+    bool ok=attr(&r,XFRMA_ALG_AUTH_TRUNC,auth,sizeof *auth+auth->alg_key_len/8) &&
+        attr(&r,XFRMA_ALG_CRYPT,enc,sizeof *enc+enc->alg_key_len/8) && exchange(&r);
+    explicit_bzero(auth_buf,sizeof auth_buf);explicit_bzero(enc_buf,sizeof enc_buf);explicit_bzero(&r,sizeof r);return ok;
 }
 static bool policy(struct ims_security *s,unsigned i,bool add)
 {

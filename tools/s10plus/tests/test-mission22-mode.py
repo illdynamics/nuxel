@@ -26,11 +26,13 @@ AUDIT_JSON = ROOT / 'docs/camera/mission22-ordered-register-audit.json'
 
 # model id, revision, operational modes, master table consumed, container
 # tables (1 global + modes [+ 1 trailing master]), burst blobs.
+# M24A: 2L4 +6 special-purpose gated rows (A12..A17), 3M3 +1 (A08),
+# 3J1 +3 high-speed rows (A09/A10/A11) -> 71 operational slots total.
 SENSORS = {
-    '2l4': dict(model=0x20c4, rev=0xa102, modes=12, master=0, tables=13, bursts=2),
+    '2l4': dict(model=0x20c4, rev=0xa102, modes=18, master=0, tables=19, bursts=2),
     '3p9': dict(model=0x3109, rev=0xa101, modes=14, master=1, tables=16, bursts=1),
-    '3m3': dict(model=0x30d3, rev=0xa301, modes=9, master=0, tables=10, bursts=1),
-    '3j1': dict(model=0x30a1, rev=0xa101, modes=19, master=0, tables=21, bursts=1),
+    '3m3': dict(model=0x30d3, rev=0xa301, modes=10, master=0, tables=11, bursts=1),
+    '3j1': dict(model=0x30a1, rev=0xa101, modes=22, master=0, tables=24, bursts=1),
     '4ha': dict(model=0x48ab, rev=0x0004, modes=7, master=0, tables=9, bursts=0),
 }
 
@@ -110,7 +112,7 @@ int main(int argc, char **argv) {
             # Negative gates: wrong revision and over-cap mode count fail closed.
             bad = subprocess.run([str(path / 'check'),
                                   str(ROOT / 'pwn/s5k-firmware-out/s5k2l4.s5k'),
-                                  hex(0x20c4), hex(0xa101), '12', '0'],
+                                  hex(0x20c4), hex(0xa101), '18', '0'],
                                  capture_output=True)
             self.assertNotEqual(bad.returncode, 0, 'wrong revision accepted')
             over = subprocess.run([str(path / 'check'),
@@ -196,10 +198,16 @@ int main(int argc, char **argv) {
             self.assertEqual(len(arrays[name]), spec['modes'], f'{name} array size')
             self.assertIn(f'.modes = s5k{name}_modes, .num_modes = ARRAY_SIZE(s5k{name}_modes)',
                           CIS_SRC, f'{name} model wiring')
-        # 2L4 slot 0 (stock A00) is enumeration-only; the rest stream.
+        # 2L4 slot 0 (stock A00) is enumeration-only; slots 1..11 stream;
+        # M24A slots 12..17 are enum-only special-purpose gated rows.
         kinds = [e[0] for e in arrays['2l4']]
         self.assertEqual(kinds[0], 'ENUM')
-        self.assertTrue(all(k == 'STREAM' for k in kinds[1:]))
+        self.assertTrue(all(k == 'STREAM' for k in kinds[1:12]))
+        self.assertEqual(kinds[12:], ['ENUM'] * 6)
+        # 3M3 slot 9 (A08@120) and 3J1 slots 19..21 are enum-only gated rows.
+        self.assertEqual(arrays['3m3'][9][0], 'ENUM')
+        self.assertTrue(all(e[0] == 'STREAM' for e in arrays['3m3'][:9]))
+        self.assertEqual([e[0] for e in arrays['3j1'][19:22]], ['ENUM'] * 3)
         # 4HA keeps A00/A06 as ordinary streams; the five M23-assigned rows
         # are plain MODE entries armed at runtime behind maximum_modes.
         kinds = [e[0] for e in arrays['4ha']]
@@ -212,10 +220,16 @@ int main(int argc, char **argv) {
         self.assertIn('for (i = 1; i <= 5; i++)', CIS_SRC)
         self.assertIn('modes[i].stream_mode = maximum_modes;', CIS_SRC)
         self.assertIn('modes[6].stream_mode = maximum_modes;', CIS_SRC)
-        # Receiver-contract exports (RO user controls 16/17) and the
-        # MODE_SELECT disambiguator (RW user control 18).
-        for token in ('V4L2_CID_USER_BASE + 16', 'V4L2_CID_USER_BASE + 17',
-                      'V4L2_CID_USER_BASE + 18', 's->mode_select',
+        # M24A arming of the special-purpose gated rows behind maximum_modes.
+        self.assertIn('for (i = 12; i < 18; i++)', CIS_SRC)
+        self.assertIn('modes[9].stream_mode = true;  /* A08 1344x756@120 */', CIS_SRC)
+        self.assertIn('for (i = 19; i < 22; i++)    /* A09/A10/A11 high-speed */', CIS_SRC)
+        # Receiver-contract exports (RO private CIDs) and the MODE_SELECT
+        # disambiguator (RW private CID) - placed in a driver-private block so
+        # they cannot collide with V4L2_CID_GAMMA/USER_BASE+16 or
+        # V4L2_CID_EXPOSURE/USER_BASE+17.
+        for token in ('S10_CID_PD_TAIL_W', 'S10_CID_PD_TAIL_H',
+                      'S10_CID_MODE_SELECT', 's->mode_select',
                       'pd_tail_w', 'S5K_REG_MODE_SELECT'):
             self.assertIn(token, CIS_SRC)
 
@@ -224,7 +238,7 @@ int main(int argc, char **argv) {
             self.skipTest('ordered register audit JSON absent')
         audit = json.loads(AUDIT_JSON.read_text())
         slots = audit['slots']
-        self.assertEqual(len(slots), 61)
+        self.assertEqual(len(slots), 71)
         by_slot = {}
         for entry in slots.values():
             key = (entry['sensor'], entry['slot'])
@@ -277,14 +291,17 @@ int main(int argc, char **argv) {
         self.assertEqual(run.returncode, 0, run.stderr)
         self.assertIn('rows=123', run.stdout)
         audit = json.loads(AUDIT_JSON.read_text())
+        # M24A moved the ten special-purpose setA rows into rebuilt container
+        # slots (byte-exact vs pinned source), so EXACT rises 60 -> 70 and the
+        # outside-container bucket drains to zero.
         self.assertEqual(audit['counts'], {
-            'EXACT_REGISTER_EQUIVALENT_STATIC_SEQUENCE': 60,
+            'EXACT_REGISTER_EQUIVALENT_STATIC_SEQUENCE': 70,
             'CONFIGURATION_CONFLICT_PRESERVED_STOCK': 1,
-            'SPECIAL_PURPOSE_GATED_OUTSIDE_ORDINARY_CONTAINER': 10,
+            'SPECIAL_PURPOSE_GATED_OUTSIDE_ORDINARY_CONTAINER': 0,
             'FACTORY_SECTION_FILE_ONLY': 2,
             'NOT_APPLICABLE_TO_TARGET_BOARD_SETB': 50})
         self.assertEqual(audit['total_rows'], 123)
-        self.assertEqual(len(audit['slots']), 61)
+        self.assertEqual(len(audit['slots']), 71)
         self.assertEqual(len(audit['discrepancies']), 2)
         for entry in audit['slots'].values():
             self.assertTrue(entry['geom_match'], entry['id'])
@@ -309,7 +326,7 @@ int main(int argc, char **argv) {
         # 3M3: 481 MHz pclk / 598 MHz DDR; A09 high-speed row llp=13002 fll=1232.
         for kind, w, h, ll, fll, pclk, link, *_ in arrays['3m3']:
             self.assertEqual((pclk, link), (481000000, 598000000))
-        a09 = arrays['3m3'][-1]
+        a09 = arrays['3m3'][8]  # slot 8; M24A appended A08@120 at slot 9
         self.assertEqual((a09[3], a09[4], a09[6]), (13002, 1232, 598000000))
         # 3J1: main group 807.72 MHz / 903.5 MHz link; A19/A20@60 at 812/936.
         high = [(e[3], e[4], e[5], e[6]) for e in arrays['3j1'] if e[6] == 936000000]
@@ -318,17 +335,68 @@ int main(int argc, char **argv) {
             self.assertEqual((pclk, link), (812000000, 936000000))
             self.assertEqual((ll, fll), (4736, 2856))
         # Main group @903.5 MHz link: pclk is either 807.72 MHz (full-res and
-        # mid rows) or 806 MHz (1824x1368 A14/A08 twins and small binned rows).
+        # mid rows), 806 MHz (1824x1368 A14/A08 twins and small binned rows),
+        # or the M24A gated high-speed rows A10@240 (812.2 MHz) / A11@120
+        # (807.24 MHz). 17 M22A rows + 3 M24A rows = 20.
         main = [e for e in arrays['3j1'] if e[6] == 903500000]
-        self.assertEqual(len(main), 17)
+        self.assertEqual(len(main), 20)
         for e in main:
-            self.assertIn(e[5], (807720000, 806000000))
+            self.assertIn(e[5], (807720000, 806000000, 812200000, 807240000))
         self.assertEqual(arrays['3j1'][1][5], 806000000)   # A14 nonPD baseline
         self.assertEqual(arrays['3j1'][10][5], 806000000)  # A08 PD twin
         # 4HA: 278.2 MHz pclk, 488.5 MHz link, 2 lanes.
         for kind, w, h, ll, fll, pclk, link, *_ in arrays['4ha']:
             self.assertEqual((pclk, link), (278200000, 488500000))
         self.assertIn('.data_lanes = 2', CIS_SRC)
+
+    def test_m24a_special_purpose_rows(self):
+        """M24A §39 gated rows: byte-exact source tables in rebuilt containers,
+        driver geometry/timing agreement, enum-only default + maximum_modes arming."""
+        import importlib.util
+        spec = importlib.util.spec_from_file_location(
+            'mission22_s5k_source', ROOT / 'scripts/mission22-s5k-source.py')
+        src_mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(src_mod)
+        db = {s: src_mod.load_sensor(s) for s in ('2l4', '3m3', '3j1')}
+        arrays = parse_mode_arrays()
+        # slot -> (alias, w, h, expected descriptor id)
+        rows = {
+            '2l4': [(12, 'A12', 2016, 1134, 0x10C), (13, 'A13', 1008, 756, 0x10D),
+                    (14, 'A14', 2016, 1134, 0x10E), (15, 'A15', 2016, 1134, 0x10F),
+                    (16, 'A16', 1280, 720, 0x110), (17, 'A17', 1280, 720, 0x111)],
+            '3m3': [(9, 'A08', 1344, 756, 0x109)],
+            '3j1': [(19, 'A09', 1988, 1120, 0x113), (20, 'A10', 1988, 1120, 0x114),
+                    (21, 'A11', 912, 684, 0x115)],
+        }
+        for s, entries in rows.items():
+            c = read_container(s)
+            by_id = {ident: (off, count) for ident, _, off, count in c['descs']}
+            for slot, alias, w, h, tid in entries:
+                mode = db[s]['modes'][int(alias[1:])]
+                self.assertEqual((mode['width'], mode['height']), (w, h),
+                                 f'{s}-{alias} source geometry')
+                src_payload = src_mod.ops_bytes(mode['ops'])
+                self.assertIn(tid, by_id, f'{s}-{alias} missing descriptor {hex(tid)}')
+                off, count = by_id[tid]
+                self.assertEqual(c['raw'][off:off + 5 * count], src_payload,
+                                 f'{s}-{alias} container not byte-exact vs source')
+                kind, dw, dh, dll, dfll, dpclk, dlink, *_ = arrays[s][slot]
+                self.assertEqual((kind, dw, dh), ('ENUM', w, h), f'{s}-{alias} driver row')
+                pll = db[s]['pllinfos'].get(mode['pllinfo']) if mode.get('pllinfo') else None
+                self.assertIsNotNone(pll, f'{s}-{alias} missing pllinfo')
+                timing = src_mod.mode_timing(s, pll, None)
+                self.assertEqual((dll, dfll, dpclk, dlink),
+                                 (timing['line_length'], timing['frame_length'],
+                                  timing['pixel_rate'], timing['link_freq']),
+                                 f'{s}-{alias} driver vs pllinfo timing')
+        # All ten rows are PD_NONE identity tails in the driver arrays.
+        for s, entries in rows.items():
+            for slot, alias, w, h, tid in entries:
+                self.assertEqual(arrays[s][slot][11:], (0, 0), f'{s}-{alias} PD tail')
+        # MODE_SELECT disambiguators documented for the twin-geometry rows.
+        for token in ('MODE_SELECT=13', 'MODE_SELECT=15', 'MODE_SELECT=16',
+                      'MODE_SELECT=18'):
+            self.assertIn(token, CIS_SRC)
 
 
 if __name__ == '__main__':

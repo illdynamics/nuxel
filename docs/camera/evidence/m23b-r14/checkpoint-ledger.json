@@ -1,0 +1,89 @@
+{
+  "mission": "M23B R14",
+  "entry_and_origin": "cffa110450f3cffab97d07ee0c7b09b7c499e852",
+  "branch": "cs/pwn-cam-m23",
+  "boot": "88f0728b-1744-4c4e-bef5-2b2ae0afbc0d",
+  "inherited": "../m23b-r13/checkpoint-ledger.json",
+  "runtime_manifest": "../m23b-r12/runtime.sha256",
+  "entry_verified": 22,
+  "matrix": "../../mission23b-r14-final-acceptance.md",
+  "checkpoints": [
+    "40da29ed",
+    "63dcbf2a",
+    "65f1c484",
+    "7b3da6c0"
+  ],
+  "chrome": {
+    "version": "157.0.8103.50",
+    "uid": 1000,
+    "feature": "WebRtcPipeWireCamera",
+    "front_main": {
+      "source": 12055,
+      "peer": 41664,
+      "model": "0x30a1",
+      "observed_cet": "12:49:36.719"
+    },
+    "revoke_cet": "12:54:14",
+    "streamoff_main_cet": "12:54:19",
+    "denied_cet": "12:54:25",
+    "recovery_cet": "12:56:54",
+    "front_aux": {
+      "source": 42664,
+      "peer": 43123,
+      "model": "0x48ab",
+      "observed_cet": "12:57:12.635"
+    },
+    "clean_exit": {
+      "at_cet": "12:51:55",
+      "status": 0,
+      "streamoff_cet": "12:52:00",
+      "peers": 0
+    },
+    "auxiliary": {
+      "stop_cet": "12:57:13",
+      "restart_cet": "12:57:15",
+      "presented": 1418,
+      "media_time_s": 59.31,
+      "exit_status": null,
+      "reason": "SSH lost during cleanup followed by system reboot"
+    }
+  },
+  "gates": {
+    "G1": "PASS",
+    "G2": "PASS",
+    "G3": "PASS",
+    "G4": "PASS",
+    "G5": "PASS",
+    "G6": "PASS"
+  },
+  "exit": {
+    "boot": "8b3d8a9c-8668-43b3-aee2-8872c96f2245",
+    "checked_cet": "13:04:28",
+    "runtime_verified": 22,
+    "approved_runtime": true,
+    "locked": true,
+    "timeout_ms": 300000,
+    "never": false,
+    "lock_after_off_ms": 5000,
+    "scale": 2,
+    "torch": 0,
+    "original_grant_and_state_matches": 6,
+    "chrome_camera": "Ask",
+    "chrome_loopback_camera_exception": false,
+    "role": "front_main",
+    "provider": 10760,
+    "restarts": 0,
+    "owner": 10768,
+    "isp": 10783,
+    "source": 147,
+    "peers": 0,
+    "csis_suspended": 4,
+    "streamoff_cet": "13:03:58",
+    "failed_units": 0,
+    "diagnostic_processes": 0
+  },
+  "agent_initiated_reboots": 0,
+  "observed_reboots": 1,
+  "flashes": 0,
+  "MISSION_23B_NON_POWER_GATES_COMPLETE": "YES"
+}

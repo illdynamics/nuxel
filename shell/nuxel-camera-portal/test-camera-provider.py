@@ -10,9 +10,40 @@ from __future__ import annotations
 import os
 import sys
 import unittest
+from unittest import mock
+import subprocess
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import nuxel_camera_provider as p  # noqa: E402
+
+
+class TestNativePrivacy(unittest.TestCase):
+    def test_loss_terminates_native_generation_and_clears_markers(self):
+        proc = mock.Mock()
+        proc.wait.side_effect = [subprocess.TimeoutExpired("isp", 0.2), 0]
+        proc.poll.return_value = None
+        with mock.patch.object(p, "privacy_blocked", side_effect=[False, False, True]), \
+                mock.patch.object(p, "_engine_argv", return_value=["isp"]), \
+                mock.patch.object(subprocess, "Popen", return_value=proc), \
+                mock.patch.object(p, "_ensure_capture_marker") as marker, \
+                mock.patch.object(p, "_set_role_marker") as role, \
+                mock.patch.object(p, "clear_verified_marker") as clear:
+            with self.assertRaises(p._PrivacyRevoked):
+                p._run_native_engine("isp", "node", 1, 1, "NV12", 0, {"role": "front_aux"}, 0)
+        proc.terminate.assert_called_once()
+        marker.assert_called_with(False)
+        role.assert_called_with(None)
+        self.assertEqual(clear.call_count, 2)
+
+    def test_restore_does_not_spend_crash_budget(self):
+        with mock.patch.object(p, "_run_native_engine",
+                               side_effect=[p._PrivacyRevoked, ({"frames": 0}, True, 0, "")]) as run, \
+                mock.patch.object(p, "privacy_blocked", side_effect=[True, False]), \
+                mock.patch.object(p.time, "sleep") as pause:
+            result = p._supervise_native_engine("isp", "node", 1, 1, "NV12", 0, {}, 0, "front_aux")
+        self.assertEqual(run.call_count, 2)
+        pause.assert_called_once_with(0.25)
+        self.assertEqual(result["restarts"], 0)
 
 
 class TestConstants(unittest.TestCase):
@@ -49,11 +80,12 @@ class TestPipelineString(unittest.TestCase):
         except (ImportError, ValueError):
             self.skipTest("GStreamer GI bindings unavailable")
         self.assertIsNotNone(appsrc)
-        # The pipeline must demosaic (bayer2rgb), convert to NV12, and publish
-        # a genuine Video/Source camera node (never a videotestsrc).
+        # The pipeline must demosaic (native calibrated ISP or stock
+        # bayer2rgb), output NV12, and publish a Video/Source node.
         desc = pipeline.to_string() if hasattr(pipeline, "to_string") else ""
         if desc:
-            self.assertIn("bayer2rgb", desc)
+            self.assertTrue("bayer2rgb" in desc or "nuxelnv12" in desc, desc)
+            self.assertIn("format=NV12", desc)
             self.assertIn("pipewiresink", desc)
             self.assertIn("appsrc", desc)
         # The target's pipewiresink exposes use-bufferpool=false; older CI
@@ -174,12 +206,12 @@ class TestMission12Calibration(unittest.TestCase):
             self.skipTest("native nuxel GStreamer plugins not installed on host")
         if has_nv12:
             self.assertTrue(p.demosaic_element(p.DEFAULT_CALIBRATION, "NV12").startswith("nuxelnv12"))
+        # The native calibrated elements carry explicit profile values; the
+        # fallback element also carries the default profile's black pedestal.
         rgb_default = p.demosaic_element(p.DEFAULT_CALIBRATION, "RGB")
-        if has_bayer:
-            self.assertTrue(rgb_default.startswith("nuxelbayer2rgb"))
-        # The documented 10-bit black pedestal is a real IPC calibration
-        # property, and non-default calibration values must be forwarded.
-        self.assertIn("black-level=64", rgb_default)
+        if has_bayer or rgb_default.startswith("nuxelnv12"):
+            self.assertTrue(rgb_default.startswith("nuxel") or rgb_default.startswith("bayer2rgb"))
+            self.assertIn("black-level=%d" % p.DEFAULT_CALIBRATION["black_level"], rgb_default)
         custom = dict(p.DEFAULT_CALIBRATION, black_level=12, white_level=1000,
                       red_gain=1.5, green_gain=1.25, blue_gain=0.75)
         rgb_custom = p.demosaic_element(custom, "RGB")

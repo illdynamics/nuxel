@@ -7,6 +7,12 @@ GPU_REQUIRED="${NUXEL_REQUIRE_KBASE:-0}"
 [ "${NUXEL_RELEASE:-0}" = "1" ] && GPU_REQUIRED=1
 GPU_MANIFEST="${NUXEL_GPU_MANIFEST:-/nuxel/release/s10plus/gpu/gpu-manifest.json}"
 [[ "$(uname -m)" == aarch64 ]] || { echo 'ERROR: expected aarch64 execution' >&2; exit 2; }
+DEVICE="${NUXEL_DEVICE:-beyond2lte}"
+case "$DEVICE" in
+    beyond2lte) BOARD=beyond2lte; PROFILE=s10plus ;;
+    beyond1ltexx) BOARD=beyond1lte; PROFILE=beyond1ltexx ;;
+    *) echo "Invalid Exynos target" >&2; exit 2 ;;
+esac
 NAME="${NUXEL_IMAGE_NAME:?}"
 MB="${NUXEL_IMAGE_MB:?}"
 [[ "$NAME" != */* && "$NAME" == *.img ]] || { echo 'ERROR: invalid image name' >&2; exit 2; }
@@ -20,11 +26,12 @@ trap 'rm -f "$OUT" "$OUT.sha256"' ERR
 # A dependency error must abort, rather than emitting a deceptive bare /etc tree.
 # PWNAGE-54000: nuxel-contacts / nuxel-messages / nuxel-dialer are compiled
 # from repo sources into the image and need the GTK4 + libadwaita headers.
-dnf -y install e2fsprogs findutils coreutils file rpm shadow-utils acl python3 python3-pip python3-pillow \
+dnf -y install tar gzip e2fsprogs findutils coreutils file rpm shadow-utils acl python3 python3-pip python3-pillow \
     gcc gcc-c++ cmake make pkgconf-pkg-config kernel-headers \
     wayland-devel wayland-protocols-devel \
     gtk3-devel webkit2gtk4.1-devel alsa-lib-devel git openssl \
-    gtk4-devel libadwaita-devel json-glib-devel glib2-devel pulseaudio-libs-devel
+    gtk4-devel libadwaita-devel json-glib-devel glib2-devel pulseaudio-libs-devel \
+    systemd-devel sqlite-devel opencore-amr-devel vo-amrwbenc-devel
 # --- BOTH Fedora 43 aarch64 repositories are REQUIRED (briq-04a) --------------
 # The GA "Everything" repo alone is NOT enough and the failure is not cosmetic:
 #   * `stevia` / `stevia-phosh-osk-provider` (the phosh on-screen keyboard) do
@@ -94,7 +101,7 @@ dnf -y --installroot="$STAGE" --releasever=43 --use-host-config \
     NetworkManager NetworkManager-wifi wpa_supplicant libnl3 libnl3-cli iw wireless-regdb ModemManager geoclue2 geoclue2-demos bluez bluez-deprecated bluez-obexd \
     mesa-dri-drivers mesa-libEGL mesa-libgbm libinput \
     gtk3 webkit2gtk4.1 gtk4 libadwaita glib-networking libproxy \
-    pipewire wireplumber pipewire-utils alsa-lib mpg123 mpv \
+    pipewire wireplumber pipewire-utils alsa-lib pulseaudio-libs opencore-amr vo-amrwbenc sqlite-libs mpg123 mpv \
     pipewire-gstreamer gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good \
     flatpak pulseaudio-utils \
     polkit nftables upower greetd \
@@ -374,12 +381,15 @@ sha256sum "$B"/nuxel-wl-fb "$B"/nuxel-wl-snapshot "$B"/nuxel-screenshot "$B"/nux
   | tee /tmp/nuxel-current-userspace.sha256
 
 # Keep Nuxel's native phone-specific bits; do not import the G7 Power staging.
-install -d "$STAGE/etc/nuxel/device/s10plus" "$STAGE/etc/udev/rules.d" \
+install -d "$STAGE/etc/nuxel/device/$DEVICE" "$STAGE/etc/udev/rules.d" \
     "$STAGE/usr/share/nuxel" "$STAGE/usr/lib/nuxel" "$STAGE/usr/bin" \
     "$STAGE/etc/systemd/system/multi-user.target.wants" "$STAGE/etc/nuxel"
-cp -a /nuxel/configs/s10plus/. "$STAGE/etc/nuxel/device/s10plus/"
-install -m 0644 /nuxel/device/s10plus/nuxel-beyond2lte.conf "$STAGE/etc/nuxel/nuxel-beyond2lte.conf"
-install -m 0644 /nuxel/device/s10plus/90-nuxel-beyond2lte.rules "$STAGE/etc/udev/rules.d/90-nuxel-beyond2lte.rules"
+if [[ "$DEVICE" == beyond2lte ]]; then
+    cp -a /nuxel/configs/s10plus/. "$STAGE/etc/nuxel/device/$DEVICE/"
+fi
+install -m 0644 "/nuxel/device/$PROFILE/nuxel-$BOARD.conf" "$STAGE/etc/nuxel/nuxel-$BOARD.conf"
+install -m 0644 "/nuxel/device/$PROFILE/90-nuxel-$BOARD.rules" "$STAGE/etc/udev/rules.d/90-nuxel-$BOARD.rules"
+install -m 0644 "/nuxel/device/$PROFILE/deviceinfo" "$STAGE/etc/nuxel/device/$DEVICE/deviceinfo"
 # The launcher is a PWA whose index.html imports `../nuxel-common/bridge.js`
 # (pwa/nuxel-common/verify-wiring.js enforces it) and whose application registry
 # (pwa/nuxel-home/js/apps.js) addresses the web apps as /pwa/nuxel-apps/... .
@@ -545,32 +555,47 @@ install -m 0755 "$B/nuxel-wl-snapshot"         "$STAGE/usr/local/bin/nuxel-wl-sn
 install -m 0755 "$B/nuxel-screenshot"          "$STAGE/usr/lib/nuxel/nuxel-screenshot"
 # console control for the same configuration the Settings app uses
 install -m 0755 /nuxel/tools/s10plus/a32/nuxelctl                     "$STAGE/usr/bin/nuxelctl"
-# --- v0.9.73-beta: SMS userspace tools rebuilt from this checkout -----------
-# The Fedora rootfs installs nuxel-radiod / nuxel-radio-bridge / nuxel-messages
-# from files rather than compiling them, so a source change only reaches the
-# image if fresh binaries are staged.  When the release pipeline has built them
-# (tools/s10plus/a43/build-sms-userspace.sh -> build/out) install those exact
-# bytes over the shipped tree; otherwise fall back to the repository files.
-for _sms_bin in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
-  if [ -x "/nuxel/build/out/$_sms_bin" ]; then
-    _src="/nuxel/build/out/$_sms_bin"
-  else
-    case "$_sms_bin" in
-      nuxel-radiod) _src="/nuxel/tools/s10plus/s5000ap-05/nuxel-radiod" ;;
-      nuxel-radio-bridge) _src="/nuxel/services/nuxel-radio-bridge/nuxel-radio-bridge" ;;
-      *) _src="/nuxel/shell/nuxel-shell/nuxel-messages/nuxel-messages" ;;
-    esac
-  fi
-  [ -f "$_src" ] || { echo "ERROR: $(_sms_bin) missing from rootfs inputs" >&2; exit 1; }
-  install -Dm0755 "$_src" "$STAGE/usr/libexec/nuxel/$_sms_bin"
-  ln -sfn "/usr/libexec/nuxel/$_sms_bin" "$STAGE/usr/bin/$_sms_bin"
+# Stage the same four binaries verified before image construction.
+bash /nuxel/tools/s10plus/a43/stage-sms-userspace.sh "$STAGE" /nuxel
+# CallAudio is a Python relay; install it beside the native bridges.
+install -Dm0755 /nuxel/services/nuxel-callaudio-bridge/nuxel-callaudio-bridge.py \
+    "$STAGE/usr/libexec/nuxel/nuxel-callaudio-bridge.py"
+# D-Bus policies and the corrected shared session-bus policy.
+install -Dm0644 /nuxel/tools/s10plus/s5000ap-05/nl.nuxel.Radio1.conf \
+    "$STAGE/etc/dbus-1/system.d/nl.nuxel.Radio1.conf"
+install -Dm0644 /nuxel/services/nuxel-radio-bridge/dbus/nl.nuxel.Radio1-bridge.conf \
+    "$STAGE/etc/dbus-1/system.d/nl.nuxel.Radio1-bridge.conf"
+install -Dm0644 /nuxel/services/nuxel-ofono-bridge/dbus/org.ofono.conf \
+    "$STAGE/etc/dbus-1/system.d/org.ofono.conf"
+install -Dm0644 /nuxel/services/nuxel-s10/dbus/session-local.conf \
+    "$STAGE/etc/dbus-1/session-local.conf"
+install -Dm0644 /nuxel/services/nuxel-s10/dbus/session-local.conf \
+    "$STAGE/usr/share/nuxel/etc/dbus-1/session-local.conf"
+install -Dm0755 /nuxel/services/nuxel-s10/bin/nuxel-dbus-session-profile \
+    "$STAGE/usr/libexec/nuxel/nuxel-dbus-session-profile"
+# Units for every owner in the native telephony/audio path, enabled at boot.
+install -Dm0644 /nuxel/services/nuxel-s10/systemd/nuxel-dbus-session-profile.service \
+    "$STAGE/etc/systemd/system/nuxel-dbus-session-profile.service"
+install -Dm0644 /nuxel/tools/s10plus/s5000ap-05/nuxel-radiod.service \
+    "$STAGE/etc/systemd/system/nuxel-radiod.service"
+install -Dm0644 /nuxel/services/nuxel-radio-bridge/systemd/nuxel-radio-bridge.service \
+    "$STAGE/etc/systemd/system/nuxel-radio-bridge.service"
+install -Dm0644 /nuxel/services/nuxel-ofono-bridge/systemd/nuxel-ofono-bridge.service \
+    "$STAGE/etc/systemd/system/nuxel-ofono-bridge.service"
+install -Dm0644 /nuxel/services/nuxel-callaudio-bridge/systemd/nuxel-callaudio-bridge.service \
+    "$STAGE/etc/systemd/system/nuxel-callaudio-bridge.service"
+install -d "$STAGE/etc/systemd/system/multi-user.target.wants"
+for _tel_unit in nuxel-dbus-session-profile.service nuxel-radiod.service \
+                 nuxel-radio-bridge.service nuxel-ofono-bridge.service \
+                 nuxel-callaudio-bridge.service; do
+  ln -sf "../$_tel_unit" "$STAGE/etc/systemd/system/multi-user.target.wants/$_tel_unit"
 done
-test -x "$STAGE/usr/libexec/nuxel/nuxel-radiod" || {
-  echo "ERROR: SMS engine missing from rootfs" >&2; exit 1; }
-test -x "$STAGE/usr/libexec/nuxel/nuxel-messages" || {
-  echo "ERROR: Messages app missing from rootfs" >&2; exit 1; }
-test -x "$STAGE/usr/libexec/nuxel/nuxel-radio-bridge" || {
-  echo "ERROR: radio bridge missing from rootfs" >&2; exit 1; }
+for _tel_bin in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge nuxel-messages; do
+  test -x "$STAGE/usr/libexec/nuxel/$_tel_bin" || {
+    echo "ERROR: $_tel_bin missing from rootfs" >&2; exit 1; }
+done
+test -x "$STAGE/usr/libexec/nuxel/nuxel-callaudio-bridge.py" || {
+  echo "ERROR: callaudio bridge missing from rootfs" >&2; exit 1; }
 
 # --- PWNAGE-46000: one orientation owner + policy + presenter contract ------
 # Bridge, Settings and Quick Settings all exec /usr/libexec/nuxel/nuxel-orientationd.
@@ -589,6 +614,16 @@ install -m 0755 /nuxel/services/nuxel-orientation/nuxel_ssp_bridge.py     "$STAG
 install -m 0644 /nuxel/services/nuxel-orientation/nuxel_mcu_owner.py      "$STAGE/usr/libexec/nuxel/nuxel_mcu_owner.py"
 install -m 0755 /nuxel/services/nuxel-orientation/nuxel_mcu_supervisor.py "$STAGE/usr/libexec/nuxel/nuxel-mcu-supervisor"
 install -m 0644 /nuxel/services/nuxel-orientation/systemd/nuxel-ssp-bridge.service     "$STAGE/etc/systemd/system/nuxel-ssp-bridge.service"
+# The SSP bridge is the sole physical ttyBCM owner.  Its native GNSS protocol
+# modules are importable there and by the authorized location consumer; the
+# obsolete standalone nuxel-gnss-lhd unit is deliberately not enabled.
+install -d "$STAGE/usr/lib/nuxel/nuxel-gnss"
+for _gnss_source in /nuxel/services/nuxel-gnss/src/*; do
+  case "$_gnss_source" in
+    *.py|*.json)
+      install -m 0644 "$_gnss_source" "$STAGE/usr/lib/nuxel/nuxel-gnss/$(basename "$_gnss_source")" ;;
+  esac
+done
 # SSP firmware tooling is built from source inside the ARM64 builder.
 # Package only: no firmware trial, service enable, or device access at build time.
 _ssp_build="$(mktemp -d /tmp/nuxel-ssp-tools.XXXXXX)"
@@ -967,6 +1002,8 @@ install -Dm0644 /nuxel/shell/nuxel-camera-native/org.nuxel.CameraNative.desktop 
     "$STAGE/usr/share/applications/org.nuxel.CameraNative.desktop"
 install -Dm0644 /nuxel/assets/app-icons/128/nuxel-camera-appicon.png \
     "$STAGE/usr/share/icons/hicolor/128x128/apps/org.nuxel.CameraNative.png"
+# Override the vendor desktop ID without replacing package-owned files.
+install -Dm0644 /nuxel/shell/config/google-chrome.desktop "$STAGE/usr/local/share/applications/google-chrome.desktop"
 install -Dm0644 /nuxel/shell/config/org.gnome.Calls.desktop "$STAGE/usr/share/applications/org.gnome.Calls.desktop"
 # Disabled unless an exact, locally tested rev26 probe has been approved.
 install -Dm0755 /nuxel/services/nuxel-s10/bin/nuxel-camera-runtime "$STAGE/usr/lib/nuxel/nuxel-camera-runtime"
@@ -1010,6 +1047,7 @@ python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py \
 python3 /nuxel/tools/s10plus/nuxel-bluez-mainconf.py --check \
     "$STAGE/etc/bluetooth/main.conf" \
     /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf
+install -d "$STAGE/etc/nuxel/bluetooth/main.conf.d"
 install -m 0644 /nuxel/configs/nuxel/bluetooth/bluetooth.json "$STAGE/etc/nuxel/bluetooth/bluetooth.json"
 install -m 0644 /nuxel/configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf "$STAGE/etc/nuxel/bluetooth/main.conf.d/60-nuxel.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/nuxel-interface-state.service "$STAGE/etc/systemd/system/nuxel-interface-state.service"
@@ -1166,18 +1204,10 @@ install -m 0644 /nuxel/services/nuxel-animation/systemd/nuxel-animation.service 
 install -m 0755 /nuxel/services/nuxel-animation/bin/nuxel-animation-claim \
     "$STAGE/usr/lib/nuxel/nuxel-animation-claim"
 # --- live console (briq-04b): INSTALLED, DELIBERATELY NOT ENABLED -------------
-# The console has exactly ONE owner. On this image that owner is the initramfs
-# instance of /opt/nuxel/nuxel-console, which binds the CDC-ACM gadget and holds
-# /run/nuxel-console.lock before systemd exists (boot/initramfs/init.sh).
-# The unit + its flock probe are installed so the declaration is reproducible
-# from the repository, but NO multi-user.target.wants symlink is created:
-#   * ConditionPathExists=/usr/bin/nuxel-console (absent: the console ships in
-#     the initramfs) and ExecCondition=nuxel-console-free (proves the port is
-#     free) already make a start impossible while the initramfs owner runs;
-#   * enabling it would put a second console on the same tty the moment the
-#     rootfs binary is ever added, which desynchronises the framed protocol.
-# services/nuxel-console/test-console-ownership.py asserts BOTH facts, and
-# verify-service-graph.py fails the build if an enablement line appears here.
+# build-a25-initramfs.sh packages a24-nuxel-console.c. That owner starts
+# before systemd and does not take the A33 flock. Reserve the port explicitly,
+# including on systems where the optional rootfs binary is installed later.
+touch "$STAGE/etc/nuxel/initramfs-console"
 install -m 0644 /nuxel/services/nuxel-console/systemd/nuxel-console.service \
     "$STAGE/etc/systemd/system/nuxel-console.service"
 install -m 0755 /nuxel/services/nuxel-console/bin/nuxel-console-free \
@@ -1236,16 +1266,19 @@ for service in nuxel-bridge nuxel-portal nuxel-notifications; do
 done
 # PenGuru CPU runtime, service and public download trust. No model weights or
 # private keys are included. The static services remain OFF until owner opt-in.
-# Parallelism for the native (qemu-emulated aarch64) C/C++ builds below. The
-# GitHub runner exports NUXEL_BUILD_JOBS (6), because the old default of -j2
-# made whisper.cpp + llama.cpp take ~2h and ran the whole S10+ job into its 6h
-# timeout (run 48553832400). Local/direct runs fall back to a safe default the
-# build scripts compute themselves (min(nproc, 4)).
-if [ -n "${NUXEL_BUILD_JOBS:-}" ]; then
-    export NUXEL_BUILD_JOBS
+# CI compiles both CPU workers once on native ARM64. Local builds remain standalone.
+if [[ "${NUXEL_USE_RUNTIME:-0}" == 1 ]]; then
+    tar -xzf /runtime.tar.gz -C /tmp
+    (cd /tmp && sha256sum --strict -c speech.sha256)
+    (cd /tmp/penguru-runtime && sha256sum --strict -c SHA256SUMS)
+    test -x /tmp/speech/whisper-cli
+    test -x /tmp/penguru-runtime/penguru-llama-worker
+    install -d "$STAGE/opt/nuxel-speech"
+    cp -a /tmp/speech/. "$STAGE/opt/nuxel-speech/"
+else
+    bash /nuxel/services/nuxel-penguru/tools/build-speech.sh "$STAGE/opt/nuxel-speech" /tmp/penguru-whisper-source
+    bash /nuxel/services/nuxel-penguru/tools/build-runtime.sh /tmp/penguru-runtime /tmp/penguru-llama-source
 fi
-bash /nuxel/services/nuxel-penguru/tools/build-speech.sh "$STAGE/opt/nuxel-speech" /tmp/penguru-whisper-source
-bash /nuxel/services/nuxel-penguru/tools/build-runtime.sh /tmp/penguru-runtime /tmp/penguru-llama-source
 install -d "$STAGE/opt/nuxel-llama" "$STAGE/opt/nuxel-penguru" \
     "$STAGE/etc/nuxel/penguru" "$STAGE/usr/share/nuxel-penguru/manifests"
 cp -a /tmp/penguru-runtime/*.so* "$STAGE/opt/nuxel-llama/"
@@ -1278,6 +1311,22 @@ install -m 0644 /nuxel/configs/nuxel/firewall/policy.json \
     "$STAGE/etc/nuxel/firewall/policy.json"
 install -m 0644 /nuxel/configs/nuxel/firewall/policy.schema.json \
     "$STAGE/etc/nuxel/firewall/policy.schema.json"
+# GNSS source policy: the unprivileged bridge owns the persisted policy; the
+# root-owned helper reconciles ONLY the GeoClue [ip]/[wifi] enable switches.
+# The path unit applies runtime changes; the geoclue.service.d drop-in orders
+# the boot reconciliation before the provider starts.
+install -m 0755 /nuxel/services/nuxel-bridge/bin/nuxel-geoclue-source-config \
+    "$STAGE/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config"
+install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-source-config.service \
+    "$STAGE/etc/systemd/system/nuxel-geoclue-source-config.service"
+install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-source-config.path \
+    "$STAGE/etc/systemd/system/nuxel-geoclue-source-config.path"
+install -m 0644 /nuxel/services/nuxel-s10/systemd/geoclue.service.d/20-nuxel-source-policy.conf \
+    "$STAGE/etc/systemd/system/geoclue.service.d/20-nuxel-source-policy.conf"
+ln -sf ../nuxel-geoclue-source-config.service \
+    "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-geoclue-source-config.service"
+ln -sf ../nuxel-geoclue-source-config.path \
+    "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-geoclue-source-config.path"
 # Units installed explicitly (not by glob) so the canonical set is greppable and
 # verify-service-graph.py can prove install + enablement from the script text.
 install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-bridge.service             "$STAGE/etc/systemd/system/nuxel-bridge.service"
@@ -1520,9 +1569,9 @@ grep -q '^inet:x:3003:.*nuxel' "$STAGE/etc/group" || {
   echo 'ERROR: could not add nuxel to gid 3003 (inet)' >&2; exit 1;
 }
 mkdir -p "$STAGE/etc/nuxel"
-cat > "$STAGE/etc/nuxel/phone-runtime-status" <<'STATUS'
-NUXEL_DEVICE=s10plus
-NUXEL_CODENAME=beyond2lte
+cat > "$STAGE/etc/nuxel/phone-runtime-status" <<STATUS
+NUXEL_DEVICE=$DEVICE
+NUXEL_CODENAME=$BOARD
 BASE_OS=fedora-43-aarch64
 INIT_SYSTEM=systemd
 PYTHON3=RPM-installed
@@ -1550,7 +1599,7 @@ STATUS
 #   * systemd-udevd cannot register workers, so it forks unboundedly
 # Applied to the STAGING tree, so the shipped image needs no live fix.
 bash /nuxel/tools/s10plus/a26/nuxel-rootfs-fixes.sh --root "$STAGE"
-python3 /nuxel/tools/s10plus/verify-fedora-phone-rootfs.py --staging "$STAGE"
+python3 /nuxel/tools/s10plus/verify-fedora-phone-rootfs.py --device "$DEVICE" --staging "$STAGE"
 # Disk size must fit installed runtime before building; fail rather than truncate.
 USED_KB="$(du -sk "$STAGE" | awk '{print $1}')"
 if (( USED_KB + 512*1024 > MB*1024 )); then
@@ -1558,10 +1607,10 @@ if (( USED_KB + 512*1024 > MB*1024 )); then
   exit 1
 fi
 truncate -s "${MB}M" "$OUT"
-mkfs.ext4 -q -F -L nuxel-beyond2lte -d "$STAGE" "$OUT"
+mkfs.ext4 -q -F -L "nuxel-$BOARD" -d "$STAGE" "$OUT"
 # e2fsck -fn should exit 0 for a correct freshly-made filesystem.
 e2fsck -fn "$OUT"
-python3 /nuxel/tools/s10plus/verify-fedora-phone-rootfs.py --ext4 "$OUT"
+python3 /nuxel/tools/s10plus/verify-fedora-phone-rootfs.py --device "$DEVICE" --ext4 "$OUT"
 sha256sum "$OUT" > "${OUT}.sha256"
 echo "[nuxel] Fedora 43 aarch64 phone rootfs packaged: $OUT"
 

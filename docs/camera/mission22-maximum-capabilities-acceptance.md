@@ -101,3 +101,26 @@ receiver/DMA errors, ownership, PM and idle state. No physical result is claimed
 The guarded device-side first-pass harness `tools/s10plus/mission22-qualify-rear-main-60.sh`
 requires an explicit handover flag and an armed candidate module; it does not
 substitute for the full lifecycle, optical, application or 10-minute gates.
+
+## R5 physical delta (2026-12-28)
+
+The offline handover wording above is historical. The exact R4 candidate
+modules were runtime deployed on the live `#18` kernel in R5 after a fresh
+rollback snapshot and matching provenance checks. All five preserved RAW
+baselines passed 30-frame zero-gap regressions. R5 closed the previously
+gapped 60 s RAW runs for 3P9-A13, 4HA-A06 and 3J1-A20 using eight queued
+buffers; full cross-layer acceptance remains open. The rear-main A01 600 s
+eight-buffer RAW rerun completed with 36,000 frames, 60.04 fps and zero gaps,
+drops or receiver/DMA errors. Native RAW16/DNG/JPEG file subgates now exist
+for all five sensors; a corrected DNG CFA tag writer passed 50/50 new capture
+and baseline return cycles. R5 isolated GPU/DMA-BUF transport passed 60 s runs
+on 3P9-A13 and 2L4-A08, with 32/32 unique sample frames for each. Full
+optical, displayed preview, controls, recording and application acceptance
+remain open.
+`mission22b-physical-acceptance.md` §10–11 and
+`mission22b-r5-delta-ledger.md` govern current per-mode status. M22 functional
+application integration is a current gate; later M23/M24 UX work is separate.
+
+## M22B R6 checkpoint — 2026-12-28
+
+See [R6 delta ledger](mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.

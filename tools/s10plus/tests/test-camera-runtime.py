@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -29,6 +30,44 @@ class Runtime(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+
+    def test_runtime_terminates_and_reaps_capture_before_release(self):
+        # A real child notifies its parent when ready. No camera device opens.
+        with tempfile.TemporaryFile() as lease:
+            code = ("import os, signal, time; "
+                    "os.write(%d, str(os.getpid()).encode()); "
+                    "os.kill(os.getppid(), signal.SIGTERM); time.sleep(8)") % lease.fileno()
+            rc = runtime.run_capture([sys.executable, "-c", code], lease)
+            self.assertEqual(rc, -15)
+            lease.seek(0)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(lease.read()), 0)
+
+    def test_shared_receiver_active_peer_survives_unbind(self):
+        driver = ROOT / 'drivers/s10-camera-v4l2'
+        src = (driver / 'exynos9820-csis.c').read_text()
+        self.assertIn('c->active_remote = next_active;', src)
+        binary = self.root / 'csis-route-index-test'
+        subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror',
+                        '-I', str(driver), '-o', str(binary),
+                        str(ROOT / 'tools/s10plus/tests/test-csis-route-index.c')], check=True)
+        subprocess.run([str(binary)], check=True)
+
+    def test_runtime_rejects_stale_loaded_module(self):
+        old_module = runtime.MODULE
+        self.addCleanup(setattr, runtime, 'MODULE', old_module)
+        runtime.MODULE = self.root / 'sys_module'
+        note_path = runtime.MODULE / 'exynos9820_csis/notes/.note.gnu.build-id'
+        note_path.parent.mkdir(parents=True)
+        first = struct.pack('<III4s', 4, 20, 3, b'GNU\0') + bytes(range(20))
+        second = struct.pack('<III4s', 4, 20, 3, b'GNU\0') + bytes(range(1, 21))
+        installed = self.root / 'exynos9820-csis.ko'
+        installed.write_bytes(b'ELF-module' + first)
+        note_path.write_bytes(first)
+        runtime.verify_loaded_module_identity('exynos9820-csis', installed)
+        note_path.write_bytes(second)
+        with self.assertRaisesRegex(ValueError, 'loaded build ID differs'):
+            runtime.verify_loaded_module_identity('exynos9820-csis', installed)
 
     def test_render(self):
         root = self.root
@@ -210,6 +249,8 @@ int main(void){
     def test_downstream_controls(self):
         src = (ROOT / 'drivers/s10-camera-v4l2/s10-compat.h').read_text()
         helper = src[src.index('static inline s64 v4l2_get_link_freq'):src.index('/* link-freq menu')]
+        cids = ''.join(line + '\n' for line in src.splitlines() if line.startswith('#define S10_CID_'))
+        cids = '#define V4L2_CID_USER_BASE 0x00980900\n' + cids
         src = (ROOT / 'drivers/s10-camera-v4l2/s5k-cis.c').read_text()
         modes = src[src.index('static int s5k_get_fmt'):src.index('static int s5k_get_selection')]
         c = self.root / 'modes.c'
@@ -255,7 +296,7 @@ static const struct s5k_mode options[]={{4032,3024,923000000,0},{2016,1512,67600
 #define mutex_unlock(l) ((void)0)
 static int range_result;
 #define s5k_mode_ranges(s,m) (range_result)
-""" + helper + modes + r"""
+""" + cids + helper + modes + r"""
 int main(void) {
     const s64 menu[]={923000000,676000000};
     struct v4l2_ctrl freq={9,0,1,0,0,menu};
@@ -266,6 +307,10 @@ int main(void) {
                   .num_link_freqs=2,.link_freq_menu=menu,
                   .link_freq=&freq,.mode_select=&msel};
     struct v4l2_subdev sd={&s,&freq};
+    /* The private receiver-contract CIDs must not collide with the legacy
+       V4L2 user controls (USER_BASE+16 == V4L2_CID_GAMMA, +17 == V4L2_CID_EXPOSURE). */
+    assert(V4L2_CID_USER_BASE + 16 != S10_CID_PD_TAIL_W);
+    assert(V4L2_CID_USER_BASE + 17 != S10_CID_PD_TAIL_H);
     struct v4l2_subdev_pad_config file={0};
     struct v4l2_subdev_format fmt={0,{2016,1512,0}};
     s.pad.entity=&sd;
@@ -306,7 +351,7 @@ int main(void) {
     /* Receiver-contract export read path: the CSIS fetches PD_TAIL_W/H from
        the remote sensor handler through s10_remote_user_ctrl. */
     freq.index=1; s32 tv=-1;
-    assert(s10_remote_user_ctrl(&s.pad, 16, &tv)==0 && tv==1);
+    assert(s10_remote_user_ctrl(&s.pad, S10_CID_PD_TAIL_W, &tv)==0 && tv==1);
     return 0;
 }
 """)
@@ -701,8 +746,11 @@ int main(void) {
     def test_csis_shared_sink_link_is_enabled(self):
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
         block = cs[cs.index('static int csis_notify_complete'):cs.index('static void csis_put_remote')]
-        self.assertIn('MEDIA_LNK_FL_ENABLED', block)
-        self.assertIn('csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK], flags)', block)
+        self.assertIn('csis_select_active_link(c);', block)
+        self.assertIn('csis_create_sensor_link(sd, &c->pads[CSIS_PAD_SINK], 0)', block)
+        select = cs[cs.index('static int csis_select_active_link'):cs.index('static int csis_notify_bound')]
+        self.assertIn('MEDIA_LNK_FL_ENABLED', select)
+        self.assertIn('c->active_remote', select)
 
     def test_no_permission_widening_or_capture_claim(self):
         src = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
@@ -748,14 +796,14 @@ class TelephotoPolicy(unittest.TestCase):
                       rt)
         self.assertIn("tele_shared_clock_param(True)", rt)
         self.assertIn("tele_shared_clock_param(False)", rt)
-        self.assertIn("SENSOR_3M3 = 'd7241d42d337511c98c7bc51a1d2f5aa3ba9fea4c21f04242f83cb2dc9dc5134'", rt)
+        self.assertIn("SENSOR_3M3 = 'a81850194e95b5e9f072f16d500a174ad305585af418e1bca00c26dd92422814'", rt)
         # 3M3 CSIS stream contract is source-backed (config_module_3m3[5]).
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
-        self.assertIn('"samsung,s5k3m3") && fmt->width == 2016 && fmt->height == 1512 &&',
-                      cs)
-        self.assertIn('link_freq == 598000000 && c->lanes == 4', cs)
+        self.assertIn('case CSIS_SENSOR_3M3:', cs)
+        self.assertIn('if (lanes != 4 || link_freq != 598000000)', cs)
+        self.assertIn('return (width == 2016 && height == 1512)', cs)
         self.assertIn('ISP_DUAL_PIXEL | (MIPI_DT_RAW10 << 2) | 1', cs)
-        self.assertIn('(736 << 16) | 128', cs)
+        self.assertIn('c->tail_h) << 16) | c->tail_w', cs)
         # Mission 09 qualifies the front S5K3J1 on the same csis2 receiver
         # (Aux), so the shared notifier must wait for it. Mission 10 adds the
         # S5K4HA on its own receiver (17090000); every endpoint is gated by
@@ -789,9 +837,12 @@ class TelephotoPolicy(unittest.TestCase):
         # 3J1 CSIS stream contract is source-backed (config_module_3j1[2]),
         # VC_ONLY/PD_NONE sharing the 3P9 receiver register model.
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
-        self.assertIn('"samsung,s5k3j1") && fmt->width == 1824 && fmt->height == 1368 &&', cs)
-        self.assertIn('link_freq == 903500000 && c->lanes == 4', cs)
-        self.assertIn('} else if (c->mode3p9 || c->mode3j1 || c->mode4ha) {', cs)
+        self.assertIn('case CSIS_SENSOR_3J1:', cs)
+        self.assertIn('if (link_freq != 903500000)', cs)
+        self.assertIn('(width == 1824 && height == 1368)', cs)
+        self.assertIn('} else if (c->pd_tail) {', cs)
+        self.assertIn('writel(ISP_QUAD_PIXEL | (MIPI_DT_RAW10 << 2) | 1,', cs)
+        self.assertIn('writel((c->tail_h << 16) | c->tail_w,', cs)
         # Runtime hand-off: 2-0010 is the physical client name for adapter 2.
         rt = (ROOT / 'services/nuxel-s10/bin/nuxel-camera-runtime').read_text()
         self.assertIn("front_shared_clock_param", rt)
@@ -825,8 +876,9 @@ class FrontAuxPolicy(unittest.TestCase):
         self.assertIn('278200000, 488500000,', src)
         self.assertNotIn('278200000, 977000000', src)
         cs = (ROOT / 'drivers/s10-camera-v4l2/exynos9820-csis.c').read_text()
-        self.assertIn('"samsung,s5k4ha") && fmt->width == 3104 && fmt->height == 2326 &&', cs)
-        self.assertIn('link_freq == 488500000 && c->lanes == 2', cs)
+        self.assertIn('case CSIS_SENSOR_4HA:', cs)
+        self.assertIn('return lanes == 2 && link_freq == 488500000 &&', cs)
+        self.assertIn('height == 2326 || height == 1746', cs)
         self.assertIn('samsung,phy-split-2lane', cs)
         self.assertIn('csis_phy_configure_split2', cs)
         self.assertIn('csis_policy_armed("s5k_cis_front_aux_armed")', cs)

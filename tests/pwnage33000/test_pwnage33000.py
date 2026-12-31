@@ -88,9 +88,15 @@ def test_recorder_loads_wav_encoder_and_uses_voice_recordings():
     assert "/VoiceRecordings" not in js.split("saveLocation:", 1)[0]
     assert 'absoluteLocation' in js and 'storage' in js
     assert "bridgeCall('audio', 'capture-route'" in js
-    assert "/api/v1/media/file" in js
+    assert "/recorder/file?path=" in js and "/api/v1/api/v1/" not in js
     hw = (ROOT / 'services/nuxel-bridge/src/hw_providers.py').read_text()
     assert 'def capture_route' in hw and 'wpctl' in hw
+
+
+def test_http_bridge_creates_runtime_paths_before_namespacing():
+    unit = (ROOT / "services/nuxel-bridge/systemd/nuxel-http-bridge.service").read_text()
+    assert "RuntimeDirectory=nuxel-orientation" in unit
+    assert "ExecStartPre=+/bin/sh -c 'mkdir -p /home/nuxel/VoiceRecordings" in unit
 
 
 def test_banner_source_and_installer_are_exact():

@@ -169,7 +169,7 @@ python3 "$ROOT/boot/s10plus/pack-boot-v1.sh" \
     --kernel  "$OUT/Image-A27" \
     --ramdisk "$OUT/initramfs-A27.ramdisk.lzma" \
     --dtb     "$OUT/exynos9820-beyond2lte.dtb" \
-    --cmdline "buildvariant=userdebug nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw" \
+    --cmdline "buildvariant=userdebug nuxel.device=beyond2lte root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw" \
     --kernel-addr 0x10008000 --ramdisk-addr 0x11000000 --tags-addr 0x10000100 \
     --v1-spec --strict --output "$OUT/boot.img"
 

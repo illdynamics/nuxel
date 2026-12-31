@@ -19,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PERM_DIR = os.path.dirname(HERE)
@@ -93,6 +94,56 @@ class TestRegistry(TempStoreCase):
 
 
 class TestStore(TempStoreCase):
+    def test_camera_portal_decisions(self):
+        app = "org.example.Camera"
+        with patch.object(self.store, "_sync_camera") as sync:
+            self.store.grant(app, "camera")
+            sync.assert_called_with(app, "camera", True)
+            self.store.deny(app, "camera")
+            sync.assert_called_with(app, "camera", False)
+            sync.reset_mock()
+            self.store.revoke(app, "camera")
+            sync.assert_called_once_with(app, "camera", False)
+
+    def test_camera_revoke_clears_previous_sessions(self):
+        app = "org.nuxel.CameraPWA"
+        tokens = ("camera:preview", "camera:capture")
+        for token in tokens:
+            self.store.grant(app, token, duration="session")
+        self.store.revoke(app, "camera")
+        for token in tokens:
+            self.assertFalse(self.store.is_granted(app, token))
+            self.assertNotIn(token, self.store.get_grants(app))
+            self.assertNotIn(token, self.store.get_state(app)["grants"])
+
+    def test_camera_bulk_revoke_sync(self):
+        app = "org.example.Camera"
+        self.store.grant(app, "camera")
+        with patch.object(self.store, "_sync_camera", side_effect=OSError) as sync:
+            with self.assertRaises(OSError):
+                self.store.revoke_all(app)
+            sync.assert_called_once_with(app, "camera", False)
+        self.assertTrue(self.store.is_denied(app, "camera"))
+        self.assertFalse(self.store.is_granted(app, "camera"))
+        with patch.object(self.store, "_sync_camera") as sync:
+            self.store.revoke_all(app)
+            sync.assert_called_once_with(app, "camera", False)
+            self.store.revoke_all(app)
+            self.assertEqual(sync.call_count, 1)
+
+    def test_camera_portal_scope(self):
+        app = "org.example.Camera"
+        with patch("subprocess.run") as run, patch("os.path.isdir", return_value=True):
+            self.store._sync_camera(app, "camera", True)
+            self.store.dir = "/var/lib/nuxel/permissions"
+            for identity, token in [("", "camera"), ("../bad", "camera"),
+                                    (app, "camera:preview"), (app, "microphone")]:
+                self.store._sync_camera(identity, token, True)
+            run.assert_not_called()
+            run.return_value.returncode = 0
+            self.store._sync_camera(app, "camera", False)
+            self.assertEqual(run.call_args.args[0][-3:], [app, "1", "no"])
+
     def test_grant_is_portal_compatible_and_carries_truth(self):
         rec = self.store.grant("nuxel-dialer", "network")
         self.assertEqual(rec["duration"], "always")
@@ -128,6 +179,47 @@ class TestStore(TempStoreCase):
         revoked = self.store.revoke_all("nuxel-messages")
         self.assertEqual(sorted(revoked), ["contacts", "sms"])
         self.assertEqual(self.store.get_grants("nuxel-messages"), {})
+
+    def test_camera_deny_overrides_session_delegates(self):
+        app = "org.nuxel.CameraPWA"
+        tokens = ("camera:preview", "camera:capture")
+        for token in tokens:
+            self.store.grant(app, token, duration="session")
+        self.store.deny(app, "camera")
+        for token in tokens:
+            self.assertFalse(self.store.is_granted(app, token))
+            self.assertTrue(self.store.is_denied(app, token))
+            self.assertEqual(self.store.decide(app, token)["source"], "explicit-deny")
+        self.store.grant(app, "camera")
+        for token in tokens:
+            self.assertTrue(self.store.is_granted(app, token))
+
+    def test_revoke_delegate_is_scoped_to_that_delegate(self):
+        """Revoking location:read must not remove the sibling location:manage.
+
+        Both delegates belong to the ``location`` resource family; the
+        permission UI toggles them independently, so a delegate revoke may
+        only clear its own record (and the resource record when that delegate
+        owned it), never the sibling delegate.
+        """
+        self.store.grant("camera-gallery", "location:read")
+        self.store.grant("camera-gallery", "location:manage")
+        grants = self.store.get_grants("camera-gallery")
+        self.assertIn("location:read", grants)
+        self.assertIn("location:manage", grants)
+        self.store.revoke("camera-gallery", "location:read")
+        grants = self.store.get_grants("camera-gallery")
+        self.assertNotIn("location:read", grants)
+        self.assertIn("location:manage", grants,
+                      "sibling delegate must survive a delegate revoke")
+        # The canonical resource survives too (it still holds shared facts and
+        # the remaining delegate is live).
+        self.assertIn("location", grants)
+        # Canonical revoke clears the whole family.
+        self.store.revoke("camera-gallery", "location")
+        grants = self.store.get_grants("camera-gallery")
+        self.assertNotIn("location", grants)
+        self.assertNotIn("location:manage", grants)
 
     def test_once_grant_is_consumed(self):
         self.store.grant("camera-gallery", "camera", duration="once")

@@ -3665,3 +3665,312 @@ PR #126 untouched.
 Overall M22 ~75%; M22A independently achievable offline work complete. Remaining: live kernel ABI
 retrieval/CRC comparison, physical qualification of 56 modes, gated hardware controls, recording
 profile measurement at new geometries. Hardware MFC DEFERRED_OUTSIDE_CAMAGEDDON (owner ruling R4).
+
+## FLASHBANG Mission 22B physical-entry checkpoint — 2026-12-27
+
+Entry checked tracked state on `cs/camageddon-m22b-final` at
+`679daeb3ff9a0e03689d1db96f1559c0c3961659`; `origin/main` and upstream equal
+HEAD after fetch (pre-existing unrelated local deletions/untracked files left intact). `./camageddon-modes.md` SHA-256 `a32f8575…` (4714 lines,
+570623 bytes), PRE24C §39 controls its source-authorization rows. No source or
+artifact implementation change was made in this entry.
+
+Read-only handover check found `ssh nuxel-s10` (10.11.12.99:22) timing out while
+USB SSH `root@10.100.10.1:2022` worked. USB readback: boot
+`62b9d790-a2e4-4f3c-81ef-e7caa723411e`, kernel `4.14.253-g73727632c863-dirty #18`,
+BEYOND2LTE EUR OPEN 26; active camera app service
+`nuxel-app-camera-1798379789076.service`, `owner.json` rear_main PID 74632,
+`nuxel-isp` PID 74640 holding `/dev/video0` and `/dev/v4l-subdev1`, CSIS
+`17030000.camera-csis` active. Socket probe of `nuxel-s10` remained unreachable.
+The prompt says FLASHBANG is the sole online agent, but the live camera lease and
+unowned app were not released, so exclusive handover was **not established**
+and no module, firmware, overlay, capture or service change was attempted.
+No reboot/flash/reboot-ID change during M22B; no rollback snapshot assembled;
+no candidate module loaded. Installed baseline modules CIS `55c3b031…` and CSIS
+`854db7db…`; ISP `1068098a…`, provider `3ab106cb…`. Source/runtime parity for
+the M22A candidate and live CRC/ABI remain unchecked.
+
+All §02–§19 M22B physical gates remain **BLOCKED / NOT RUN**; 0/56 new modes
+qualified. Status `MISSION_22_BLOCKED`; `HANDSET_RELEASED=NO`;
+`MISSION_23_READY=NO`; BAM-O-METER `0/10` (no new genuine BAM). Detail:
+`docs/camera/mission22b-physical-acceptance.md`. MFC/codecs/FIMG2D remain
+`DEFERRED_OUTSIDE_CAMAGEDDON`. Preexisting untracked local `mfc_fw.bin` left
+untouched/uncommitted.
+
+## FLASHBANG Mission 22B R5 re-entry — read-only ABI reconciliation (2026-12-27 17:10–17:20 CET)
+
+Remote re-verified: `origin/main` = `679daeb3ff9a0e03689d1db96f1559c0c3961659`
+(PR #140 merged, ancestor of `origin/main`, at that time equal to
+`origin/main`; later un-fetched remote `main` may have moved — see `git fetch`).
+Branch `cs/camageddon-m22b-final` tracked at `4c7ae289…`; `camageddon-modes.md`
+SHA-256 `a32f8575…` (4,714 lines) verbatim match. Tracked implementation
+unchanged since consolidation (worktree `drivers/s10-camera-v4l2/` and
+`pwn/s5k-firmware-out/` hash-identical to `306f4dd0…`/`main`).
+
+Handset via USB SSH (`root@10.100.10.1:2022`; `nuxel-s10` still unreachable):
+boot `62b9d790-a2e4-4f3c-81ef-e7caa723411e`, kernel
+`4.14.253-g73727632c863-dirty #18`, device tree
+`Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820`. Exclusive
+ownership still **NOT** established — `owner.json` rear_main owns PID 281300
+(`nuxel-camera-runtime --switch rear_main …`), `nuxel-isp` PID 281333 holds
+`/dev/video0` + `/dev/v4l-subdev1`, transient flatpak camera app unit
+`nuxel-app-camera-1798379789076.service` (PID 43201/43054) still runs. No
+process killed, no service restarted, no module/firmware/config touched, no
+capture attempted. Provider journal: previous generation ended 17:02:55 with
+`V4L2 QBUF failed errno=5 after 15873 frames, gaps=90, gpu_frames=0` and
+restarted 17:02:57 (new PID 281333) — baseline gap observation, not acted on.
+
+**Kernel ABI reconciliation done read-only (host side).** Copied the four
+installed modules, extracted `__versions`, and compared against the rerun
+candidate modules (`/Users/wicked/x/nuxel-cam-m22/kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/`,
+`CONFIG_LOCALVERSION="-g73727632c863-dirty"`, AUTO=n, vermagic exact) and the
+pinned kernel `Module.symvers` (10,744 exports):
+
+| Module | Live sha256 | Candidate sha256 | Live/Shared imports | Shared CRC mismatch | Cand vs symvers |
+|---|---|---|---:|---:|---|
+| `s5k-cis.ko` | `55c3b031…` | `046f825a570b034906d092e1857b8df4651f8c603e39642eee3ced61684cf67d` | 82 / 81 | 0 | 81/81, 0 mismatch |
+| `exynos9820-csis.ko` | `854db7db…` | `6b8d9ce4591468777ec045c0ff3ca4ef6f7656d18856307c802f2ea930a39f17` | 128 / 32 | 0 | 32/32, 0 mismatch |
+| `ak7374.ko` | `f32f09bc…` | `31a163d81485c556675d5ea9a94f8198fd4d557046225461302e09de8e595025` | 37 / 37 | 0 | 37/37, 0 mismatch |
+| `s10-isppre-hold.ko` | `561e4a41…` | `b0fd98e8c331bff47d55f4edb5666d6e1a2a561d0004b6583f1146a08f10cf60` | 7 / 7 | 0 | 7/7, 0 mismatch |
+
+Verdict: no CRC or vermagic divergence; the loadable-module path is viable and
+no boot-image/TWRP contingency is indicated. This is a host-side artifact
+check, not a load or physical acceptance. Installed firmware observed: 2L4
+`b9a47b96…`, 3P9 `23632888…`, 3M3 `d7241d42…`, 3J1 `ef8decfa…`, 4HA
+`07cb8b88…`; new tracked containers 2L4 `4293e0b9…`, 3P9 `496c10f6…`, 3M3
+`a8185019…`, 3J1 `882507b7…`, 4HA `07cb8b88…` remain unapproved.
+
+Status remains **`MISSION_22_BLOCKED`**; physical qualification 0/56 new modes
+this R5; `HANDSET_RELEASED=NO`; `MISSION_23_READY=NO`; 0 reboots, 0 flashes, 0
+TWRP, 0 BAM. Owner action required: release/close the running camera app +
+rear_main lease (and confirm the accepted management endpoint); then guarded
+deployment + §04/§05 qualification can start. Full detail in
+`docs/camera/mission22b-physical-acceptance.md` §8 and
+`docs/camera/CAMAGEDDON-CURRENT-STATE.md`.
+
+## R3 — post-reboot physical execution (2026-12-27 17:51–18:40 CET, FLASHBANG)
+
+- Fresh boot `7e55a02b-a982-493d-a48b-a32976b4ed99`; kernel `4.14.253-g73727632c863-dirty #18`
+  Mon Dec 21 09:47:22 CET 2026; ZeroTier `nuxel-s10` reachable again (USB healthy too).
+- Exclusive ownership: no camera app after reboot; stopped the provider's idle
+  `rear_main` lease; rollback snapshot `/root/m22b-r3-rollback-20261227T175701/`
+  (hashes: CIS 55c3b031, CSIS 854db7db, ak7374 f32f09bc, isppre 561e4a41, fw 2L4
+  b9a47b96 / 3P9 23632888 / 3M3 d7241d42 / 3J1 ef8decfa / 4HA 07cb8b88).
+- R5 artifact was not deployable: `.build/out/.config` (`b6c0453b…`) had
+  FIMC_IS2=y / no OF_DYNAMIC vs live `/proc/config.gz` (`a68bd686…`); candidate
+  CSIS was a 9-function stub. Rebuilt from the pinned f7194 source with the live
+  config in `kernel/s10plus/.build-kout` (forced release, LOCALVERSION="" / AUTO=n):
+  s5k-cis `3cd77640…` (84 imports incl. 2 custom-ctrl symbols), csis `47e49760…`
+  (128 imports), ak7374 `04105091…` (37), isppre `561e4a41…` (loaded baseline);
+  0 CRC mismatches vs live; vermagic exact.
+- Physical defect fixed (commit `cb7bafc9`): `V4L2_CID_USER_BASE+16/17/18`
+  collided with V4L2_CID_GAMMA / V4L2_CID_EXPOSURE / V4L2_CID_AUTOGAIN →
+  CSIS PD_TAIL_H read the exposure (12139) instead of 378 → receiver errors.
+  New private CIDs `S10_CID_PD_TAIL_W/H` (0x982380/81) + `S10_CID_MODE_SELECT`
+  (0x982382), registered with `v4l2_ctrl_new_custom()`.
+- Physical results (rawcap3, ramp4 + 30 frames): baselines 2L4 2016×1512 31.0 fps,
+  3P9 2304×1728 62.2 fps, 3J1 1824×1368 31.3 fps, 3M3 2016×1512 31.1 fps
+  (shared-clock hand-off), 4HA 3104×2326 24.8 fps — all 0 gaps. Gated 3M3-A00
+  4032×3024 PASS 31.06 fps. New 2L4-A04 3024×3024 31.04 fps, A06 2016×1134
+  31.07 fps, A07 1504×1504 31.05 fps PASS. FAIL: 2L4-A01 60 (rx0=0x10 OVERFLOW),
+  A02/A08/A03 4032-wide 1027 MHz (rx0=0x12 OVERFLOW+CRC), 3P9-A00 4608×3456
+  (rx0=0x12) — CSIS ERR_OVERFLOW_VC, valid shadow_resolution.
+- Handset restored: baseline modules + firmware back (hashes above), candidate
+  params cleared, `nuxel-camera-provider.service` active with idle STREAMOFF
+  after 5 s, GPU ISP zero-copy active. Reboots this run 0; flashes 0; TWRP 0.
+- Status `MISSION_22_BLOCKED`; new physical passes: 3M3-A00 + 3 new 2L4 modes
+  (counted as mode passes, not promotion); multiple FAILs open (receiver
+  overflow for 4032/4608-wide and 60 fps). `HANDSET_RELEASED=YES`.
+
+## 2026-12-28 — M22B R5 live checkpoint
+
+USB SSH `ssh -p 2022 root@10.100.10.1`; boot `7e55a02b-a982-493d-a48b-a32976b4ed99`; kernel #18. Fresh rollback `/root/m22b-r5-rollback-20261228T1604/`. R4 candidate hashes: CIS `c329e07d…`, CSIS `29bd4fcd…`, installed and approved by candidate-specific runtime manifest. Five baseline `rawcap3 30 4 /dev/videoN 4 0` regressions: 30/30, zero gaps/errors each. R5 clean eight-buffer RAW 60 s: 3P9-A13 6720 frames 111.95 fps; 4HA-A06 7200 frames 120.13 fps; 3J1-A20 3600 frames 60.06 fps; zero gaps/errors each. Fixed `camera-rawcap.c` BA10 unpacking and sensor-subdevice exposure/gain readback; seven still tests pass; physical native 3J1-A12 and 2L4-A08 RAW16/DNG private files captured. Rear-main A01 600 s eight-buffer rerun in progress; §11 physical acceptance is authoritative. No reboot/flash. Handset owned by test session, not released at checkpoint.
+
+### R5 final checkpoint, 2026-12-28
+
+Physical acceptance §11.1–11.6 supersedes the partial paragraph above.
+2L4-A01 strict RAW 600 s passed 36,000 frames at 60.04 fps with zero gaps,
+drops or receiver/DMA errors. Five native RAW16/DNG/JPEG file subgates and
+exposure/gain physical response are recorded. The DNG writer's wrong CFA
+tag was corrected in tracked source; seven offline tests passed and the ARM
+diagnostic hash `a9a30755…` repeated 50/50 still capture and baseline return
+cycles. Isolated GPU/DMA-BUF 60 s subgates passed on 3P9-A13 and 2L4-A08.
+Video-only 2L4-A01→MemFd→OpenH264 encoded 1,927 1080p frames/64.737 s at
+29.77 fps, so 1080p60 recording remains unavailable. The legacy rollback
+CSIS-first reload lacked shared/front receiver nodes; CIS-before-CSIS R5
+candidate reload restored all four. Final candidate loaded with
+`rear_main_60=N maximum_modes=N`; five 30-frame baseline captures passed and
+normal provider logged five-second idle STREAMOFF. Exclusive test lease
+released. Boot ID unchanged, reboot 0, TWRP 0. M22 physical acceptance remains
+BLOCKED by the per-mode and cross-layer gates in the R5 delta ledger.
+
+## M22B R6 checkpoint — 2026-12-28
+
+See [R6 delta ledger](docs/camera/mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.
+
+## M23A offline run ledger — 2026-12-29
+
+- Start pin: worktree `/Users/wicked/x/nuxel-cam-m23`, branch
+  `cs/pwn-cam-m23`, HEAD `b37d6a01d0da4d3c19d6ed17bd89284b5789d619`; ancestry
+  includes M22B `0d54e03c` and M24A commits. `camageddon-modes.md` SHA before
+  and after read `a32f85753c9d8824e8121071ba6ecb16e162f3e977c8fe0b0b7a13765018087c`.
+- Owner untracked M23 prompts left untouched; no phone/SSH/ADB/Heimdall/
+  TWRP/USB/QEMU/VM/camera/microphone access, no services, no deploy.
+- Commands were native host-only: model generator → 71 modes/52 blocked rows;
+  model `8d84cbd28c76fe399d198477f55c12458503ff88618d223be3f07afc76615205`
+  (PWA copy byte-identical), firmware `07cb8b88…ac48d`; new provider 7/
+  capture 1/wiring 6/optical 5/harness 2 tests pass; orientation 1 ran but skipped
+  because host compiler cannot extract Linux source fixture; M24 capability
+  11/switching 32/GTK 9/PWA 14/legacy provider 14 (4 GI skips); bridge
+  camera suite 0 failures; `test-mission22-mode.py` 8 pass, 2 fail due to
+  absent isolated `kernel/s10plus/.build/src/.../modules` headers. JS/Python
+  syntax and shell syntax checks pass. No linked ARM64 artifact produced.
+- Dry run/mock physical records materialized separately under
+  `docs/camera/evidence/m23a/`; `PHYSICAL_TESTS_RUN=0`, handset access 0.
+  No remote phone or release integration; no PR merge/release. Gate summary
+  in `docs/camera/mission23-front-wide-acceptance.md`; next action in
+  `docs/camera/mission23b-physical-handover.md`.
+
+---
+
+## M23A R3 append (offline finisher, 2026-12-29)
+
+M23A R3 certified all 8 offline gates: `nuxel-isp` linked as genuine
+AArch64 ELF (`36614ec7…`, 68832 B); orientation test rewritten without
+vacuous assertions and mutation-verified; install certification done in a
+fresh temp root (two install defects fixed); reference runtime DTBO built
+(S-Boot still requires live-tree M23B). Details:
+`docs/camera/mission23a-r3-checkpoint.md`,
+`docs/camera/mission23a-r3-build-manifest.md`. Handset access 0;
+`PHYSICAL_TESTS_RUN=0`; M23B remains NOT RUN.
+
+---
+
+## M23B append (2026-12-29) — Penguin Wide Selfie, online qualification
+
+Branch `cs/pwn-cam-m23`, fixes committed (MODE_SELECT CID 0x00982382, photo
+path, subdev resolve, switch-helper churn retry, 4HA fine-integration patch,
+runtime/approved new container SHAs). Handset SM-G975F rev26
+`4.14.253-g73727632c863-dirty #2`, boot_id `cbfbe345-…` unchanged (no reboot).
+Deployed M24A containers + rebuilt `s5k-cis.ko` `d9420550…` + runtime/approved
++ GTK/PWA/model; backups in `/root/m23b-live-backup`, `/root/m23b-live-build-backup`,
+`/tmp/m23b-backup-*`.
+
+Physical results: 50/50 front↔front switches, 50/50 front↔rear switches (all
+3 rear lenses), 20/20 preview start/stop, 20/20 unique 4HA-A00 photos,
+620 s continuous VP8+Opus recording with natural audio (619.68 s, 14869
+frames @24fps, Opus 48 kHz stereo) — all PASS. 4HA A00 measured 24.2 fps,
+3104×2326, GPU DMABUF zero-copy. Open: 4HA exposure/gain control accepted but
+pixels unresponsive (dim scene, parked); optical relative coverage INCONCLUSIVE
+(neutral Front auxiliary label retained); portal/third-party/denial/revocation
+matrix and suspend/reboot persistence NOT RUN. Formal status
+**MISSION_23_BLOCKED**; **MISSION_24_READY=NO**; **MISSION_24B_READY=NO**.
+Full detail: `docs/camera/mission23-front-wide-acceptance.md` (M23B section).
+
+## M23B R2 run ledger (2026-12-29)
+
+- Device: `nuxel-s10`, SM-G975F rev26, kernel `4.14.253-g73727632c863-dirty #2`,
+  boot_id `cbfbe345-e691-4050-bc43-3ca294fb8821`; reboot 0 / flash 0 / TWRP 0.
+- R1 evidence preserved under device `/tmp/m23b-ev/`.
+- R2 device evidence: `/tmp/m23b-ev/r2-gtk-control.log`,
+  `r2-lifecycle.log` (7/7), `r2-privacy.log` (4/4 effective),
+  `r2-provider-recovery.log`, `r2-gallery-verify.log`, and controlled exposure
+  probe `/tmp/sweep2.py` output (flat 4HA response).
+- R2 offline: mission23 provider 7/7, capture 1/1, wiring 6/6, optical 6/6,
+  harness 2/2; mission24 GTK/PWA/capability/switching OK.
+- Pending M18B: suspend/resume, reboot persistence, cold boot. Not PASS.
+
+## M23B R3 run ledger (2026-12-29)
+
+- Device `nuxel-s10` (SM-G975F rev26), kernel `4.14.253-g73727632c863-dirty #2`,
+  boot_id `cbfbe345-e691-4050-bc43-3ca294fb8821`; reboot 0 / flash 0 / TWRP 0.
+- S5K4HA exposure: instrumented `s5k-cis` trace (handset build tree) — V4L2
+  control writes land and read back (0x0202 0x390/0x0004/0x0941/0x03e8,
+  0x0200 0x1220, 0x0204 0x20/0x80/0x200); pixels flat; **3J1 and 2L4
+  comparators equally flat -> scene dark, measurement invalid**. Evidence
+  `docs/camera/evidence/m23b-r3/r3-exposure-trace.txt`.
+- Standard portal + PipeWire consumer PASS; GNOME Snapshot 49.0 PASS both
+  front roles (2 saved 1080x1920 JPEGs); Chrome/WebRTC environment-blocked;
+  optical coverage UNKNOWN, Front auxiliary kept.
+- Guarded switch front_aux→front_main→front_aux re-verified; approved module
+  `d9420550…` restored; healthy idle restored (no orphan workers).
+- Offline: no source change; R1/R2 offline evidence still valid.
+- Pending M18B: suspend/resume, reboot persistence, cold boot. Not PASS.
+
+## M23B R5 — DARKNESSAGEDDON (2026-12-29, evening)
+
+Entry HEAD `fa15bcd9b9698e44b0e4825cf150f0f53c4f92af` (clean except owner prompt
+files). Kernel `4.14.253-g73727632c863-dirty #2`. Boot IDs observed during R5:
+entry `cbfbe345-e691-4050-bc43-3ca294fb8821`; later `59639f72-d263-4b34-87e7-
+bd6f82599edb` (no reboot/flash/TWRP performed by this session; the device had
+already been booted fresh for this round). Reboot count this session: **0**;
+flash **0**; TWRP **0**; boot-partition writes **0**.
+
+### Corrections (implemented + verified)
+- **Camera runtime artifact drift fixed**: installed `nuxel-camera-runtime`
+  had been replaced by an old `#18`-kernel build; `runtime-approved.json`
+  carried stale firmware hashes for 2L4/3J1/3M3 and `s5k-cis` pointed at
+  `d9420550…`. Restored the approved R4 runtime (`verify_loaded_module_identity`,
+  `#2` release baseline), approved firmware blobs, and `s5k-cis c329e07d…`;
+  `nuxel-camera-runtime.service` now finishes `active (exited)` with all five
+  sensors bound (2L4, 3P9, 3M3, 3J1, 4HA).
+- Backups: `/usr/lib/nuxel/nuxel-camera-runtime.bak-r5-20261229T1925Z`,
+  `/etc/nuxel/camera/runtime-approved.json.bak-r5-*`,
+  `/lib/firmware/samsung/s10/*.bak-r5`.
+- Physical provider regression after fix: front_aux/s5k4ha 3104x2326 verified
+  frame sha `89deb30f…`; rear_main/s5k2l4 2016x1512 verified frames sha
+  `7097d0f2…`, `085676bd…`; Panfrost Mali-G76 shader-ISP + DMA-BUF active.
+
+### Browser / WebRTC (NOT PASSED)
+- **Chrome 157.0.8103.50** (user nuxel, Wayland): DevTools reachable, tab URL
+  reported but renderer never commits a document (about:blank) on local http
+  and https test pages; EGL/ANGLE init fails (`EGL_NOT_INITIALIZED` / no dri2
+  screen) and GPU process exits. Chrome-specific WebRTC gate stays **NOT
+  PASSED**; no fallback substitution counted for it.
+- **Firefox 157.0.1** (Fedora RPM via `nuxel-flatpak-firefox`, llvmpipe):
+  genuine `getUserMedia` reached PipeWire camera capture; process aborted in
+  `webrtc::videocapturemodule::VideoCaptureModulePipeWire::OnStreamProcess`
+  with fatal `video_capture_pipewire.cc:428 !race_checker428.RaceDetected()`,
+  SIGSEGV. Core retained at `/root/m23b-r5/ff-core.zst`
+  (sha256 `4b943cb5…`); backtrace on file. Firefox WebRTC **NOT PASSED**
+  (browser runtime libwebrtc/PipeWire defect, not a camera control defect).
+- Evidence committed: `docs/camera/evidence/m23b-r5/` and
+  `docs/camera/evidence/m23b-r5-session-20261229.md`.
+
+### PWA (partial)
+- Launched production `org.nuxel.CameraPWA` through the real launcher FIFO
+  `/run/nuxel-pwa-host.cmd` (`launch org.nuxel.CameraPWA`); `launcher-app.json`
+  ACTIVE; provider role switched to front_aux (s5k4ha mode 4HA-A00, verified
+  frames, then idle-streamoff). Full photo/video/gallery/permission matrix
+  not completed this round.
+
+### Outstanding gates (M23B not complete)
+- Low-light exposure/gain sweep + multi-frame statistics methodology — not run.
+- Front-main vs front-aux optical coverage — not run.
+- Firefox + Chrome real WebRTC — blocked as above.
+- Additional independent native application re-check — not run this round.
+- PWA capture/gallery/record/permission/lifecycle acceptance — partial.
+- Final regression, docs certification and final commit — pending.
+
+### Device state at session end
+- Role `rear_main` (`nuxel-camera-set-role rear_main`); provider inactive
+  (idle STOP); nuxel-wayland active; temp diagnostic servers/profiles killed.
+- During provider streaming with no consumer, `nuxel-isp` ran ~90-100 % CPU
+  and host load ~15; after idle stop load dropped; no reboot/thermal trip.
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+ff4925ba → c97addc1 → aaeaa494 → b4313d55. Permission suite 30/30,
+provider 14/14 on target, portal and Lua checks passed. Global policy restored,
+STREAMOFF, same boot. Firefox teardown overlap localized and Chrome guest
+navigation verified. No browser camera pass.
+See the [R7 checkpoint and gate matrix](docs/camera/mission23b-r7-checkpoint.md).
+
+## M23B R14 · 2026-12-31
+
+40da29ed → 63dcbf2a → 65f1c484. G5 and G6 passed. All six M23B non-power
+gates are closed. M18B power qualification remains pending and M12 artistic
+calibration stays deferred.
+
+See the [R14 acceptance matrix](docs/camera/mission23b-r14-final-acceptance.md) and
+[physical handover](docs/camera/mission23b-physical-handover.md#m23b-r14--2026-12-31).
