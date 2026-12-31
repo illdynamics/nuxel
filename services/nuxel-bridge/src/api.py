@@ -2640,6 +2640,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         kept = []
         for app in static:
             aid = app.get("id")
+            # RETIRED presenter: keep shared Radio1/bridge dependencies, but
+            # never publish a launcher entry for GNOME Calls. Nuxel Phone is
+            # the sole incoming-call presenter.
             if aid == 'org.gnome.Calls' or aid in dynamic:
                 continue
             kept.append(app)
@@ -2684,6 +2687,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                      "detail": "an app id is an identifier (letters, digits, . _ : -), "
                                "never a path or a command",
                      "got": target_id if isinstance(target_id, str) else None}, 400)
+        if target_id == "org.gnome.Calls":
+            ACTIVATION_REJECTED["count"] += 1
+            ACTIVATION_REJECTED["last"] = target_id
+            return ({"success": False, "error": "legacy_presenter_retired",
+                     "app_id": target_id,
+                     "detail": "GNOME Calls is retired; use Nuxel Phone"}, 409)
         app, info = self._lookup_registry_app(target_id)
         if app is None:
             if not info.get("available"):
@@ -2864,6 +2873,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     # Registry ids that may be launched natively, with their fixed launch argv.
     # The dict is the ONLY launch authority; nothing else is exec'd on this path.
     NATIVE_LAUNCH = {
+        # TELEPHONAGEDDON R5: unlock/token-gated Home action lets the owner's
+        # native launcher present the already-installed Phone without a
+        # second call presenter.  No URI, number or shell input is accepted.
+        "org.nuxel.Home": ["/usr/bin/nuxel-dialer"],
         # Keeps the Book Player alive across PipeWire sink wedges/crashes; the
         # supervisor exec()s /usr/bin/nuxel-bookplayer with the same identity.
         "nuxel-bookplayer-supervise": ["/usr/libexec/nuxel/nuxel-bookplayer-supervise"],
@@ -2927,7 +2940,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     # are launched as the real session user.  Browser tools need root-owned
     # /run state/FIFOs and keep the session's existing root launch context.
     NATIVE_AS_SESSION_USER = {
-        "nuxel-contacts", "nuxel-messages", "nuxel-dialer",
+        "nuxel-contacts", "nuxel-messages", "nuxel-dialer", "org.nuxel.Home",
         # PWNAGE-43000: Firefox/VLC/native GNOME tools refuse a root session.
         # Run them as the real nuxel user (uid 1000) with the session's Wayland
         # runtime; the a45 session script grants that user the socket.
@@ -3189,6 +3202,13 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                              "detail": "unlock the device before launching apps"}, 423)
         except Exception as exc:  # noqa: BLE001
             logger.warning("security lock check failed: %s", exc)
+        # GNOME Calls is permanently retired as a competing call presenter.
+        # Shared telephony services (radiod, radio bridge, ofono backend) stay
+        # installed; only this old presentation/launch path is refused.
+        if target_id == "org.gnome.Calls":
+            return ({"success": False, "error": "legacy_presenter_retired",
+                     "app_id": target_id,
+                     "detail": "GNOME Calls is retired; use Nuxel Phone"}, 409)
         if not isinstance(target_id, str) or not APP_ID_RE.match(target_id):
             return ({"success": False, "error": "invalid_app_id",
                      "detail": "an app id is an identifier, never a path or a command"}, 400)

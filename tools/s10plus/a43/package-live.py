@@ -133,6 +133,13 @@ items.update({
     # earlier but were NOT in the payload, so the phone kept running the
     # image's old copies.  They are part of the userspace delta now.
     'services/nuxel-bridge/src/security_provider.py',
+    'services/nuxel-bridge/src/lock_controls.py',
+    'services/nuxel-incoming-call/present-phone.py',
+    'services/nuxel-incoming-call/incoming-call-watch.c',
+    'services/nuxel-incoming-call/nuxel-incoming-call-watch.service',
+    'tools/telephony/monitor-call-state.py',
+    'tools/telephony/filter-call-journal.py',
+    'tools/telephony/monitor-call-methods.py',
     'services/nuxel-bridge/src/display_lockd.py',
     'services/nuxel-bridge/src/fingerprint_provider.py',
     'services/nuxel-bridge/src/fingerprint_events.py',
@@ -239,6 +246,7 @@ items.update({
     'shell/config/org.nuxel.Photos.desktop',
     'shell/config/org.nuxel.Files.desktop',
     'shell/nuxel-browser-native/nuxel_browser_native.py',
+    'services/nuxel-s10/bin/nuxel-flatpak-calls',
     'services/nuxel-s10/bin/nuxel-flatpak-firefox',
     'services/nuxel-s10/bin/nuxel-audio-perms.sh',
     # A84: the audio session script (Pulse socket + PipeWire session ACL) and

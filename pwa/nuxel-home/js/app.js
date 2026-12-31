@@ -2102,11 +2102,13 @@ class NuxelHome {
         try {
             if (window.NuxelSystemMonitor && window.NuxelSystemMonitor.configure) window.NuxelSystemMonitor.configure();
         } catch (e) { /* a monitor misstep must never block unlock */ }
-        /* A fresh unlocked session must not consume the stale OFF sample that
-           caused the lock in the first place.  `null` means "unknown/armed":
-           one OFF sample records the state but does not re-lock.  After the
-           panel has been observed ON, the next real OFF transition locks. */
-        this._lastDisplayOff = null;
+        /* The display watcher has already consumed the OFF sample that
+           caused this lock. Keep that edge recorded so the next observed
+           display-on -> display-off transition schedules a fresh lock. A
+           later stale OFF sample is consumed by the display watcher as
+           unobserved, while _unlock advances _lockStateEpoch so in-flight
+           reads cannot commit a stale transition. */
+        this._lastDisplayOff = true;
         this._unlockGeneration = (this._unlockGeneration || 0) + 1;
         // Settle window: provider status may still echo the pre-unlock state
         // once (see _reconcileLockFromProvider).  A genuine lock inside this
@@ -2583,8 +2585,17 @@ class NuxelHome {
                 const host = window.NuxelHost;
                 if (!host || !host.available || typeof host.statusRead !== 'function') return;
                 const off = this._parseDisplayOff(await host.statusRead('wlfb-state'));
-                if (epoch !== (this._lockStateEpoch || 0) || off === null) return;
+                if (off === null) return;
                 const previous = this._lastDisplayOff;
+                /* A lock from the display edge leaves `previous` true
+                 * across an explicit unlock. Consume one stale OFF sample
+                 * after unlock so the next observed ON -> OFF transition
+                 * can schedule a fresh lock. */
+                if (off === true && !this._isLocked() && previous === true) {
+                    this._lastDisplayOff = null;
+                    this._clearDisplayOffLock();
+                    return;
+                }
                 this._lastDisplayOff = off;
                 document.body.classList.toggle('display-off', off);
                 document.body.dataset.displayOff = off ? '1' : '0';
@@ -2623,7 +2634,8 @@ class NuxelHome {
                 // Transport errors are not display transitions.
             } finally {
                 // Retry even if the initial read failed; never overlap polls.
-                setTimeout(read, this._lastDisplayOff === true ? 500 : 5000);
+                this._displayWatchTimer = setTimeout(read,
+                    this._lastDisplayOff === true ? 500 : 5000);
             }
         };
         read();

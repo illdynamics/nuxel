@@ -274,6 +274,17 @@ void rtp_media_close(struct rtp_media *s)
 
 void rtp_media_set_payload_type(struct rtp_media *s, uint8_t pt) { if (s) s->pt = pt; }
 
+void rtp_media_set_codec(struct rtp_media *s, enum rtp_media_codec codec)
+{
+    if (!s || s->codec == codec || codec != RTP_CODEC_PCMA) return;
+    /* Incoming MTSI calls use PCMA when offered; response answers are encoded
+     * per-packet and do not need the AMR codec objects. */
+    amr_enc_close(s->enc); s->enc = NULL;
+    amr_dec_close(s->dec); s->dec = NULL;
+    s->codec = codec;
+    jb_reset(s);
+}
+
 void rtp_media_set_dtmf(struct rtp_media *s, uint8_t dtmf_pt, uint16_t dtmf_clock)
 {
     if (!s) return;
