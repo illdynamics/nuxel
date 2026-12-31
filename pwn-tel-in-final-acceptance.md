@@ -1,5 +1,20 @@
 # Incoming telephony final acceptance — 2026-12-24
 
+## R6 disposition, 2026-12-31
+
+DEFERRED_OWNER_CALL. With later owner authorization, receive a real call in
+Nuxel Phone. Verify one presentation, answer, canonical PCMA/PT8 when
+negotiated, consistent SIP transaction and dialog identity, matching ACK
+before ACTIVE and no premature ACTIVE on a mismatch. Confirm intelligible
+speech both ways, top receiver with silent bottom speaker, explicit speaker
+and return, volume, mute and unmute. Test local and remote hangup, idle
+cleanup, multimedia restoration, repeated calls and locked-screen answer,
+reject and hangup without unlocking unrelated content. Record only sanitized
+events and owner verdicts. No carrier acceptance was attempted in R6.
+
+See the [R5/R6 ledger and rollback procedure](docs/telephony/PWN-TEL-IN-FINAL-RECOVERY.md).
+
+
 Owner-reported last live result: incoming call appeared immediately; manual Answer remained Connecting. This is not a completed call. No new physical test was performed in this offline update.
 
 ## Integration order

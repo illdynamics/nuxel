@@ -1,4 +1,16 @@
 # Operation PWN TEL IN FINAL — current state (Final Boss)
+
+## R6 disposition, 2026-12-31
+
+Engineering and synthetic regression PASS. EAR #132 (8df90764) retains
+independent NSRC1 capture during full-duplex receiver playback, bottom
+speaker isolation, explicit speaker selection, mute and volume. TEL clears
+route ownership before restoring multimedia. Physical audio remains unverified.
+Live deployment and reboot DEFERRED under BOOTAGEDDON-R7 ownership.
+Physical acceptance DEFERRED_OWNER_CALL. Older entries below are historical.
+
+See the [R5/R6 ledger and rollback procedure](docs/telephony/PWN-TEL-IN-FINAL-RECOVERY.md).
+
 Date: 2026-12-14. Branch: cs/pwn-tel-in-final. Target: S10+ beyond2lte, native Linux, zero Android userspace.
 
 ## R3 ONLINE — PCMA SDP repair deployed (2026-12-31)

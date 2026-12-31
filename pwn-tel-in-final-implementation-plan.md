@@ -1,5 +1,15 @@
 # Operation PWN TEL IN FINAL — implementation plan & live progress
 
+## R6 disposition, 2026-12-31
+
+Source and synthetic gates complete. M18B must reconcile the shared PWA
+host with BOOTAGEDDON, obtain handset ownership, rehearse rollback, install
+the matched set and verify idle recovery before and after reboot. Use only
+Nuxel Phone. Keep physical acceptance separate from the engineering merge.
+
+See the [R5/R6 ledger and rollback procedure](docs/telephony/PWN-TEL-IN-FINAL-RECOVERY.md).
+
+
 ## Root cause (PROVEN live, call id=3, 2026-12-14 01:10)
 KPN inbound INVITE offers AMR-NB/AMR-WB WITHOUT `octet-align=1` (RFC 4867
 bandwidth-efficient), and PCMA/PT8 FIRST.  Our prior answer forced
