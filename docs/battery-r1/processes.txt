@@ -1,0 +1,30 @@
+BOOTAGEDDON-R7
+1310.63 8791.52
+7625
+/usr/bin/python3
+/usr/libexec/nuxel/nuxel-mcu-supervisor
+7642
+/usr/bin/python3
+/usr/lib/nuxel/nuxel-bridge/api.py
+7695
+python3
+/usr/libexec/nuxel/nuxel-displayd
+7504
+python3
+/usr/libexec/nuxel/nuxel-soundd
+168:        time.sleep(0.2)
+214:        while proc.poll() is None:
+229:            time.sleep(0.2)
+253:             "--timestamp-interval", str(self.args.timestamp_interval)],
+261:            if self.bridge.poll() is not None:
+262:                log("bridge exited early rc=%r" % self.bridge.poll())
+267:            time.sleep(0.05)
+329:            time.sleep(0.3)
+416:        return (self.bridge is not None and self.bridge.poll() is None
+436:            time.sleep(0.25)
+483:                if self.bridge is None or self.bridge.poll() is not None:
+484:                    log("bridge exited rc=%r" % (self.bridge.poll()
+491:                time.sleep(self.args.poll_interval)
+507:    ap.add_argument("--poll-interval", type=float, default=0.5)
+509:    ap.add_argument("--timestamp-interval", type=float, default=0.5)
+[('kernel', 2284), ('nuxel-http-bridge.service', 199), ('audit', 122), ('nuxel-radiod.service', 48), ('sshd.service', 25), ('init.scope', 24), ('nuxel-hotspot-watchdog.service', 10), ('systemd-timesyncd.service', 10), ('sshd-session', 2)]
