@@ -78,9 +78,13 @@ for patch in "${PATCHES[@]}"; do
 done
 trap - EXIT
 echo "wlroots pinned: tag=$WLROOTS_TAG commit=$WLROOTS_COMMIT patch=$PATCH"
-# Canonical native output sources and shared, kernel-verified ABI.
+# Canonical native output sources and shared, kernel-verified ABI.  An
+# explicitly staged source is allowed for a measured boot-handover candidate;
+# record its hash so the build receipt remains reproducible.
 NATIVE="$ROOT/tools/s10plus/a69-nuxel-zc-present"
-install -m 0644 "$NATIVE/native/nuxel-decon.c" "$SRC/backend/nuxel-decon.c"
+DECON_SRC="${DECON_SRC:-$NATIVE/native/nuxel-decon.c}"
+install -m 0644 "$DECON_SRC" "$SRC/backend/nuxel-decon.c"
+printf 'nuxel_decon_src=%s\n' "$(sha256sum "$DECON_SRC")"
 install -m 0644 "$NATIVE/native/nuxel-decon.h" "$SRC/include/wlr/backend/nuxel_decon.h"
 mkdir -p "$SRC/backend/nuxel"
 install -m 0644 "$NATIVE/decon-uapi.h" "$NATIVE/present-fence.h" \
