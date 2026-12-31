@@ -64,10 +64,10 @@ bool ims_base64_decode(const char *in, size_t n, uint8_t *out, size_t cap, size_
 struct buf { char *p; size_t cap, len; };
 static bool add(struct buf *b, const char *s)
 { size_t n=strlen(s); if (b->len+n>=b->cap) return false;
-  memcpy(b->p+b->len,s,n); b->len+=n; return true; }
+  memcpy(b->p+b->len,s,n); b->len+=n; b->p[b->len]=0; return true; }
 static bool addn(struct buf *b, const char *s, size_t n)
 { if (n && b->len+n>=b->cap) return false;
-  if (n) { memcpy(b->p+b->len,s,n); b->len+=n; } return true; }
+  if (n) { memcpy(b->p+b->len,s,n); b->len+=n; b->p[b->len]=0; } return true; }
 static bool addf(struct buf *b, const char *fmt, ...)
 {
     char tmp[512]; va_list ap; va_start(ap,fmt);
@@ -690,6 +690,7 @@ bool ims_sip_response_parse(const void *msg, size_t len, struct ims_sip_response
     if (!msg || !out) return false;
     const uint8_t *b = (const uint8_t *)msg;
     out->code = 0;
+    out->cseq = 0;
     out->cseq_method[0] = 0;
     out->body_len = 0;
     out->have_content_length = false;
@@ -703,7 +704,11 @@ bool ims_sip_response_parse(const void *msg, size_t len, struct ims_sip_response
     if (c) {
         size_t i = 0;
         while (i < vl && (c[i] == ' ' || c[i] == '\t')) i++;
-        while (i < vl && c[i] >= '0' && c[i] <= '9') i++;
+        unsigned long seq = 0;
+        size_t d0 = i;
+        while (i < vl && c[i] >= '0' && c[i] <= '9' && i - d0 < 10)
+            seq = seq * 10u + (unsigned long)(c[i++] - '0');
+        out->cseq = (uint32_t)seq;
         while (i < vl && (c[i] == ' ' || c[i] == '\t')) i++;
         size_t j = 0;
         while (i < vl && j + 1 < sizeof out->cseq_method &&
@@ -731,8 +736,15 @@ bool ims_sip_header(const void *msg,size_t n,const char *name,char *out,size_t c
 {
     size_t len=0;const uint8_t *v=ragain_header(msg,n,name,&len);
     if (!v || !len || len>=cap) return false;
-    for(size_t i=0;i<len;i++) if(v[i]<32 && v[i]!='\t') return false;
-    memcpy(out,v,len);out[len]=0;return true;
+    /* A header value inside the request body may be terminated by a
+     * whitespace/CR/LF boundary; stop at the first line break. */
+    size_t vlen = 0;
+    while (vlen < len && v[vlen] != '\r' && v[vlen] != '\n') {
+        if (v[vlen] < 32 && v[vlen] != '\t') return false;
+        vlen++;
+    }
+    if (!vlen) return false;
+    memcpy(out,v,vlen);out[vlen]=0;return true;
 }
 /* Parse the leading sequence number of a "CSeq: <n> <METHOD>" value. */
 static bool sip_cseq_number(const char *v,unsigned *out)
@@ -876,23 +888,52 @@ bool ims_sip_addr_uri(const char *addr, char *out, size_t cap)
 size_t ims_sip_addr_format(char *out, size_t cap, const char *uri, const char *tag)
 {
     if (!out || !uri || !cap) return 0;
-    /* Accept either a bare URI or an already-bracketed name-addr; never emit
-     * double angle brackets. */
+    /* RFC 3261 25.1: accept a bare URI or a name-addr (display-name followed
+     * by <URI>). Rebuild exactly one header-level tag. URI parameters inside
+     * <...> are retained; header parameters after '>' (including a stale tag)
+     * are replaced. Quoted display names may contain '<' or '>'. */
     while (*uri == ' ' || *uri == '\t') uri++;
-    if (uri[0] == '<') {
-        const char *gt = strchr(uri + 1, '>');
-        if (!gt) return 0;
-        size_t l = (size_t)(gt - uri - 1);
-        char bare[IMS_SIP_URI_MAX];
-        if (!l || l >= sizeof bare) return 0;
-        memcpy(bare, uri + 1, l); bare[l] = 0;
-        int k = tag && *tag ? snprintf(out, cap, "<%s>;tag=%s", bare, tag)
-                            : snprintf(out, cap, "<%s>", bare);
-        return (k > 0 && (size_t)k < cap) ? (size_t)k : 0;
+    const char *open = NULL;
+    bool quoted = false, escaped = false;
+    for (const char *q = uri; *q; q++) {
+        if (escaped) { escaped = false; continue; }
+        if (quoted && *q == '\\') { escaped = true; continue; }
+        if (*q == '"') { quoted = !quoted; continue; }
+        if (!quoted && *q == '<') { open = q; break; }
     }
-    int k = tag && *tag ? snprintf(out, cap, "<%s>;tag=%s", uri, tag)
-                        : snprintf(out, cap, "<%s>", uri);
-    return (k > 0 && (size_t)k < cap) ? (size_t)k : 0;
+    bool have_tag = tag && *tag;
+    char addr[IMS_SIP_ADDR_MAX * 2];
+    if (open) {
+        const char *close = strchr(open + 1, '>');
+        if (!close || close == open + 1) return 0;
+        const char *display_end = open;
+        while (display_end > uri && (display_end[-1] == ' ' || display_end[-1] == '\t'))
+            display_end--;
+        const char *after = close + 1;
+        while (*after == ' ' || *after == '\t') after++;
+        if (*after && *after != ';') return 0;
+        int k;
+        if (display_end > uri)
+            k = have_tag ? snprintf(addr, sizeof addr, "%.*s <%.*s>;tag=%s",
+                                    (int)(display_end - uri), uri,
+                                    (int)(close - open - 1), open + 1, tag)
+                         : snprintf(addr, sizeof addr, "%.*s <%.*s>",
+                                    (int)(display_end - uri), uri,
+                                    (int)(close - open - 1), open + 1);
+        else
+            k = have_tag ? snprintf(addr, sizeof addr, "<%.*s>;tag=%s",
+                                    (int)(close - open - 1), open + 1, tag)
+                         : snprintf(addr, sizeof addr, "<%.*s>",
+                                    (int)(close - open - 1), open + 1);
+        if (k < 0 || (size_t)k >= sizeof addr) return 0;
+    } else {
+        int k = have_tag ? snprintf(addr, sizeof addr, "<%s>;tag=%s", uri, tag)
+                         : snprintf(addr, sizeof addr, "<%s>", uri);
+        if (k < 0 || (size_t)k >= sizeof addr) return 0;
+    }
+    if (strlen(addr) >= cap) return 0;
+    memcpy(out, addr, strlen(addr) + 1);
+    return strlen(out);
 }
 
 unsigned ims_sip_session_expires_seconds(const char *value)
@@ -927,7 +968,83 @@ bool ims_sip_token_list_has(const char *value, const char *token)
 /* Append a complete "Name: value" header line. */
 static bool vadd_line(struct buf *b, const char *name, const char *value)
 {
-    return addf(b, "%s: %s\r\n", name, value);
+    return add(b, name) && add(b, ": ") && add(b, value) && add(b, "\r\n");
+}
+
+/* RFC 3261 18.2.1 / RFC 3581: add "received" and honour rport in the top
+ * Via of a response. The branch, transport, sent-by and every downstream Via
+ * remain as received. The top Via may already carry checks against spoofing
+ * (received/rport) and must not be rewritten here. */
+static bool via_add_response_params(struct buf *b, const char *via,
+                                    const char *source_ip)
+{
+    if (!via || !*via || !source_ip || !*source_ip)
+        return via && *via && add(b, via);
+    const char *end = via + strlen(via);
+    const char *semi = memchr(via, ';', (size_t)(end - via));
+    const char *p = semi;
+    bool have_received = false, have_rport = false, rport_value = false;
+    while (p && p < end) {
+        const char *q = p + 1;
+        while (q < end && (*q == ' ' || *q == '\t')) q++;
+        const char *name = q;
+        while (q < end && *q != '=' && *q != ';' && *q != ' ' && *q != '\t') q++;
+        size_t nl = (size_t)(q - name);
+        bool has_value = false;
+        if (q < end && *q == '=') {
+            has_value = true;
+            while (q < end && *q != ';') q++;
+        }
+        if (nl == 8 && !strncasecmp(name, "received", 8)) have_received = true;
+        if (nl == 5 && !strncasecmp(name, "rport", 5)) {
+            have_rport = true;
+            rport_value = has_value;
+        }
+        p = (q < end && *q == ';') ? q + 1 : NULL;
+    }
+    bool ok = addn(b, via, (size_t)(end - via));
+    if (!have_received) ok = ok && add(b, ";received=") && add(b, source_ip);
+    if (have_rport && !rport_value) ok = ok && add(b, ";rport");
+    return ok;
+}
+
+/* Preserve every proxy hop, including compact Via headers. Never silently
+ * truncate a routing chain: a partial response cannot reach the caller. */
+static bool voice_headers(const void *msg, size_t len, const char *name, const char *compact, char *out, size_t cap)
+{
+    const char *p = msg, *end = p + len;
+    size_t used = 0;
+    bool continuation = false;
+    out[0] = 0;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        if (!nl) break;
+        const char *e = nl;
+        if (e > p && e[-1] == '\r') e--;
+        if (e == p) break;
+        const char *v = NULL;
+        bool folded = *p == ' ' || *p == '\t';
+        if (folded && continuation) v = p;
+        else if (!folded) {
+            continuation = false;
+            const char *colon = memchr(p, ':', (size_t)(e - p));
+            if (colon && (((size_t)(colon - p) == strlen(name) && !strncasecmp(p, name, strlen(name))) ||
+                          (compact && (colon - p) == 1 && tolower((unsigned char)*p) == *compact))) {
+                v = colon + 1;
+                continuation = true;
+            }
+        }
+        if (v) {
+            while (v < e && (*v == ' ' || *v == '\t')) v++;
+            size_t n = (size_t)(e - v);
+            size_t sep = used ? (folded ? 1 : 2) : 0;
+            if (!n || used + sep + n >= cap) return false;
+            if (sep) { out[used++] = folded ? ' ' : ','; if (!folded) out[used++] = ' '; }
+            memcpy(out + used, v, n); used += n; out[used] = 0;
+        }
+        p = nl + 1;
+    }
+    return true;
 }
 
 static bool vparse(const void *msg, size_t len, struct ims_sip_vreq *o)
@@ -965,8 +1082,11 @@ static bool vparse(const void *msg, size_t len, struct ims_sip_vreq *o)
     if (!o->call_id[0]) (void)vhdr_copy(msg, len, "i", o->call_id, sizeof o->call_id);
     (void)vhdr_copy(msg, len, "From", o->from, sizeof o->from);
     (void)vhdr_copy(msg, len, "To", o->to, sizeof o->to);
-    (void)vhdr_copy(msg, len, "Via", o->via, sizeof o->via);
+    if (!voice_headers(msg, len, "Via", "v", o->via, sizeof o->via) || !o->via[0]) return false;
+    if (!voice_headers(msg, len, "Record-Route", NULL, o->record_routes, sizeof o->record_routes)) return false;
     (void)vhdr_copy(msg, len, "Contact", o->contact, sizeof o->contact);
+    o->raw = msg;
+    o->raw_len = len;
     /* TS 24.229 5.4.7.4: on the terminating side the authorized (trusted)
      * caller identity is the P-Asserted-Identity the serving network inserted;
      * From can be edited by the originator. Keep the FIRST value only (a PAI
@@ -987,6 +1107,10 @@ static bool vparse(const void *msg, size_t len, struct ims_sip_vreq *o)
             size_t l = strcspn(p, ";, \t\r\n");
             if (l && l < sizeof o->branch) { memcpy(o->branch, p, l); o->branch[l] = 0; }
         }
+        /* RFC 3261 22.1: a request from a proxy/endpoint must carry the
+         * mandatory magic-cookie branch. Rejecting it here keeps the reply
+         * builder from addressing a transaction that cannot be matched. */
+        if (!o->is_response && strncmp(o->branch, "z9hG4bK", 7) != 0) return false;
     }
     {
         char cseq[80];
@@ -1028,6 +1152,14 @@ bool ims_sip_vparse(const void *msg, size_t len, struct ims_sip_vreq *out)
 {
     return vparse(msg, len, out);
 }
+
+static char ims_sip_rx_source[64];
+void ims_sip_set_rx_source(const char *ip)
+{
+    if (!ip) { ims_sip_rx_source[0] = 0; return; }
+    snprintf(ims_sip_rx_source, sizeof ims_sip_rx_source, "%s", ip);
+}
+const char *ims_sip_get_rx_source(void) { return ims_sip_rx_source; }
 
 size_t ims_sip_vreq_build(char *out, size_t cap, const struct ims_sip_vreq_build *b)
 {
@@ -1088,6 +1220,141 @@ size_t ims_sip_vreq_build(char *out, size_t cap, const struct ims_sip_vreq_build
     return r.len;
 }
 
+/* Copy one request header verbatim (incl. CRLF) into a response. Multiple
+ * occurrences (Via, Record-Route) are all copied in wire order. */
+static bool ragain_vcopy(struct buf *r, const void *msg, size_t len, const char *name)
+{
+    const char *p = msg, *end = p + len;
+    size_t nl_name = strlen(name);
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        if (!nl) return true;
+        const char *e = nl;
+        if (e > p && e[-1] == '\r') e--;
+        if (e == p) return true;   /* end of headers */
+        const char *c = memchr(p, ':', (size_t)(e - p));
+        if (c) {
+            size_t kl = (size_t)(c - p);
+            if (kl == nl_name && !strncasecmp(p, name, nl_name)) {
+                if (!addn(r, p, (size_t)(nl + 1 - p))) return false;
+            }
+        }
+        p = nl + 1;
+    }
+    return true;
+}
+
+/* The Via line whose name is spelled exactly `via_name` (or the compact
+ * lowercase form of `compact`) is the top response Via and is the one to
+ * receive RFC 3581/18.2.1 response parameters. */
+static bool ragain_via_copy(struct buf *r, const void *msg, size_t len,
+                            const char *via_name, const char *compact,
+                            const char *source_ip)
+{
+    const char *p = msg, *end = p + len;
+    size_t nl_name = strlen(via_name);
+    bool first = true;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        if (!nl) return false;   /* cut off before end of headers */
+        const char *e = nl;
+        if (e > p && e[-1] == '\r') e--;
+        if (e == p) return first == false;
+        const char *c = memchr(p, ':', (size_t)(e - p));
+        if (c) {
+            size_t kl = (size_t)(c - p);
+            bool named = (kl == nl_name && !strncasecmp(p, via_name, nl_name)) ||
+                         (compact && kl == strlen(compact) &&
+                          !strncasecmp(p, compact, strlen(compact)));
+            if (named) {
+                const char *v = c + 1;
+                while (v < e && (*v == ' ' || *v == '\t')) v++;
+                size_t vl = (size_t)(e - v);
+                if (!first) {
+                    if (!addn(r, p, (size_t)(nl + 1 - p))) return false;
+                } else {
+                    char value[IMS_SIP_VIAS_MAX];
+                    if (!vl || vl >= sizeof value) return false;
+                    memcpy(value, v, vl); value[vl] = 0;
+                    if (!addn(r, p, (size_t)(c - p + 1))) return false;
+                    if (!add(r, " ")) return false;
+                    if (!via_add_response_params(r, value, source_ip)) return false;
+                    if (!add(r, "\r\n")) return false;
+                }
+                first = false;
+            }
+        }
+        p = nl + 1;
+    }
+    return true;
+}
+
+/* Echo the request's identity-bearing headers verbatim. Only To may be
+ * modified (append the local tag when the request had none, RFC 3261
+ * 8.2.6.2). Everything else is copied as received, so a differential
+ * carrier sees the exact routing/security/contact fields it sent. */
+static bool echo_request_headers(struct buf *r, const struct ims_sip_vreq *q,
+                                 const char *to_tag, const char *source_ip)
+{
+    char to[IMS_SIP_ADDR_MAX + IMS_SIP_TAG_MAX];
+    bool have_to = false;
+    const char *p = q->raw, *end = p + q->raw_len;
+    if (!ragain_via_copy(r, q->raw, q->raw_len, "Via", "v", source_ip)) return false;
+    if (!ragain_vcopy(r, q->raw, q->raw_len, "Record-Route")) return false;
+    if (!ragain_vcopy(r, q->raw, q->raw_len, "From")) return false;
+    while (p < end) {
+        const char *nl = memchr(p, '\n', (size_t)(end - p));
+        if (!nl) break;
+        const char *e = nl;
+        if (e > p && e[-1] == '\r') e--;
+        if (e == p) break;
+        if (e - p == 2 && !strncasecmp(p, "To", 2)) {
+            const char *c = memchr(p, ':', (size_t)(e - p));
+            if (!c) return false;
+            const char *v = c + 1;
+            while (v < e && (*v == ' ' || *v == '\t')) v++;
+            size_t vl = (size_t)(e - v);
+            char val[IMS_SIP_ADDR_MAX];
+            if (!vl || vl >= sizeof val) return false;
+            memcpy(val, v, vl);
+            val[vl] = 0;
+            char existing[IMS_SIP_TAG_MAX];
+            if (ims_sip_addr_tag(val, existing, sizeof existing)) {
+                if (!addn(r, p, (size_t)(nl + 1 - p))) return false;
+            } else if (to_tag && to_tag[0]) {
+                /* The incoming To is a bare URI (the local tag is ours), so
+                 * append the tag at the URI/address end per RFC 3261. */
+                const char *end = val + vl;
+                while (end > val && (end[-1] == ' ' || end[-1] == '\t')) end--;
+                if (strchr(val, '<') && end > val && end[-1] == '>') {
+                    int k = snprintf(to, sizeof to, "To: %.*s;tag=%s\r\n",
+                                     (int)(end - val), val, to_tag);
+                    if (k < 0 || (size_t)k >= sizeof to) return false;
+                } else {
+                    int k = snprintf(to, sizeof to, "To: %.*s;tag=%s\r\n",
+                                     (int)(end - val), val, to_tag);
+                    if (k < 0 || (size_t)k >= sizeof to) return false;
+                }
+                if (!add(r, to)) return false;
+            } else if (!addn(r, p, (size_t)(nl + 1 - p))) {
+                return false;
+            }
+            have_to = true;
+        }
+        p = nl + 1;
+    }
+    if (!have_to) {
+        /* No To in the request cannot happen for a valid dialog message. */
+        char t[IMS_SIP_ADDR_MAX + IMS_SIP_TAG_MAX];
+        if (!q->to[0] || !ims_sip_addr_format(t, sizeof t, q->to, to_tag)) return false;
+        if (!vadd_line(r, "To", t)) return false;
+    }
+    if (!ragain_vcopy(r, q->raw, q->raw_len, "Call-ID")) return false;
+    if (!ragain_vcopy(r, q->raw, q->raw_len, "CSeq")) return false;
+    if (!ragain_vcopy(r, q->raw, q->raw_len, "Contact")) return false;
+    return true;
+}
+
 size_t ims_sip_vresp_build(char *out, size_t cap, unsigned code,
                            const char *reason, const struct ims_sip_vresp_build *b)
 {
@@ -1097,7 +1364,26 @@ size_t ims_sip_vresp_build(char *out, size_t cap, unsigned code,
     const int v6 = b->local_ip && strchr(b->local_ip, ':');
     struct buf r = {out, cap, 0};
     if (!addf(&r, "SIP/2.0 %u %s\r\n", code, reason ? reason : "Nuxel")) return 0;
-    if (v6)
+    const struct ims_sip_vreq *q = b->request;
+    if (q && q->raw && q->raw_len) {
+        if (!echo_request_headers(&r, q, b->to_tag && b->to_tag[0] ? b->to_tag : NULL,
+                                  b->source_ip)) return 0;
+        if (b->require && !vadd_line(&r, "Require", b->require)) return 0;
+        if (b->rseq && !vadd_line(&r, "RSeq", b->rseq)) return 0;
+        if (b->session_expires && !vadd_line(&r, "Session-Expires", b->session_expires)) return 0;
+        if (b->extra && !add(&r, b->extra)) return 0;
+        if (b->body && b->body_len) {
+            if (!vadd_line(&r, "Content-Type", b->content_type ? b->content_type : "application/sdp")) return 0;
+            if (!addf(&r, "Content-Length: %u\r\n\r\n", (unsigned)b->body_len)) return 0;
+            if (!addn(&r, (const char *)b->body, b->body_len)) return 0;
+        } else if (!add(&r, "Content-Length: 0\r\n\r\n")) {
+            return 0;
+        }
+        return r.len;
+    }
+    if (b->via && b->via[0]) {
+        if (!vadd_line(&r, "Via", b->via)) return 0;
+    } else if (v6)
         { if (!addf(&r, "Via: SIP/2.0/UDP [%s]:%u;branch=%s\r\n", b->local_ip, (unsigned)adv, b->branch)) return 0; }
     else
         { if (!addf(&r, "Via: SIP/2.0/UDP %s:%u;branch=%s\r\n", b->local_ip ? b->local_ip : "ims", (unsigned)adv, b->branch)) return 0; }
@@ -1113,18 +1399,14 @@ size_t ims_sip_vresp_build(char *out, size_t cap, unsigned code,
                 /* Retransmission or re-answer: keep the tagged To verbatim. */
                 if (strlen(b->to) >= sizeof to) return 0;
                 snprintf(to, sizeof to, "%s", b->to);
-            } else if (b->to[0] == '<') {
-                /* Bracketed To without a tag: append ours verbatim. */
-                size_t bl = strlen(b->to);
-                if (b->to_tag && bl + strlen(b->to_tag) + 8 >= sizeof to) return 0;
-                int k = b->to_tag
-                      ? snprintf(to, sizeof to, "%s;tag=%s", b->to, b->to_tag)
-                      : snprintf(to, sizeof to, "%s", b->to);
-                if (k < 0 || (size_t)k >= sizeof to) return 0;
-            } else if (b->to_tag) {
-                if (!ims_sip_addr_format(to, sizeof to, b->to, b->to_tag)) return 0;
             } else {
-                if (!ims_sip_addr_format(to, sizeof to, b->to, NULL)) return 0;
+                /* Echo the complete address, including any quoted display
+                 * name. Wrapping it again creates an invalid nested address. */
+                if (strchr(b->to, '<')) {
+                    int k = b->to_tag ? snprintf(to, sizeof to, "%s;tag=%s", b->to, b->to_tag)
+                                      : snprintf(to, sizeof to, "%s", b->to);
+                    if (k < 0 || (size_t)k >= sizeof to) return 0;
+                } else if (!ims_sip_addr_format(to, sizeof to, b->to, b->to_tag)) return 0;
             }
         } else {
             const char *turi = b->impu;

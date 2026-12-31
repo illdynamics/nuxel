@@ -1,19 +1,61 @@
 #!/usr/bin/python3
 """Wait for the owner address on an actual ZeroTier interface; never bind LAN."""
 import json
+import socket
 import subprocess
 import sys
 import time
 ADDRESS = '10.11.12.99'
+RTMGRP_IPV4_IFADDR = 0x10
+
+
 def ready():
     try:
         links = json.loads(subprocess.check_output(['ip','-j','-4','addr','show'], timeout=3))
-        return any(link['ifname'].startswith('zt') and any(a.get('local') == ADDRESS for a in link.get('addr_info', [])) for link in links)
-    except (OSError, ValueError, subprocess.SubprocessError):
+        return any(link['ifname'].startswith('zt') and
+                   any(a.get('local') == ADDRESS for a in link.get('addr_info', []))
+                   for link in links)
+    except (OSError, KeyError, TypeError, AttributeError, ValueError, subprocess.SubprocessError):
         return False
-if __name__ == '__main__':
+
+
+def wait_for_address():
     deadline = time.monotonic() + 45
-    while time.monotonic() < deadline:
-        if ready(): sys.exit(0)
-        time.sleep(1)
-    sys.exit('ZeroTier 10.11.12.99 is not assigned yet; systemd will retry.')
+    monitor = None
+    try:
+        # Subscribe before taking the snapshot. An event wakes the check,
+        # but only a fresh match on the correct interface admits the daemon.
+        try:
+            monitor = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, socket.NETLINK_ROUTE)
+            monitor.bind((0, RTMGRP_IPV4_IFADDR))
+        except (AttributeError, OSError):
+            if monitor is not None:
+                monitor.close()
+                monitor = None
+        while time.monotonic() < deadline:
+            if ready():
+                return True
+            remaining = min(1.0, deadline - time.monotonic())
+            if remaining <= 0:
+                break
+            if monitor is None:
+                time.sleep(remaining)
+                continue
+            try:
+                # Retain the bounded recheck for dropped events or a rename.
+                monitor.settimeout(remaining)
+                monitor.recv(65536)
+            except socket.timeout:
+                pass
+            except OSError:
+                monitor.close()
+                monitor = None
+        return False
+    finally:
+        if monitor is not None:
+            monitor.close()
+
+
+if __name__ == '__main__':
+    if not wait_for_address():
+        sys.exit('ZeroTier 10.11.12.99 is not assigned yet; systemd will retry.')

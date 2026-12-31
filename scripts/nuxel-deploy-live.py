@@ -79,20 +79,21 @@ def targets_for(source: str):
     if source.startswith("release/s10plus/gpu/"):
         name = source.removeprefix("release/s10plus/gpu/")
         base = name.rsplit('/',1)[-1]
-        if base in ("gpu-manifest.json", "SHA256SUMS"):
+        if base == "SHA256SUMS":
+            return [("/usr/share/nuxel/SHA256SUMS", 0o644),
+                    ("/usr/share/nuxel/gpu-SHA256SUMS", 0o644)]
+        if base == "gpu-manifest.json":
             return [("/usr/share/nuxel/" + base, 0o644)]
-        # The GPU release tree carries a static nuxel-session.sh snapshot
-        # beside the current tools/s10plus/a45/nuxel-session.sh.  They differ
-        # after later camera/portal fixes; map the GPU copy to provenance only
-        # so a live deploy does not fail with a conflicting-source error.
-        if name == "nuxel-session.sh":
-            return [("/usr/share/doc/nuxel/gpu-nuxel-session.sh", 0o644)]
+        # The release and a45 session copies share a target. load_payload
+        # deduplicates identical hashes and rejects drift before installation.
         manifest = load_gpu_manifest()
         for entry in manifest['files']:
             # Accept both flat sources and nested webkit/ sources.
             if entry['source'] == name or entry['source'] == base:
                 return [(entry['install'], int(entry['mode'],8))]
         return []
+    if source == "services/nuxel-remote-access/bin/nuxel-wait-zerotier":
+        return [("/usr/libexec/nuxel/nuxel-wait-zerotier", 0o755)]
     # PERF18O: update the actual staged boot entrypoint, not an unused copy.
     if source == "services/nuxel-sound/install-sound-library.sh":
         # The phone installs this under /usr/libexec/nuxel/.  The live installer
@@ -313,8 +314,16 @@ def targets_for(source: str):
         return [("/usr/bin/nuxel-firewall", 0o755)]
     if source == "services/nuxel-sound/nuxel-usb-audio":
         return [("/usr/libexec/nuxel/nuxel-usb-audio", 0o755)]
+    if source == "services/nuxel-incoming-call/present-phone.py":
+        return [("/usr/libexec/nuxel/nuxel-present-incoming-phone", 0o755)]
+    if source == "services/nuxel-incoming-call/incoming-call-watch.c":
+        return [("/usr/libexec/nuxel/nuxel-incoming-call-watch.c", 0o644)]
     if source == "services/nuxel-incoming-call/nuxel-incoming-call-watch.service":
         return [("/etc/systemd/system/nuxel-incoming-call-watch.service", 0o644)]
+    if source in ("tools/telephony/monitor-call-state.py",
+                  "tools/telephony/monitor-call-methods.py",
+                  "tools/telephony/filter-call-journal.py"):
+        return [("/usr/local/libexec/nuxel/" + os.path.basename(source), 0o755)]
     if source.startswith("services/nuxel-sound/"):
         name = os.path.basename(source)
         if source == "services/nuxel-sound/nuxel_audio_outputs.py":
@@ -410,13 +419,18 @@ def targets_for(source: str):
     if source == "shell/nuxel-browser-native/nuxel_browser_native.py":
         return [("/usr/lib/nuxel/nuxel-browser-native/nuxel_browser_native.py", 0o755)]
     if source == "tools/s10plus/a45/nuxel-session.sh":
-        return [("/usr/lib/nuxel/nuxel-session.sh", 0o755)]
+        return [("/usr/lib/nuxel/nuxel-session.sh", 0o755),
+                ("/usr/lib/nuxel/stage36000/session/nuxel-session.sh", 0o755)]
     if source in ("tools/s10plus/a45/nuxel-statusbar.c",
                   "tools/s10plus/a59/nuxel-foreign-toplevel.c"):
-        # PERF20: native status bar / foreign-toplevel lock enforcement no
-        # longer special-cases the retired cinema overlay.  The live installer
-        # compiles the exact source and installs these paths.
-        return [("/usr/lib/nuxel/" + Path(source).stem, 0o755)]
+        # These payload members are C source, not executables.  Installing
+        # them at /usr/lib/nuxel/<stem> used to replace the real aarch64 ELF
+        # with text.  Keep source provenance beside the binary only; the
+        # compiled executable comes from the release rootfs builder or the
+        # checksummed ARM64 userspace artifact bundle.
+        return [("/usr/lib/nuxel/" + Path(source).name, 0o644)]
+    if source == "tools/performance/nuxel-smooth-sample.py":
+        return [("/usr/lib/nuxel/nuxel-smooth-sample.py", 0o755)]
     if source == "tools/s10plus/a45/nuxel-security-state-rpc":
         return [("/usr/lib/nuxel/nuxel-security-state-rpc", 0o755)]
     if source == "tools/s10plus/a45/nuxel-shell-chrome.sh":

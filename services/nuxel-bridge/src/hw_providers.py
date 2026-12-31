@@ -1324,6 +1324,15 @@ def _hci_nodes():
     return glob.glob("/sys/class/bluetooth/hci*")
 
 
+def _hci_class_empty():
+    # glob also returns [] on a permission error. Only a successful kernel
+    # enumeration can justify skipping the BlueZ commands during OFF restore.
+    try:
+        return not any(name.startswith("hci") for name in os.listdir("/sys/class/bluetooth"))
+    except OSError:
+        return False
+
+
 def bluetooth_set_power(enabled, root="/", timeout=_BT_BOOT_TIMEOUT, persist=True):
     """Real Bluetooth power transition, verified by live readback.
 
@@ -1377,6 +1386,7 @@ def bluetooth_set_power(enabled, root="/", timeout=_BT_BOOT_TIMEOUT, persist=Tru
             errors.append("systemctl %s %s failed: %s" % (verb, unit, exc))
             return False
 
+    detached = False
     if enabled:
         # 2) Attach the HCI transport.  nuxel-bluetooth.service is Type=simple,
         #    so the unit start returns before patchram/btattach finish: wait for
@@ -1404,11 +1414,15 @@ def bluetooth_set_power(enabled, root="/", timeout=_BT_BOOT_TIMEOUT, persist=Tru
         else:
             steps.append("bluetoothctl power on (fake root: not run)")
     else:
+        # With no HCI transport and BlueZ stopped, bluetoothctl waits for
+        # its entire timeout on each scan/show. Still stop both services,
+        # block rfkill and independently recheck the hardware below.
+        detached = is_live_root and not persist and _hci_class_empty()
         # 1) Never leave a discovery running under a powered-off adapter.
-        if is_live_root:
+        if is_live_root and not detached:
             _bluetooth_ctl(5.0, "scan", "off")
         # 2) Power down the adapter before detaching its transport.
-        if is_live_root and _bluetooth_adapter_state()["present"]:
+        if is_live_root and not detached and _bluetooth_adapter_state()["present"]:
             rc, out, err = _bluetooth_ctl(10.0, "power", "off")
             steps.append("bluetoothctl power off rc=%s" % rc)
             # Do not fail the whole OFF when the adapter is already gone.
@@ -1425,8 +1439,10 @@ def bluetooth_set_power(enabled, root="/", timeout=_BT_BOOT_TIMEOUT, persist=Tru
                 errors.append("rfkill block failed: %s" % exc)
 
     # ---- live readback -----------------------------------------------------
+    confirmed_empty = detached and _hci_class_empty()
     readback = {"hci_present": bool(_hci_nodes()) if is_live_root else None,
-                "adapter": _bluetooth_adapter_state() if is_live_root else None,
+                "adapter": ({"present": False, "powered": None} if confirmed_empty
+                            else _bluetooth_adapter_state() if is_live_root else None),
                 "rfkill_soft_blocked": None}
     if rfkill and is_live_root:
         try:

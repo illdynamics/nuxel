@@ -1,0 +1,18 @@
+=== verify-kernel-config
+  [ok  ] CONFIG_IOMMU_IOVA = y
+kernel config: 54/54 required capabilities present
+kernel config: PASS — matches the live S10+ capability set
+
+=== verify-kernel-nfc
+[ok] CONFIG_NFC_S3FWRN5_I2C=y
+[ok] s3fwrn5_i2c.o
+DT sources checked: 10
+kernel NFC: PASS — S3FWRN5/S3NRN82 NCI driver, real 7-0027 node
+
+=== verify-kernel-usbnet
+[ok] CONFIG_IP_NF_TARGET_MASQUERADE=y
+[ok] NCM teardown guard present (mirrorlink_active)
+kernel USBNET: PASS — ECM/ECM-subset/EEM/NAT and NCM fix present
+
+=== verify-kernel-userns
+userns gate: PASS — USER_NS + namespace set + nftables are built in, create_user_ns() keeps the upstream chroot check (with the reachable-chroot refinement Nuxel's PID1 requires), and the unprivileged_userns_clone / user.max_user_namespaces knobs exist

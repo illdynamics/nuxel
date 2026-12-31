@@ -433,6 +433,7 @@ cc -O2 -Wall -Wextra -Werror $(pkg-config --cflags gio-2.0 libpulse-simple) \
     /nuxel/services/nuxel-incoming-call/incoming-call-watch.c \
     -o "$B/nuxel-incoming-call-watch" $(pkg-config --libs gio-2.0 libpulse-simple) -lm
 install -Dm0755 "$B/nuxel-incoming-call-watch" "$STAGE/usr/libexec/nuxel/nuxel-incoming-call-watch"
+install -Dm0755 /nuxel/services/nuxel-incoming-call/present-phone.py "$STAGE/usr/libexec/nuxel/nuxel-present-incoming-phone"
 install -Dm0644 /nuxel/services/nuxel-incoming-call/nuxel-incoming-call-watch.service "$STAGE/etc/systemd/system/nuxel-incoming-call-watch.service"
 ln -sf ../nuxel-usb-audio.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-usb-audio.service"
 ln -sf ../nuxel-incoming-call-watch.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-incoming-call-watch.service"
@@ -557,9 +558,8 @@ install -m 0755 "$B/nuxel-screenshot"          "$STAGE/usr/lib/nuxel/nuxel-scree
 install -m 0755 /nuxel/tools/s10plus/a32/nuxelctl                     "$STAGE/usr/bin/nuxelctl"
 # Stage the same four binaries verified before image construction.
 bash /nuxel/tools/s10plus/a43/stage-sms-userspace.sh "$STAGE" /nuxel
-# CallAudio is a Python relay; install it beside the native bridges.
-install -Dm0755 /nuxel/services/nuxel-callaudio-bridge/nuxel-callaudio-bridge.py \
-    "$STAGE/usr/libexec/nuxel/nuxel-callaudio-bridge.py"
+# GNOME Calls / callaudiod presentation is retired; shared Radio1 backend
+# remains the sole native telephony owner.
 # D-Bus policies and the corrected shared session-bus policy.
 install -Dm0644 /nuxel/tools/s10plus/s5000ap-05/nl.nuxel.Radio1.conf \
     "$STAGE/etc/dbus-1/system.d/nl.nuxel.Radio1.conf"
@@ -582,20 +582,15 @@ install -Dm0644 /nuxel/services/nuxel-radio-bridge/systemd/nuxel-radio-bridge.se
     "$STAGE/etc/systemd/system/nuxel-radio-bridge.service"
 install -Dm0644 /nuxel/services/nuxel-ofono-bridge/systemd/nuxel-ofono-bridge.service \
     "$STAGE/etc/systemd/system/nuxel-ofono-bridge.service"
-install -Dm0644 /nuxel/services/nuxel-callaudio-bridge/systemd/nuxel-callaudio-bridge.service \
-    "$STAGE/etc/systemd/system/nuxel-callaudio-bridge.service"
 install -d "$STAGE/etc/systemd/system/multi-user.target.wants"
 for _tel_unit in nuxel-dbus-session-profile.service nuxel-radiod.service \
-                 nuxel-radio-bridge.service nuxel-ofono-bridge.service \
-                 nuxel-callaudio-bridge.service; do
+                 nuxel-radio-bridge.service; do
   ln -sf "../$_tel_unit" "$STAGE/etc/systemd/system/multi-user.target.wants/$_tel_unit"
 done
 for _tel_bin in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge nuxel-messages; do
   test -x "$STAGE/usr/libexec/nuxel/$_tel_bin" || {
     echo "ERROR: $_tel_bin missing from rootfs" >&2; exit 1; }
 done
-test -x "$STAGE/usr/libexec/nuxel/nuxel-callaudio-bridge.py" || {
-  echo "ERROR: callaudio bridge missing from rootfs" >&2; exit 1; }
 
 # --- PWNAGE-46000: one orientation owner + policy + presenter contract ------
 # Bridge, Settings and Quick Settings all exec /usr/libexec/nuxel/nuxel-orientationd.
@@ -932,6 +927,7 @@ done
 install -m 0755 "$B/nuxel-navdock"            "$STAGE/usr/lib/nuxel/nuxel-navdock"
 install -m 0755 "$B/nuxel-osd"                "$STAGE/usr/lib/nuxel/nuxel-osd"
 install -m 0755 "$B/nuxel-statusbar"          "$STAGE/usr/lib/nuxel/nuxel-statusbar"
+install -m 0755 /nuxel/tools/performance/nuxel-smooth-sample.py "$STAGE/usr/lib/nuxel/nuxel-smooth-sample.py"
 install -m 0755 "$B/nuxel-foreign-toplevel"   "$STAGE/usr/lib/nuxel/nuxel-foreign-toplevel"
 install -m 0755 /nuxel/tools/s10plus/a45/nuxel-shell-chrome.sh "$STAGE/usr/lib/nuxel/nuxel-shell-chrome.sh"
 install -m 0755 /nuxel/tools/s10plus/a45/nuxel-security-lock-rpc "$STAGE/usr/lib/nuxel/nuxel-security-lock-rpc"
@@ -1076,6 +1072,17 @@ install -d "$STAGE/etc/systemd/system/avahi-daemon.service.d"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/avahi-daemon.service.d/10-nuxel-boot-order.conf \
     "$STAGE/etc/systemd/system/avahi-daemon.service.d/10-nuxel-boot-order.conf"
 install -d "$STAGE/etc/systemd/system/zerotier-one.service.d"
+install -Dm0755 /nuxel/services/nuxel-remote-access/bin/nuxel-wait-zerotier \
+    "$STAGE/usr/libexec/nuxel/nuxel-wait-zerotier"
+install -Dm0644 /nuxel/services/nuxel-remote-access/systemd/sshd.service.d/30-nuxel-zerotier.conf \
+    "$STAGE/etc/systemd/system/sshd.service.d/30-nuxel-zerotier.conf"
+# Only the native CP and fingerprint consumers pull in the shared EFS gate.
+install -Dm0755 /nuxel/tools/fingerprint/runtime/nuxel-efs-readonly \
+    "$STAGE/usr/libexec/nuxel/nuxel-efs-readonly"
+install -Dm0644 /nuxel/tools/fingerprint/runtime/nuxel-efs-readonly.service \
+    "$STAGE/etc/systemd/system/nuxel-efs-readonly.service"
+install -Dm0644 /nuxel/tools/fingerprint/runtime/20-efs-ordering.conf \
+    "$STAGE/etc/systemd/system/nuxel-fp-ree-runtime.service.d/20-efs-ordering.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/zerotier-one.service.d/10-nuxel-tun.conf \
     "$STAGE/etc/systemd/system/zerotier-one.service.d/10-nuxel-tun.conf"
 install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-agent.service \

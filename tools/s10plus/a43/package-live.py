@@ -101,6 +101,10 @@ items.update({
     'pwa/nuxel-common/geolocation.js',
     'pwa/nuxel-common/maps-core.js',
     'services/nuxel-bridge/src/api.py',
+    # SMOOTHAGEDDON I-1: api.py calls PwaStore.still_thumbnail_file(); the
+    # bridge module must travel in the same live payload or a live deploy
+    # updates the caller while leaving the old store behind.
+    'services/nuxel-bridge/src/pwa_store.py',
     'services/nuxel-bridge/src/bridge.py',
     'services/nuxel-bridge/src/network_manager.py',
     'services/nuxel-bridge/src/nfc_provider.py',
@@ -129,6 +133,13 @@ items.update({
     # earlier but were NOT in the payload, so the phone kept running the
     # image's old copies.  They are part of the userspace delta now.
     'services/nuxel-bridge/src/security_provider.py',
+    'services/nuxel-bridge/src/lock_controls.py',
+    'services/nuxel-incoming-call/present-phone.py',
+    'services/nuxel-incoming-call/incoming-call-watch.c',
+    'services/nuxel-incoming-call/nuxel-incoming-call-watch.service',
+    'tools/telephony/monitor-call-state.py',
+    'tools/telephony/filter-call-journal.py',
+    'tools/telephony/monitor-call-methods.py',
     'services/nuxel-bridge/src/display_lockd.py',
     'services/nuxel-bridge/src/fingerprint_provider.py',
     'services/nuxel-bridge/src/fingerprint_events.py',
@@ -235,6 +246,7 @@ items.update({
     'shell/config/org.nuxel.Photos.desktop',
     'shell/config/org.nuxel.Files.desktop',
     'shell/nuxel-browser-native/nuxel_browser_native.py',
+    'services/nuxel-s10/bin/nuxel-flatpak-calls',
     'services/nuxel-s10/bin/nuxel-flatpak-firefox',
     'services/nuxel-s10/bin/nuxel-audio-perms.sh',
     # A84: the audio session script (Pulse socket + PipeWire session ACL) and
@@ -261,6 +273,7 @@ items.update({
     'services/nuxel-s10/systemd/nuxel-flatpak-pulse-relay.service',
     'configs/nuxel/browser/firefox.json',
     'tools/s10plus/a45/nuxel-session.sh',
+    'services/nuxel-remote-access/bin/nuxel-wait-zerotier',
     'tools/s10plus/a45/nuxel-shell-chrome.sh',
     # A85: publishes the boot lock state before the nav dock/launcher start.
     'tools/s10plus/a45/nuxel-security-state-rpc',
@@ -296,6 +309,9 @@ items.update({
     # overlay exception removed) and the sound-library installer now migrates
     # the retired boot action out of the owner's assignments store.
     'tools/s10plus/a45/nuxel-statusbar.c',
+    # SMOOTHAGEDDON I-3: read-only baseline/candidate sampler for the
+    # physical finisher (also installed by the rootfs builder, 0755).
+    'tools/performance/nuxel-smooth-sample.py',
     'tools/s10plus/a59/nuxel-foreign-toplevel.c',
     'services/nuxel-sound/install-sound-library.sh',
     'configs/nuxel/services/service-policy.json',

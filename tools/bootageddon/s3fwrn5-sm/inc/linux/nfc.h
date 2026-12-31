@@ -1,0 +1,16 @@
+#ifndef _NUXEL_FAKE_LINUX_NFC_H
+#define _NUXEL_FAKE_LINUX_NFC_H
+#include <stdint.h>
+typedef uint8_t __u8;
+typedef uint16_t __u16;
+typedef uint32_t __u32;
+typedef int32_t __s32;
+#define NFC_FIRMWARE_NAME_MAXSIZE 32
+#define NFC_PROTO_JEWEL_MASK      0x00000001
+#define NFC_PROTO_MIFARE_MASK     0x00000002
+#define NFC_PROTO_FELICA_MASK     0x00000004
+#define NFC_PROTO_ISO14443_MASK   0x00000008
+#define NFC_PROTO_NFC_DEP_MASK    0x00000010
+#define NFC_PROTO_ISO14443_B_MASK 0x00000020
+#define NFC_PROTO_ISO15693_MASK   0x00000040
+#endif

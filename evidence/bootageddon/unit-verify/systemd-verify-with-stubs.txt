@@ -1,0 +1,45 @@
+=== nuxel-animation.service
+nuxel-animation.service: Command /usr/bin/nuxel-anim-player is not executable: No such file or directory
+exit=1
+=== nuxel-audio-route.service
+exit=0
+=== nuxel-audio-session.service
+exit=0
+=== nuxel-bootmode-oneshot.service
+exit=0
+=== nuxel-bridge.service
+/tmp/nuxel-units/nuxel-bridge.service:84: Unknown system call group, ignoring: @dbus
+nuxel-bridge.service: Service has RestartMaxDelaySec= but no RestartSteps= setting. Ignoring.
+exit=0
+=== nuxel-button-manager.service
+exit=0
+=== nuxel-device-permissions.service
+exit=0
+=== nuxel-fallback.service
+exit=0
+=== nuxel-geoclue-agent.service
+/tmp/nuxel-units/nuxel-bridge.service:84: Unknown system call group, ignoring: @dbus
+nuxel-bridge.service: Service has RestartMaxDelaySec= but no RestartSteps= setting. Ignoring.
+exit=0
+=== nuxel-http-bridge.service
+/tmp/nuxel-units/nuxel-bridge.service:84: Unknown system call group, ignoring: @dbus
+nuxel-bridge.service: Service has RestartMaxDelaySec= but no RestartSteps= setting. Ignoring.
+exit=0
+=== nuxel-incoming-call-watch.service
+exit=0
+=== nuxel-interface-state.service
+exit=0
+=== nuxel-metrics.service
+exit=0
+=== nuxel-nfcd.service
+exit=0
+=== nuxel-touch-arm.service
+exit=0
+=== nuxel-wayland.service
+exit=0
+=== nuxel-wifi.service
+exit=0
+=== nuxel-wl-fb.service
+exit=0
+=== seatd.service
+exit=0

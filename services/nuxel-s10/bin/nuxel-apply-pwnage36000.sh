@@ -261,7 +261,10 @@ services() {
         nuxel-wifi.service nuxel-device-permissions.service nuxel-audio-route.service \
         nuxel-charger-mode-recovery.service
     run "restart geoclue" systemctl restart geoclue.service
-    run "restart wifi" systemctl restart nuxel-wifi.service
+    # Join the boot transaction. Restart can kill the in-flight radio
+    # readback and hold interface restoration through the stop timeout.
+    # RemainAfterExit keeps a completed policy from running twice.
+    run "start wifi" systemctl start nuxel-wifi.service
     run "start audio route" systemctl start nuxel-audio-route.service
     # PWNAGE-41000: Wi-Fi is ON by default after every normal boot.
     # nuxel-wifi.service enables NetworkManager's Wi-Fi radio and verifies the

@@ -1,0 +1,4 @@
+nuxel-earr3
+6.17.1-300.fc43.aarch64
+systemd 258 (258.11-1.fc43)
+Sun Dec 27 02:51:57 PM UTC 2026

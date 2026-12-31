@@ -86,6 +86,14 @@ def test_apply_script_policy_is_default_on_without_profile_rewrites():
 def test_wifi_unit_describes_persisted_radio_policy():
     unit = _read(UNIT)
     assert "restores NetworkManager persisted radio state" in unit
+
+
+def test_staged_apply_joins_wifi_boot_job():
+    commands = [line for line in _active_lines(_read(APPLY))
+                if "systemctl" in line and "nuxel-wifi.service" in line]
+    assert [line.split("systemctl ", 1)[1] for line in commands] == ["start nuxel-wifi.service"]
+    unit = _active_lines(_read(UNIT))
+    assert "Type=oneshot" in unit and "RemainAfterExit=yes" in unit
     assert "WantedBy=multi-user.target" in unit
     assert "ExecStart=/usr/lib/nuxel/nuxel-wifi-up.sh" in unit
 

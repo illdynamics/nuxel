@@ -86,8 +86,8 @@
 
 /* ---- power menu / reboot gate — mirror of the JSON ----------------------- */
 #define NUXEL_FSM_MENU_TIMEOUT_MS          15000
-#define NUXEL_FSM_REBOOT_MIN_INTERVAL_S    1800
-#define NUXEL_FSM_REBOOT_MAX_PER_HOUR      1
+#define NUXEL_FSM_REBOOT_MIN_INTERVAL_S    10
+#define NUXEL_FSM_REBOOT_MAX_PER_HOUR      10
 
 /* gesture recognizer ids */
 enum {
@@ -262,7 +262,6 @@ static const nuxel_fsm_menu_entry nuxel_fsm_menu[] = {
    * action, never a reboot path. */
   { "cancel",        "Cancel",            "menu-close",            1, NULL },
   { "lock-screen",   "Lock screen",       "lock",                  1, NULL },
-  { "screenshot",    "Take screenshot",   "screenshot",            1, NULL },
   { "restart",       "Reboot",            "systemctl-reboot",      1, "reboot-gate-refused" },
   { "power-off",     "Power off",         "systemctl-poweroff",    1, "reboot-gate-refused" },
   { "suspend",       "Suspend",           "systemctl-suspend",     1, NULL },
@@ -463,7 +462,8 @@ static int nuxel_fsm_feed(nuxel_fsm *f, const nuxel_fsm_cfg *c,
          * index 1 = Enable; the two-row prompt card) is answered with the
          * volume keys: Up selects Enable, Down selects Cancel, Power confirms.
          * No volume step is emitted while it is open. */
-        if (f->menu_open && !f->power_down && f->menu_index == 0) {
+        if (f->menu_open && !f->power_down && f->menu_index == 0 &&
+            nuxel_fsm_menu_count == 2) {
           f->menu_index = dir > 0 ? 1 : 0;
           f->menu_last_activity_ms = e->t_ms;
           EMIT(dir > 0 ? "menu-move-up" : "menu-move-down");

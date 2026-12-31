@@ -260,6 +260,9 @@ nuxel-pwn-fp-work/
 # Camera mission scratch (CAMAGEDDON)
 .camwork-20261216/
 
+# BOOTAGEDDON: host-built s3fwrn5 state-machine harness binary (rebuilt by
+# tools/bootageddon/s3fwrn5-sm/run.sh from the real driver source).
+tools/bootageddon/s3fwrn5-sm/s3fwrn5_sm
 # SCOOPAGEDDON final private inputs and isolated extraction staging.
 /scoop03-nuxel-scavenge-vault.tar.gz
 /.scoop03-import-staging/

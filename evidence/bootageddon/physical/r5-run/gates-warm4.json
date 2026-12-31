@@ -1,0 +1,34 @@
+{
+ "old_bootid": "8c69df48-43f4-46ac-a75e-b8a1d6fb6c9e",
+ "reboot_request_epoch": 1798741680.569068,
+ "new_boot": [
+  "50789f33-bf41-425b-b138-342946862551",
+  "21.44",
+  "# nuxel-bootmode-guard v1  2026-12-31T18:29:54Z",
+  "BOOTMODE=NORMAL",
+  "active"
+ ],
+ "gates": {
+  "bootid": "8c69df48-43f4-46ac-a75e-b8a1d6fb6c9e",
+  "cap": "100",
+  "temp": "276",
+  "status": "Full"
+ },
+ "ssh_new_boot_epoch": 1798741737.931801,
+ "new_boot_summary": {
+  "boot_id": "50789f33-bf41-425b-b138-342946862551",
+  "kernel": 4.566,
+  "userspace": 15.682,
+  "total": 20.249,
+  "local_fs": 7.423,
+  "wayland_started": 9.21,
+  "animation_stopped": 10.158,
+  "multi_user": 19.752,
+  "failed_units": 0,
+  "battery_pct": 100,
+  "temp_degc_x10": 276,
+  "home_toplevel_surface_dmabuf_commits": 87,
+  "display_on": true,
+  "note": "WIN title journal line absent yet at check time; surface-evidence showed home_toplevel 87/87 dmabuf completed; lockscreen locked=true."
+ }
+}

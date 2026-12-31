@@ -37,8 +37,10 @@ import stat
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 import zipfile
+from collections import OrderedDict
 from pathlib import Path
 
 try:
@@ -84,6 +86,98 @@ def _session_user():
 _SCHEMA_VERSION = 1
 _KEY_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 _CONTACT_FIELDS = ("name", "phone", "email", "organization", "note")
+
+# Gallery thumbnail cache policy.  A 320px JPEG is small, so these defaults
+# bound the disposable cache to a predictable footprint even after years of
+# edited/re-exported media (each source mtime/size creates a new cache key).
+DEFAULT_THUMBNAIL_MAX_BYTES = 64 * 1024 * 1024
+DEFAULT_THUMBNAIL_MAX_ENTRIES = 2048
+_THUMBNAIL_LOCKS = tuple(threading.Lock() for _ in range(64))
+_THUMBNAIL_PRUNE_LOCK = threading.Lock()
+DEFAULT_WAVEFORM_CACHE_ENTRIES = 64
+_WAVEFORM_CACHE: "OrderedDict[tuple, dict]" = OrderedDict()
+_WAVEFORM_CACHE_LOCK = threading.RLock()
+_WAVEFORM_KEY_LOCKS = tuple(threading.Lock() for _ in range(32))
+
+
+def clear_waveform_cache() -> None:
+    """Drop disposable in-memory waveform models (used by tests)."""
+    with _WAVEFORM_CACHE_LOCK:
+        _WAVEFORM_CACHE.clear()
+
+
+def _waveform_cache_limit() -> int:
+    return _env_int("NUXEL_WAVEFORM_CACHE_ENTRIES",
+                    DEFAULT_WAVEFORM_CACHE_ENTRIES, 1)
+
+
+def _waveform_response(doc: dict, *, cached: bool) -> dict:
+    out = dict(doc)
+    out["peak"] = list(doc.get("peak") or [])
+    out["rms"] = list(doc.get("rms") or [])
+    out["cached"] = bool(cached)
+    return out
+
+
+def _env_int(name: str, default: int, minimum: int) -> int:
+    raw = os.environ.get(name, "")
+    try:
+        value = int(raw)
+    except (TypeError, ValueError):
+        return default
+    return max(minimum, value) if value > 0 else default
+
+
+def thumbnail_generation_lock(key: str):
+    """Striped in-process lock coalescing duplicate decodes of one key."""
+    return _THUMBNAIL_LOCKS[hash(key) % len(_THUMBNAIL_LOCKS)]
+
+
+def thumbnail_cache_key(path: Path | str, *, tag: str = "") -> str:
+    """Stable cache identity for a media file's 320px thumbnail.
+
+    Device, inode and ctime are included alongside path/size/mtime so an
+    atomic replacement or in-place rewrite that preserves size and mtime
+    cannot serve a stale thumbnail.  The key is opaque and never exposes the
+    source filename in the cache directory.
+    """
+    p = Path(path)
+    st = p.stat()
+    raw = "%s\0%d\0%d\0%d\0%d\0%d\0%d" % (
+        str(p), st.st_dev, st.st_ino, st.st_size,
+        int(st.st_mtime_ns), int(st.st_ctime_ns), 320,
+    )
+    if tag:
+        raw += "\0" + tag
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+
+
+def valid_jpeg(path: Path) -> bool:
+    """A complete JPEG cache file with SOI and EOI markers."""
+    try:
+        size = path.stat().st_size
+        if size < 4:
+            return False
+        with path.open("rb") as fh:
+            head = fh.read(2)
+            fh.seek(-2, os.SEEK_END)
+            tail = fh.read(2)
+        return head == b"\xff\xd8" and tail == b"\xff\xd9"
+    except OSError:
+        return False
+
+
+def thumbnail_tmp_path(out: Path) -> Path:
+    """Unique same-directory temp path so concurrent threads never collide."""
+    out.parent.mkdir(parents=True, exist_ok=True)
+    try:
+        os.chmod(out.parent, 0o700)
+    except OSError:
+        pass
+    fd, name = tempfile.mkstemp(prefix="." + out.name + ".tmp-",
+                                suffix=out.suffix, dir=str(out.parent))
+    os.close(fd)
+    return Path(name)
 
 
 class StoreError(Exception):
@@ -607,12 +701,13 @@ class PwaStore:
                 "data_b64": base64.b64encode(data).decode("ascii")}
 
     def storage_waveform(self, path: str, buckets: int = 240) -> dict:
-        """Return downsampled peak/RMS buckets for a recorded audio file.
+        """Return downsampled peak/RMS buckets for a recorded PCM WAV.
 
-        Recordings are PCM WAV, so this reads only the RIFF header/frames and
-        never loads the whole file.  The result is a small fixed-size UI model
-        (peak[] and rms[] in 0..1), suitable for a mobile canvas even for a
-        10-minute recording.
+        Successful models are cached in process memory by resolved path,
+        inode, size, mtime and bucket count.  The cache is bounded and never
+        writes media-derived data to disk.  Concurrent requests for one key
+        share a single PCM decode; errors and files changed during a decode are
+        not cached.
         """
         target = self._fs_path(path)
         if not target.is_file():
@@ -621,6 +716,47 @@ class PwaStore:
             buckets = max(16, min(1024, int(buckets or 240)))
         except (TypeError, ValueError):
             buckets = 240
+        try:
+            st = target.stat()
+        except OSError as exc:
+            return {"success": False, "error": "waveform read failed: %s" % exc,
+                    "error_code": "READ_ERROR"}
+        key = (str(target), st.st_dev, st.st_ino, st.st_size,
+               st.st_mtime_ns, st.st_ctime_ns, buckets)
+        with _WAVEFORM_CACHE_LOCK:
+            hit = _WAVEFORM_CACHE.get(key)
+            if hit is not None:
+                _WAVEFORM_CACHE.move_to_end(key)
+                return _waveform_response(hit, cached=True)
+        with _WAVEFORM_KEY_LOCKS[hash(key) % len(_WAVEFORM_KEY_LOCKS)]:
+            with _WAVEFORM_CACHE_LOCK:
+                hit = _WAVEFORM_CACHE.get(key)
+                if hit is not None:
+                    _WAVEFORM_CACHE.move_to_end(key)
+                    return _waveform_response(hit, cached=True)
+            result = self._storage_waveform_uncached(target, buckets)
+            if result.get("success"):
+                result["cached"] = False
+                try:
+                    after = target.stat()
+                except OSError:
+                    after = None
+                unchanged = after is not None and (
+                    after.st_dev, after.st_ino, after.st_size,
+                    after.st_mtime_ns, after.st_ctime_ns
+                ) == (st.st_dev, st.st_ino, st.st_size,
+                      st.st_mtime_ns, st.st_ctime_ns)
+                if unchanged:
+                    with _WAVEFORM_CACHE_LOCK:
+                        _WAVEFORM_CACHE[key] = _waveform_response(result, cached=False)
+                        _WAVEFORM_CACHE.move_to_end(key)
+                        limit = _waveform_cache_limit()
+                        while len(_WAVEFORM_CACHE) > limit:
+                            _WAVEFORM_CACHE.popitem(last=False)
+            return result
+
+    def _storage_waveform_uncached(self, target: Path, buckets: int) -> dict:
+        """Stream PCM WAV frames into fixed-size peak/RMS buckets."""
         try:
             with open(target, "rb") as fh:
                 header = fh.read(12)
@@ -648,8 +784,6 @@ class PwaStore:
                         fh.seek(size, os.SEEK_CUR)
                     else:
                         fh.seek(size + (size & 1), os.SEEK_CUR)
-                    if size & 1 and cid != b"data":
-                        pass
                 if not fmt or data_offset is None:
                     return {"success": False, "error": "WAV has no fmt/data chunk",
                             "error_code": "INVALID_WAV"}
@@ -663,11 +797,11 @@ class PwaStore:
                     return {"success": True, "path": str(target), "duration": 0.0,
                             "buckets": buckets, "peak": [0.0] * buckets,
                             "rms": [0.0] * buckets, "sample_rate": fmt["sample_rate"],
-                            "channels": channels}
+                            "channels": channels, "format": "wav",
+                            "size": target.stat().st_size}
                 frames_per_bucket = max(1, (frame_count + buckets - 1) // buckets)
                 peak = [0.0] * buckets
                 rms = [0.0] * buckets
-                # Stream frames through a bounded cursor; no whole-file read.
                 cursor = data_offset
                 block_frames = 16384
                 done = 0
@@ -683,8 +817,6 @@ class PwaStore:
                         if idx >= buckets:
                             idx = buckets - 1
                         base = f * block_align
-                        # Use the first channel only for a stable display; a
-                        # stereo file's envelope is dominated by both channels.
                         if fmt["bits"] == 16:
                             sample = struct.unpack_from("<h", raw, base)[0] / 32768.0
                         elif fmt["bits"] == 24:
@@ -873,10 +1005,8 @@ class PwaStore:
         configured = os.environ.get("NUXEL_THUMBNAIL_DIR")
         return Path(configured).expanduser().resolve() if configured else Path("/var/cache/nuxel/thumbnails")
 
-    def _thumbnail_key(self, target: Path) -> str:
-        st = target.stat()
-        raw = "%s\0%d\0%d\0%d" % (str(target), st.st_size, int(st.st_mtime_ns), 320)
-        return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
+    def _thumbnail_key(self, target: Path, *, tag: str = "") -> str:
+        return thumbnail_cache_key(target, tag=tag)
 
     def _thumbnail_input(self, path: str) -> Path:
         """Resolve a media path and prove it stays inside the media root."""
@@ -935,8 +1065,10 @@ class PwaStore:
                        "-vf", "scale=320:-2", "-y", str(out)]
                 try:
                     r = subprocess.run(cmd, capture_output=True, timeout=20, shell=False)
-                    if r.returncode == 0 and out.is_file() and out.stat().st_size > 0:
+                    if r.returncode == 0 and valid_jpeg(out):
                         return True
+                    if out.exists():
+                        out.unlink(missing_ok=True)
                 except (OSError, subprocess.SubprocessError):
                     pass
             # 2) mpv image output
@@ -950,7 +1082,9 @@ class PwaStore:
                     produced = sorted(Path(tmpdir).glob("*.jpg")) + sorted(Path(tmpdir).glob("*.jpeg"))
                     if r.returncode == 0 and produced:
                         os.replace(produced[0], out)
-                        return out.stat().st_size > 0
+                        if valid_jpeg(out):
+                            return True
+                        out.unlink(missing_ok=True)
                 except (OSError, subprocess.SubprocessError):
                     pass
             # 3) GStreamer decodebin -> jpeg
@@ -961,7 +1095,10 @@ class PwaStore:
                        "filesink", "location=" + str(out)]
                 try:
                     r = subprocess.run(cmd, capture_output=True, timeout=25, shell=False)
-                    return r.returncode == 0 and out.is_file() and out.stat().st_size > 0
+                    if r.returncode == 0 and valid_jpeg(out):
+                        return True
+                    if out.exists():
+                        out.unlink(missing_ok=True)
                 except (OSError, subprocess.SubprocessError):
                     pass
             return False
@@ -989,22 +1126,86 @@ class PwaStore:
         except OSError as exc:
             return {"success": False, "error": str(exc), "error_code": "STAT_FAILED"}
         out = self.thumbnail_root / (key + ".jpg")
-        if out.is_file() and out.stat().st_size > 0:
+        if valid_jpeg(out):
+            try: os.chmod(out, 0o600)
+            except OSError: pass
             return {"success": True, "thumbnail": True, "cached": True,
                     "path": path, "key": key, "mime": "image/jpeg"}
-        tmp = out.with_suffix(".jpg.tmp.%d" % os.getpid())
-        ok = self._generate_thumbnail(target, tmp)
-        if not ok:
-            try: tmp.unlink()
-            except OSError: pass
-            return {"success": False, "error": "no installed decoder could extract a frame",
-                    "error_code": "THUMBNAIL_UNAVAILABLE",
-                    "path": path, "name": target.name}
-        os.replace(tmp, out)
-        try: os.chmod(out, 0o644)
-        except OSError: pass
+        out.unlink(missing_ok=True)
+        with thumbnail_generation_lock(key):
+            if valid_jpeg(out):
+                return {"success": True, "thumbnail": True, "cached": True,
+                        "path": path, "key": key, "mime": "image/jpeg"}
+            tmp = thumbnail_tmp_path(out)
+            try:
+                ok = self._generate_thumbnail(target, tmp)
+                if not ok:
+                    return {"success": False,
+                            "error": "no installed decoder could extract a frame",
+                            "error_code": "THUMBNAIL_UNAVAILABLE",
+                            "path": path, "name": target.name}
+                os.chmod(tmp, 0o600)
+                os.replace(tmp, out)
+            finally:
+                try: tmp.unlink()
+                except OSError: pass
+            self.prune_thumbnail_cache(keep=out)
         return {"success": True, "thumbnail": True, "cached": False,
                 "path": path, "key": key, "mime": "image/jpeg"}
+
+    def prune_thumbnail_cache(self, *, keep: Path | None = None) -> None:
+        """Bound the disposable thumbnail cache by bytes and entry count.
+
+        Oldest cache JPEGs are evicted first.  Active decodes use unique hidden
+        temp names and are never considered entries; ``keep`` (the just-written
+        file) is never evicted by the same call.
+        """
+        root = self.thumbnail_root
+        if not root.is_dir():
+            return
+        max_bytes = _env_int("NUXEL_THUMBNAIL_MAX_BYTES",
+                             DEFAULT_THUMBNAIL_MAX_BYTES, 1024)
+        max_entries = _env_int("NUXEL_THUMBNAIL_MAX_ENTRIES",
+                               DEFAULT_THUMBNAIL_MAX_ENTRIES, 1)
+        keep_resolved = keep.resolve() if keep is not None else None
+        with _THUMBNAIL_PRUNE_LOCK:
+            entries = []
+            try:
+                for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+                    dirnames[:] = [d for d in dirnames
+                                   if not (Path(dirpath) / d).is_symlink()]
+                    try: os.chmod(dirpath, 0o700)
+                    except OSError: pass
+                    for name in filenames:
+                        if name.startswith(".") or "tmp" in name.lower():
+                            continue
+                        if not name.lower().endswith((".jpg", ".jpeg")):
+                            continue
+                        path = Path(dirpath) / name
+                        if path.is_symlink():
+                            continue
+                        try:
+                            st = path.stat()
+                            os.chmod(path, 0o600)
+                        except OSError:
+                            continue
+                        entries.append((st.st_mtime_ns, st.st_size, path))
+            except OSError:
+                return
+            total_bytes = sum(size for _, size, _ in entries)
+            count = len(entries)
+            entries.sort(key=lambda row: (row[0], str(row[2])))
+            for _mtime, size, path in entries:
+                if total_bytes <= max_bytes and count <= max_entries:
+                    break
+                if keep_resolved is not None and path.resolve() == keep_resolved:
+                    continue
+                try:
+                    path.unlink()
+                    total_bytes -= size
+                    count -= 1
+                except OSError:
+                    continue
 
     def thumbnail_file(self, path: str):
         """Return (Path, mime) for an existing cached thumbnail, or raise."""
@@ -1016,11 +1217,92 @@ class PwaStore:
             return target, mimetypes.guess_type(target.name)[0] or "image/jpeg"
         key = self._thumbnail_key(target)
         out = self.thumbnail_root / (key + ".jpg")
-        if not out.is_file() or out.stat().st_size == 0:
+        if not valid_jpeg(out):
             result = self.storage_thumbnail(path)
             if not result.get("success"):
                 raise StoreError(result.get("error", "thumbnail unavailable"))
+        if not valid_jpeg(out):
+            raise StoreError("thumbnail unavailable")
         return out, "image/jpeg"
+
+    def _generate_still_thumbnail(self, target: Path, out: Path) -> bool:
+        """Downscale a still image to a bounded 320px JPEG with an installed decoder.
+
+        The Gallery grid is a wall of cells; without a cached downscale every
+        cell decodes the full-resolution source (a 12 MP JPEG is ~48 MiB of
+        RGBA) and the compositor scales it again per cell.  A single 320px
+        still keeps the grid's decode + texture size proportional to the cell.
+        No decoder is a soft failure: callers fall back to the source image.
+        """
+        out.parent.mkdir(parents=True, exist_ok=True)
+        # ffmpeg handles stills without a seek; keep the still path explicit so
+        # it never reuses the video helper's "-ss 1" frame extraction.
+        if self._decoder_available("ffmpeg"):
+            cmd = ["ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
+                   "-i", str(target), "-frames:v", "1",
+                   "-vf", "scale=320:-2", "-y", str(out)]
+            try:
+                r = subprocess.run(cmd, capture_output=True, timeout=20, shell=False)
+                if r.returncode == 0 and valid_jpeg(out):
+                    return True
+                out.unlink(missing_ok=True)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        # GStreamer is installed on the handset; decodebin decodes stills.
+        if self._decoder_available("gst-launch-1.0"):
+            cmd = ["gst-launch-1.0", "-q", "filesrc", "location=" + str(target),
+                   "!", "decodebin", "!", "videoconvert", "!", "videoscale",
+                   "!", "video/x-raw,width=320", "!", "jpegenc", "!",
+                   "filesink", "location=" + str(out)]
+            try:
+                r = subprocess.run(cmd, capture_output=True, timeout=25, shell=False)
+                if r.returncode == 0 and valid_jpeg(out):
+                    return True
+                out.unlink(missing_ok=True)
+            except (OSError, subprocess.SubprocessError):
+                pass
+        out.unlink(missing_ok=True)
+        return False
+
+    def still_thumbnail_file(self, path: str, *, allow_source: bool = False):
+        """Cached bounded JPEG thumbnail for a still image, or raise.
+
+        Never returns a video frame path.  With allow_source=False a missing
+        decoder or failed downscale raises StoreError so the HTTP layer can
+        report THUMBNAIL_UNAVAILABLE; with allow_source=True the original file
+        is returned as the last-resort tile (it is a verified media file).
+        """
+        try:
+            target = self._thumbnail_input(path)
+        except StoreError as exc:
+            raise StoreError(str(exc))
+        if target.suffix.lower() not in IMAGE_EXTS:
+            raise StoreError("not a still image")
+        key = self._thumbnail_key(target, tag="still")
+        out = self.thumbnail_root / (key + ".still.jpg")
+        if valid_jpeg(out):
+            try: os.chmod(out, 0o600)
+            except OSError: pass
+            return out, "image/jpeg"
+        out.unlink(missing_ok=True)
+        with thumbnail_generation_lock(key):
+            if valid_jpeg(out):
+                return out, "image/jpeg"
+            tmp = thumbnail_tmp_path(out)
+            try:
+                generated = self._generate_still_thumbnail(target, tmp)
+                if generated:
+                    os.chmod(tmp, 0o600)
+                    os.replace(tmp, out)
+            finally:
+                try: tmp.unlink()
+                except OSError: pass
+            if generated:
+                self.prune_thumbnail_cache(keep=out)
+                return out, "image/jpeg"
+        if allow_source:
+            return target, mimetypes.guess_type(target.name)[0] or "application/octet-stream"
+        raise StoreError("no installed decoder could downscale the still image")
 
     @property
     def haptics_fifo(self) -> Path:

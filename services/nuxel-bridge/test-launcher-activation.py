@@ -213,6 +213,11 @@ def main() -> int:
     status, body = post("/api/v1/apps/activate", {"app_id": "org.nuxel.Home"})
     check(status == 400 and body.get("error") == "invalid_app_id",
           "a missing target is refused rather than defaulting to something (%s)" % status)
+    status, body = post("/api/v1/apps/activate",
+                        {"app_id": "org.nuxel.Home", "target": "org.gnome.Calls"})
+    check(status == 409 and body.get("error") == "legacy_presenter_retired",
+          "retired GNOME Calls target is refused explicitly (%s %s)"
+          % (status, body.get("error")))
 
     print("[activation] an unavailable registry is reported, never fabricated")
     api.APP_REGISTRY_PATH = os.path.join(HERE, "does-not-exist.json")

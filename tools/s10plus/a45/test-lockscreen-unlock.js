@@ -226,7 +226,16 @@ function makeHarness(options) {
     }
   }
   async function flushIntervals() {
+    // The display watcher uses bounded setTimeout polls (not an interval),
+    // so advance those timers as well as any unrelated mocked intervals.
     (intervals.slice()).forEach(i => i.fn());
+    for (let n = 0; n < 8 && timers.length; n++) {
+      const t = timers.shift();
+      if (t) {
+        t.fn();
+        await microtasks();
+      }
+    }
     await microtasks();
   }
 

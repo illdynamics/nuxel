@@ -1,0 +1,43 @@
+=== nuxel-animation.service
+
+=== nuxel-audio-route.service
+
+=== nuxel-audio-session.service
+
+=== nuxel-bootmode-oneshot.service
+
+=== nuxel-bridge.service
+
+=== nuxel-button-manager.service
+
+=== nuxel-device-permissions.service
+
+=== nuxel-fallback.service
+
+=== nuxel-geoclue-agent.service
+
+=== nuxel-http-bridge.service
+
+=== nuxel-incoming-call-watch.service
+
+=== nuxel-interface-state.service
+
+=== nuxel-metrics.service
+
+=== nuxel-nfcd.service
+
+=== nuxel-notifications.service
+
+=== nuxel-touch-arm.service
+
+=== nuxel-wayland.service
+
+=== nuxel-wifi.service
+
+=== nuxel-wl-fb.service
+
+=== seatd.service
+
+=== nuxel-metrics.socket
+
+UNITS_WITH_VERIFY_DIAGNOSTICS=0

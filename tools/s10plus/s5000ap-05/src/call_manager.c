@@ -37,6 +37,7 @@ struct cm_call {
     bool     missed;
     char     sdp_answer[1024];
     size_t   sdp_answer_len;
+    enum sdp_codec_id sdp_selected;
 };
 
 struct cm_impl {
@@ -45,6 +46,7 @@ struct cm_impl {
     struct ims_dialog_engine dialog;
     struct cm_call calls[CM_MAX_CALLS];
     unsigned next_id;
+    uint64_t last_tick_ms;
     bool voice_capable;
     struct cm_call_info last_ended;
     bool have_last_ended;
@@ -657,6 +659,7 @@ static bool cm_on_sdp(void *user, unsigned handle, const char *sdp, size_t sdp_l
     if (n >= sizeof c->sdp_answer) return false;
     memcpy(c->sdp_answer, out_body, n);
     c->sdp_answer_len = n;
+    c->sdp_selected = neg.chosen_codec;
     *out_body_len = n;
     /* Don't start the media pacer until 200 OK/ACK. */
     rtp_media_set_running(c->media, false);
@@ -936,7 +939,24 @@ bool cm_answer(struct cm *m, unsigned id)
      * what leaves the caller and our dialog stuck in "Connecting". */
     if (!c->sdp_answer_len)
         return false;
+    /* cm_on_sdp() prepared the exact PCMA/AMR answer from this offer.  The
+     * dialog consumes it once; a second Answer is rejected above and can
+     * never create a second 200 OK transaction. */
     if (!ims_dialog_answer(&E->dialog, c->handle, c->sdp_answer, c->sdp_answer_len)) return false;
+    /* Keep the RTP codec consistent with the single selected SDP codec.  A
+     * PCMA answer must transmit and receive G.711 A-law from the first frame;
+     * only legacy AMR offers use the AMR codec objects. */
+    if (c->media) {
+        enum rtp_media_codec negotiated = c->sdp_selected == SDP_CODEC_PCMA
+            ? RTP_CODEC_PCMA
+            : (c->sdp_selected == SDP_CODEC_AMR_WB ? RTP_CODEC_AMR_WB : RTP_CODEC_AMR_NB);
+        if (negotiated == RTP_CODEC_PCMA) {
+            rtp_media_set_codec(c->media, negotiated);
+            rtp_media_set_payload_type(c->media, 8u);
+        }
+    }
+    if (E->ops.audio.set_codec)
+        E->ops.audio.set_codec(E->ops.audio_user, c->sdp_selected == SDP_CODEC_AMR_WB);
     /* Stop local ringing when the owner answers. Start full-duplex RTP only
      * on IMS_EV_ANSWERED (the peer ACK), not while the 200 is in flight. */
     if (E->ops.audio.set_ring) E->ops.audio.set_ring(E->ops.audio_user, false);
@@ -944,6 +964,9 @@ bool cm_answer(struct cm *m, unsigned id)
     if (E->ops.audio.open) E->ops.audio.open(E->ops.audio_user);
     c->answered_here = true;
     c->state = CM_CONNECTING;
+    /* Stamp from the latest engine time; when no tick has run yet (offline
+     * harness answering immediately after INVITE) the next tick re-stamps it
+     * through E->last_tick_ms before the deadline check. */
     E->stats.answered++;
     emit_state(m, c, 0);
     return true;
@@ -1183,6 +1206,9 @@ static void cm_dispatch_events(struct cm *m, uint64_t now_ms)
             snprintf(nc->remote_uri, sizeof nc->remote_uri, "%s", ev.peer);
             /* The SDP answer for this dialog is produced by on_sdp(); the CM
              * must open the media socket before the answer is 200-oped. */
+            /* An MTSI voice call without a usable media offer cannot be
+             * established: defer 488 until the audio open below, so the one
+             * rejection is emitted on the same path as ring enable. */
             bool answer_sdp_ok = false;
             if (ev.has_sdp && ev.sdp_len) {
                 char ab[1024];
@@ -1299,6 +1325,7 @@ void cm_tick(struct cm *m, uint64_t now_ms)
 {
 
     struct cm_impl *E = impl(m);    if (!m) return;
+    E->last_tick_ms = now_ms;
     ims_dialog_tick(&E->dialog, now_ms);
     cm_dispatch_events(m, now_ms);
     for (unsigned i = 0; i < CM_MAX_CALLS; i++) {

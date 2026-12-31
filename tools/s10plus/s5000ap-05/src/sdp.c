@@ -67,7 +67,8 @@ static bool parse_fmtp_pt(const char *v, unsigned *pt, const char **params)
     unsigned long p = strtoul(v, &end, 10);
     if (end == v || p > 127) return false;
     *pt = (unsigned)p;
-    *params = (*end == ' ') ? end + 1 : end;
+    while (*end == ' ' || *end == '\t') end++;
+    *params = end;
     return true;
 }
 
@@ -225,7 +226,8 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
                 c->id = SDP_CODEC_NONE;
                 c->pt = (uint8_t)p;
                 if (p == SDP_PCMA_PT) {
-                    /* G.711 A-law is fixed at 8 kHz; no rtpmap required. */
+                    /* Static PT 8 is already a known A-law codec.  An
+                     * explicit rtpmap/8 below may still confirm it. */
                     c->id = SDP_CODEC_PCMA;
                     c->clock = SDP_PCMA_CLOCK;
                 }
@@ -244,8 +246,9 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
                 char *p = tmp + 7;
                 char *end = NULL;
                 unsigned long pt = strtoul(p, &end, 10);
-                if (end && *end == ' ' && pt <= 127) {
-                    p = end + 1;
+                if (end && (*end == ' ' || *end == '\t') && pt <= 127) {
+                    p = end;
+                    while (*p == ' ' || *p == '\t') p++;
                     char *slash = strchr(p, '/');
                     if (slash) {
                         *slash = 0;
@@ -258,6 +261,15 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
                         bool listed = false;
                         for (unsigned i = 0; i < out->n_media_pts; i++)
                             if (out->media_pts[i] == (uint8_t)pt) { listed = true; break; }
+                        /* PT 8 is already resolved from m=; an explicit
+                         * a=rtpmap:8 must validate rather than be dropped
+                         * because there is no SDP_CODEC_NONE placeholder. */
+                        if (idx < 0 && pt == SDP_PCMA_PT) {
+                            for (unsigned i = 0; i < out->ncodecs; i++)
+                                if (out->codecs[i].pt == SDP_PCMA_PT &&
+                                    out->codecs[i].id == SDP_CODEC_PCMA)
+                                    { idx = (int)i; break; }
+                        }
                         if (idx >= 0 && listed) {
                             struct sdp_codec *c = &out->codecs[idx];
                             if (!strcasecmp(p, "AMR") && clk == SDP_AMR_NB_CLOCK && pt > 95) {
@@ -297,20 +309,23 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
                 if (!parse_fmtp_pt(tmp2, &pt, &params)) return false;
                 int idx = -1;
                 for (unsigned i = 0; i < out->ncodecs; i++)
-                    if (out->codecs[i].pt == (uint8_t)pt &&
-                        (out->codecs[i].id == SDP_CODEC_AMR_NB ||
-                         out->codecs[i].id == SDP_CODEC_AMR_WB))
+                    if (out->codecs[i].pt == (uint8_t)pt)
                         { idx = (int)i; break; }
-                if (idx >= 0) {
+                /* fmtp for a codec not present in m=audio is not an offer;
+                 * do not let it create or alter a codec. */
+                if (idx < 0) {
+                    /* Preserve unknown fmtp for later entries but do not fail
+                     * or invent a codec. */
+                } else if (out->codecs[idx].id == SDP_CODEC_PCMA ||
+                           out->codecs[idx].id == SDP_CODEC_TELEPHONE_EVENT) {
+                    /* PCMA/G.711 and telephone-event have no fmtp semantics
+                     * in Nuxel's MTSI profile. */
+                } else {
                     if (!copy_str(out->codecs[idx].fmtp, sizeof out->codecs[idx].fmtp,
                                   params, strlen(params))) return false;
-                    /* RTP/AVP AMR defaults to bandwidth-efficient; the media
-                     * engine only speaks octet-aligned. Carriers normally mark
-                     * it explicitly (KPN: octet-align=1), so default to the
-                     * RTP/AVP default (0) when the parameter is absent and let
-                     * pick_codecs() refuse it rather than claim alignment. */
-                    /* Entries without octet-align=1 stay visible to
-                     * negotiation but are never selected. */
+                    /* AMR defaults to bandwidth-efficient when octet-align is
+                     * absent; fmtp_has_octet_align records an explicit
+                     * octet-aligned framing. */
                     out->codecs[idx].octet_align = fmtp_has_octet_align(params);
                     unsigned red = fmtp_max_red(params);
                     if (out->codecs[idx].id == SDP_CODEC_AMR_NB) {
@@ -417,8 +432,12 @@ static bool append_rtpmap(char *out, size_t cap, size_t *n, const struct sdp_cod
     if (c->id == SDP_CODEC_AMR_WB) name = "AMR-WB";
     else if (c->id == SDP_CODEC_PCMA) name = "PCMA";
     else name = "AMR";
-    int k = snprintf(out + *n, cap - *n, "a=rtpmap:%u %s/%u/1\r\n", (unsigned)c->pt,
-                     name, (unsigned)c->clock);
+    /* Static IANA payload types (PT 8 = PCMA/8000) use the 2-field form;
+     * the /1 channel-count suffix is optional but some MGWs are stricter
+     * than RFC 4566 and expect the canonical PCMA/8000 spelling. */
+    int k = snprintf(out + *n, cap - *n, "a=rtpmap:%u %s/%u%s\r\n", (unsigned)c->pt,
+                     name, (unsigned)c->clock,
+                     c->id == SDP_CODEC_PCMA ? "" : "/1");
     if (k < 0 || (size_t)k >= cap - *n) return false;
     *n += (size_t)k;
     return true;
@@ -617,7 +636,7 @@ bool sdp_negotiate_incoming(const struct sdp_session *offer,
     acfg->port = caps->port;
     acfg->ipv6 = caps->ipv6;
     acfg->ptime = offer->ptime ? offer->ptime : (caps->ptime ? caps->ptime : 20);
-    if (acfg->ptime < 10 || acfg->ptime > 60) acfg->ptime = 20;
+    if (acfg->ptime < 10 || acfg->ptime > 120) acfg->ptime = 20;
     res->ptime = acfg->ptime;
     dirs_from_session(offer, caps->dir, res);
     acfg->dir = res->local_dir;
@@ -636,15 +655,20 @@ bool sdp_negotiate_outgoing(const struct sdp_session *answer,
     if (!answer || !acfg || !res) return false;
     memset(acfg, 0, sizeof *acfg);
     memset(res, 0, sizeof *res);
-    /* The answer must select exactly what we offered; accept only AMR-NB/WB
-     * with octet-align already validated by the parser. */
+    /* The answer must select one codec we offered.  PCMA is accepted and
+     * selected alone; legacy AMR remains the fallback for older peers. */
     for (unsigned i = 0; i < answer->ncodecs; i++) {
-        if (answer->codecs[i].id != SDP_CODEC_AMR_NB && answer->codecs[i].id != SDP_CODEC_AMR_WB)
+        if (answer->codecs[i].id != SDP_CODEC_AMR_NB &&
+            answer->codecs[i].id != SDP_CODEC_AMR_WB &&
+            answer->codecs[i].id != SDP_CODEC_PCMA)
             continue;
+        /* PCMA must be the single selected codec when the peer chose it;
+         * never keep advertising AMR as a second selected codec. */
+        if (acfg->naccept >= SDP_MAX_CODECS) break;
         acfg->accept[acfg->naccept++] = answer->codecs[i];
         res->chosen[res->nchosen++] = answer->codecs[i];
         res->chosen_codec = answer->codecs[i].id;
-        if (acfg->naccept >= SDP_MAX_CODECS) break;
+        if (answer->codecs[i].id == SDP_CODEC_PCMA) break;
     }
     if (!acfg->naccept) return false;
     acfg->ptime = answer->ptime ? answer->ptime : 20;

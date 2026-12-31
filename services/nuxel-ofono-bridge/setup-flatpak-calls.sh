@@ -11,6 +11,10 @@
 # Run AS NUEXEL:  sudo -u nuxel services/nuxel-ofono-bridge/setup-flatpak-calls.sh
 set -eu
 
+# TELEPHONAGEDDON R5: GNOME Calls qualification is retired.  Keep this script
+# fail-closed so invoking setup cannot re-enable a competing presenter.
+echo "GNOME Calls setup is retired; use Nuxel Phone." >&2
+exit 2
 APP=org.gnome.Calls
 CONFIG="${XDG_CONFIG_HOME:-$HOME/.var/app/$APP/config}"
 KEYFILE="$CONFIG/glib-2.0/settings/keyfile"

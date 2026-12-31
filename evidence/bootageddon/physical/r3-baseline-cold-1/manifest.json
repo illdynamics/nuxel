@@ -1,0 +1,101 @@
+{
+  "boot_id": "07a5dc8e-8cb4-47be-99ab-8c858c95a9b9",
+  "boot_mode": "CHARGER_LPM",
+  "device_monotonic_s": {
+    "efs_readonly": 53.771185,
+    "firewall_finish": 59.019355,
+    "firewall_start": 52.885265,
+    "http_bridge": 59.628808,
+    "local_fs": 52.145989,
+    "observed_locked": null,
+    "observed_unlocked": null,
+    "restore_end": 81.419387,
+    "restore_start": 60.027167,
+    "sda3_timeout": 52.145148,
+    "sda3_wait": 7.518279,
+    "wayland_socket": 55.567924,
+    "wayland_unit": 53.856566
+  },
+  "excluded": "USB observed connected 39.053 s after detach, before 60 s off could be established. Automatic charger-mode startup, no physical T0.",
+  "failed_during_boot": [
+    "nuxel-callaudio-bridge.service",
+    "nuxel-consent-agent.service",
+    "nuxel-wifi.service"
+  ],
+  "failed_final": [],
+  "graphics": {
+    "completed": 249,
+    "display_on": true,
+    "failed_commits": 0,
+    "fatal": false,
+    "fence_timeouts": 0,
+    "first_retire_ms": null,
+    "first_submit_ms": null,
+    "monotonic_ms": 120810,
+    "pid": 6080,
+    "submitted": 249
+  },
+  "kernel": "4.14.253-g73727632c863-dirty #2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026",
+  "network": {
+    "source": "nmcli general STATE",
+    "up": true
+  },
+  "nfc": {
+    "autostart_disabled": 0,
+    "available": true,
+    "core_init_rsp": 0,
+    "core_reset_rsp": 0,
+    "irq_read_errors": 0,
+    "nci_runtime_ready": 0,
+    "nci_rx_frames": 0,
+    "persisted_enabled": false,
+    "proprietary_ntf_63f": 0,
+    "rf_discover_rsp": 0,
+    "setup_failed": 0,
+    "setup_suppressed": 0,
+    "source": "journalctl -k -b 0"
+  },
+  "pre_battery_deci_c": 303,
+  "pre_battery_percent": 76,
+  "previous_id": "69de0a44-7f37-4dc2-a731-0313be4cf1b4",
+  "profile_battery": {
+    "capacity": 78,
+    "temp": 309
+  },
+  "restarts": [
+    {
+      "n_restarts": 1,
+      "result": "success",
+      "state": "active",
+      "unit": "nuxel-callaudio-bridge.service"
+    },
+    {
+      "n_restarts": 1,
+      "result": "success",
+      "state": "active",
+      "unit": "nuxel-consent-agent.service"
+    }
+  ],
+  "sha256_private": {
+    "after.txt": "9e301e9478bd5e84211e539abbeb603b68ef3563290188ac15131c81445f73c4",
+    "clock.jsonl": "168fc8f1a530849be1c4157c21e7bbe4504297c6cc67a9aafdb5f0d99af7ad20",
+    "post.txt": "b3cc4abfc841d73cb3732b2f2173bdffa82c7b48187419fd6a1a056a1dd2a778",
+    "pre.txt": "6558d6a05c719544e3123e9d2ab655c881bfb5f771dd16b87b565599738a7379",
+    "raw/blame.txt": "e6e928801121fb33817d447a09dc86b6270fe0c3474616d0819da1e9b0f8c69a",
+    "raw/chain.txt": "7cc909a2ca343de3ab9049848442aaa1aa39d2a333373fdca1850b669e551c68",
+    "raw/end.json": "4375af369a9efd40a2eb68b0dc63cc248f7fcdcc3b5d8576fc7fe7107b157d09",
+    "raw/journal.log": "60731775742db0adb0e84c9b5a90c6feda1ff342af9a567c43cd1f0bb8586fbd",
+    "raw/kernel.log": "f3540d330180dee1c2cbe98321ffe4c633512c4ee37e63562b253e516f0614e2",
+    "raw/plot.svg": "b762f9008f8ccef7efceeb09368f2758d0ff64872bd4f5174ef16e215e14d7c8",
+    "raw/profile.json": "2b0a13f0648b62b49c658867bb004f8927ff21a6d374306b3c1945834a0eb4b0",
+    "raw/start.json": "52ed7fa7f7f8c84b4c341a71efba105c2a7b22e962cd95283015ee5455f1f368",
+    "raw/time.txt": "b56571267de1a3ca338ee28407bebe65883a018bcd31c019a847ef8ace2b80d9",
+    "raw/wayland.txt": "beb6107c331d0be37c3ea15ed6cb8a7ba74c1f09840a5739519f052ec35811cd"
+  },
+  "time_s": {
+    "kernel_s": 4.536,
+    "power_to_responsive_lockscreen_s": null,
+    "systemd_total_s": 82.448,
+    "userspace_s": 77.911
+  }
+}

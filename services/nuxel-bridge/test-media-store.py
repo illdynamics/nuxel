@@ -50,6 +50,52 @@ def main() -> int:
         check(len(listed) == 1, "list returns exactly the one saved photo")
         check(listed[0]["width"] == 4032 and listed[0]["height"] == 3024, "metadata survives reconcile")
         check(listed[0]["camera"] == "rear-main", "camera identity survives reconcile")
+        index_mtime = os.stat(store.index_path).st_mtime_ns
+        looked = store.lookup(rec["id"])
+        check(looked is not None and looked["path"] == rec["path"] and looked["width"] == 4032,
+              "lookup resolves exact metadata without reading media bytes")
+        check(os.stat(store.index_path).st_mtime_ns == index_mtime,
+              "lookup is read-only (does not rewrite/fsync the index)")
+        check(store.lookup("../escape.jpg") is None and store.lookup("sub/file.jpg") is None,
+              "lookup rejects traversal/separator ids")
+        check(store.lookup("missing.jpg") is None, "lookup of unknown id returns None")
+
+        # 2a. lookup is read-only across replacement/deletion and rejects symlinks.
+        editable = store.save("photo", b"REPLACE-ME-1234", mime="image/jpeg")
+        epath = editable["path"]
+        estat = os.stat(epath)
+        index_before = os.stat(store.index_path).st_mtime_ns
+        replacement = epath + ".replacement"
+        with open(replacement, "wb") as fh:
+            fh.write(b"DIFFERENT-5678")
+        os.utime(replacement, ns=(estat.st_atime_ns, estat.st_mtime_ns))
+        os.replace(replacement, epath)
+        os.utime(epath, ns=(estat.st_atime_ns, estat.st_mtime_ns))
+        replaced = store.lookup(editable["id"])
+        check(replaced is not None and replaced["size"] == len(b"DIFFERENT-5678")
+              and replaced["path"] == epath,
+              "lookup sees an atomic replacement with preserved size/mtime")
+        check(os.stat(store.index_path).st_mtime_ns == index_before,
+              "lookup replacement path is read-only (no index write/fsync)")
+        os.unlink(epath)
+        check(store.lookup(editable["id"]) is None,
+              "lookup returns None after the indexed file is deleted")
+        check(os.stat(store.index_path).st_mtime_ns == index_before,
+              "lookup deletion path is read-only (no index write/fsync)")
+
+        outside = os.path.join(root, "outside.jpg")
+        with open(outside, "wb") as fh:
+            fh.write(b"OUTSIDE")
+        os.makedirs(store.photo_dir, exist_ok=True)
+        symlink = os.path.join(store.photo_dir, "symlink-escape.jpg")
+        os.symlink(outside, symlink)
+        check(store.lookup("symlink-escape.jpg") is None,
+              "lookup rejects a symlink inside a media directory")
+        check(all(r["id"] != "symlink-escape.jpg" for r in store.list()),
+              "reconcile omits symlink entries from the gallery inventory")
+        check(store.get("symlink-escape.jpg") is None,
+              "get() refuses a symlink escape")
+        os.unlink(symlink)
 
         # 3. collision-safe: same bytes -> second distinct file, never overwrite
         rec2 = store.save("photo", b"\xff\xd8\xff\xe0FAKEJPEGBYTES", mime="image/jpeg")

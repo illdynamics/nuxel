@@ -150,6 +150,22 @@ static void test_sdp_parse(void)
     CHECK(strstr(ans, "m=audio 0 RTP/AVP 8") != NULL);
     CHECK(strstr(ans, "a=rtpmap:8 PCMA/8000") != NULL);
     CHECK(strstr(ans, "a=sendrecv") != NULL);
+    /* PT 8 must survive both an unnamed static m= entry and an explicit
+     * a=rtpmap:8 PCMA/8000 line (real KPN offers use the explicit form). */
+    struct sdp_session s3;
+    const char pt8_explicit[] =
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio 1234 RTP/AVP 8\r\na=rtpmap:8 PCMA/8000\r\na=sendrecv\r\n";
+    CHECK(sdp_parse(pt8_explicit, sizeof pt8_explicit - 1, &s3));
+    CHECK(s3.ncodecs == 1 && s3.codecs[0].id == SDP_CODEC_PCMA && s3.codecs[0].pt == 8);
+    /* The field SDP uses a tab/space between the fmtp PT and parameters. */
+    struct sdp_session s4;
+    const char fmtp_space[] =
+        "v=0\r\no=- 1 1 IN IP4 127.0.0.1\r\ns=-\r\nc=IN IP4 127.0.0.1\r\nt=0 0\r\n"
+        "m=audio 1234 RTP/AVP 100\r\na=rtpmap:100 AMR/8000/1\r\n"
+        "a=fmtp:100  mode-change-period=2;octet-align=1\r\na=sendrecv\r\n";
+    CHECK(sdp_parse(fmtp_space, sizeof fmtp_space - 1, &s4));
+    CHECK(s4.ncodecs == 1 && s4.codecs[0].id == SDP_CODEC_AMR_NB && s4.codecs[0].octet_align);
     /* PCMA has no fmtp; the answer must NOT emit a bogus AMR fmtp line. */
     CHECK(strstr(ans, "fmtp:8") == NULL);
     struct sdp_session s2;
@@ -311,13 +327,95 @@ static void test_amr_frames(void)
     CHECK(!strcmp(amr_kind_name(AMR_KIND_WB), "AMR-WB"));
 }
 
+static void test_response_routing_and_termination(void)
+{
+    char msg[8192], to[256], via[1600];
+    memset(msg, 0xa5, sizeof msg);
+    strcpy(via, "SIP/2.0/UDP proxy.test;branch=z9hG4bKfirst");
+    for (unsigned i = 0; i < 10; i++) strcat(via, ", SIP/2.0/UDP upstream.test;branch=z9hG4bKhop");
+    struct ims_sip_vresp_build b = {
+        .local_ip="127.0.0.1", .local_port=5071, .branch="z9hG4bKfirst",
+        .from="<sip:caller@test>;tag=caller", .to="\"Nuxel\" <sip:callee@test>",
+        .to_tag="local", .call_id="test", .cseq=7, .cseq_method="INVITE",
+        .via=via, .body="v=0\r\n", .body_len=5
+    };
+    size_t n = ims_sip_vresp_build(msg, sizeof msg, 200, "OK", &b);
+    CHECK(n > 0 && n < sizeof msg);
+    CHECK(msg[n] == 0 && strlen(msg) == n);
+    CHECK(ims_sip_header(msg, n, "To", to, sizeof to));
+    CHECK(!strcmp(to, "\"Nuxel\" <sip:callee@test>;tag=local"));
+    struct ims_sip_vreq parsed;
+    CHECK(ims_sip_vparse(msg, n, &parsed));
+    CHECK(!strcmp(parsed.via, via));
+    CHECK(parsed.body_len == 5);
+}
+
+static void test_response_via_3581(void)
+{
+    char inv[2048];
+    const char *msg =
+        "INVITE sip:callee@ims.test SIP/2.0\r\n"
+        "Via: SIP/2.0/UDP proxy.test:6000;branch=z9hG4bKtop;rport\r\n"
+        "Via: SIP/2.0/UDP upstream.test:5060;branch=z9hG4bKup\r\n"
+        "v: SIP/2.0/UDP compact.test:5070;branch=z9hG4bKcompact\r\n"
+        "From: <sip:caller@ims.test>;tag=caller\r\n"
+        "To: <sip:callee@ims.test>\r\n"
+        "Call-ID: via-1\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n";
+    struct ims_sip_vreq req;
+    CHECK(ims_sip_vparse(msg, strlen(msg), &req));
+    CHECK(!strcmp(req.via, "SIP/2.0/UDP proxy.test:6000;branch=z9hG4bKtop;rport, SIP/2.0/UDP upstream.test:5060;branch=z9hG4bKup, SIP/2.0/UDP compact.test:5070;branch=z9hG4bKcompact"));
+    struct ims_sip_vresp_build b = {0};
+    b.request = &req; b.branch = "z9hG4bKtop"; b.from = req.from; b.to = req.to;
+    b.to_tag = "local"; b.call_id = req.call_id; b.cseq = req.cseq;
+    b.cseq_method = "INVITE"; b.source_ip = "192.0.2.44";
+    size_t n = ims_sip_vresp_build(inv, sizeof inv, 200, "OK", &b);
+    CHECK(n > 0);
+    CHECK(strstr(inv, "Via: SIP/2.0/UDP proxy.test:6000;branch=z9hG4bKtop;rport;received=192.0.2.44\r\n") != NULL);
+    CHECK(strstr(inv, "Via: SIP/2.0/UDP upstream.test:5060;branch=z9hG4bKup\r\n") != NULL);
+    CHECK(strstr(inv, "v: SIP/2.0/UDP compact.test:5070;branch=z9hG4bKcompact\r\n") != NULL);
+    /* preserved rport and received are not duplicated */
+    b.source_ip = "198.51.100.7";
+    b.request = NULL; b.via = "SIP/2.0/UDP proxy.test;branch=z9hG4bKtop;received=192.0.2.44;rport=6000";
+    n = ims_sip_vresp_build(inv, sizeof inv, 481, "Call/Transaction Does Not Exist", &b);
+    CHECK(n > 0);
+    CHECK(strstr(inv, ";received=192.0.2.44;rport=6000\r\n") != NULL);
+    CHECK(strstr(inv, "198.51.100.7") == NULL);
+}
+
+static void test_addr_format_matrix(void)
+{
+    struct { const char *in, *want; } cases[] = {
+        { "sip:user@ims", "<sip:user@ims>;tag=abc" },
+        { "<sip:user@ims>", "<sip:user@ims>;tag=abc" },
+        { "Alice <sip:user@ims>", "Alice <sip:user@ims>;tag=abc" },
+        { "Alice <sip:user@ims>;tag=old;foo=1", "Alice <sip:user@ims>;tag=abc" },
+        { "sip:user@ims;transport=udp", "<sip:user@ims;transport=udp>;tag=abc" },
+        { "<sip:user@ims;transport=udp>;tag=old", "<sip:user@ims;transport=udp>;tag=abc" },
+        { "\"Alice; B <x>\" <sip:user@ims>", "\"Alice; B <x>\" <sip:user@ims>;tag=abc" },
+    };
+    for (unsigned i = 0; i < sizeof cases / sizeof cases[0]; i++) {
+        char out[512];
+        size_t n = ims_sip_addr_format(out, sizeof out, cases[i].in, "abc");
+        CHECK(n > 0 && !strcmp(out, cases[i].want));
+    }
+    char out[512];
+    CHECK(ims_sip_addr_format(out, sizeof out, "sip:user@ims", NULL) > 0 &&
+          !strcmp(out, "<sip:user@ims>"));
+    CHECK(ims_sip_addr_format(out, sizeof out, "Alice <sip:user@ims>;tag=old", "abc") > 0 &&
+          !strstr(out, "tag=old") && strstr(out, "tag=abc") != NULL);
+}
+
 int main(void)
 {
+    test_addr_format_matrix();
+    test_response_via_3581();
+    test_response_routing_and_termination();
     test_vreq_build_parse();
     test_vresp_and_addr();
     test_sdp_parse();
     test_pcma_alaw();
     test_sdp_rejects();
+    test_pcma_alaw();
     test_amr_frames();
     if (fails) { printf("test_ims_voice: %d failures\n", fails); return 1; }
     printf("IMS voice codec/SDP/dialog-wire: PASS\n");

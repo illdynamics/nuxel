@@ -1,0 +1,106 @@
+{
+  "boot_id": "d0fc1526-5898-460b-857a-2cbf9fdf130b",
+  "boot_mode": "NORMAL",
+  "device_monotonic_s": {
+    "boot_locked_js_estimate": 65.569,
+    "efs_readonly": 53.933746,
+    "firewall_finish": 58.996176,
+    "firewall_start": 52.968399,
+    "http_bridge": 59.764329,
+    "local_fs": 52.155475,
+    "observed_locked": 66.629693914,
+    "observed_unlocked": 90.169136205,
+    "restore_end": 80.892247,
+    "restore_start": 59.581846,
+    "sda3_timeout": 52.154481,
+    "sda3_wait": 7.563014,
+    "wayland_socket": 55.831707,
+    "wayland_unit": 54.062295
+  },
+  "failed_during_boot": [
+    "nuxel-callaudio-bridge.service",
+    "nuxel-consent-agent.service",
+    "nuxel-zerotier-trust.service"
+  ],
+  "failed_final": [],
+  "graphics": {
+    "completed": 218,
+    "display_on": true,
+    "failed_commits": 0,
+    "fatal": false,
+    "fence_timeouts": 0,
+    "first_retire_ms": null,
+    "first_submit_ms": null,
+    "monotonic_ms": 102186,
+    "pid": 6143,
+    "submitted": 218
+  },
+  "kernel": "4.14.253-g73727632c863-dirty #2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026",
+  "network": {
+    "source": "nmcli general STATE",
+    "up": true
+  },
+  "nfc": {
+    "autostart_disabled": 0,
+    "available": true,
+    "core_init_rsp": 0,
+    "core_reset_rsp": 0,
+    "irq_read_errors": 0,
+    "nci_runtime_ready": 0,
+    "nci_rx_frames": 0,
+    "persisted_enabled": false,
+    "proprietary_ntf_63f": 0,
+    "rf_discover_rsp": 0,
+    "setup_failed": 0,
+    "setup_suppressed": 0,
+    "source": "journalctl -k -b 0"
+  },
+  "pre_battery_deci_c": 284,
+  "pre_battery_percent": 72,
+  "previous_id": "610b7ff9-a2e5-4c42-8f2b-c16b92bc54de",
+  "profile_battery": {
+    "capacity": 74,
+    "temp": 291
+  },
+  "restarts": [
+    {
+      "n_restarts": 1,
+      "result": "success",
+      "state": "active",
+      "unit": "nuxel-callaudio-bridge.service"
+    },
+    {
+      "n_restarts": 1,
+      "result": "success",
+      "state": "active",
+      "unit": "nuxel-consent-agent.service"
+    }
+  ],
+  "sha256_private": {
+    "bt.txt": "58b3fc2600078888bb3600bab3b64e87c9999e463466372129705404a047bbc1",
+    "clock.jsonl": "1e17d6ae55b975d2bfb06746ad8a6fb7752870068a2b40c7a5f8820cd9a2dd6a",
+    "early-journal.log": "4152617d44021d43ff831033415e4d1d035d11b6e6c758fd4a12fdaaccf8ba87",
+    "gfx.jsonl": "eeeab0f4e2f8f2b07d50e3f4a41e15969c0b2a9f6e1b88573adbcdf6ce3c5304",
+    "kernel.log": "592d00e985c866f69be7f1a1ca41e2f2aaba9f8c6f0813a990801c6ef54e41c5",
+    "observed.jsonl": "1075e8e74429b93c88faa4820c440835cd1dec564c0f4636e4e7a2ce904c1ba2",
+    "pre.txt": "cd3fee70d1b044db4e1c19a7736cc666b0658c0b35ebc450ba8e84603e6dbeba",
+    "raw/blame.txt": "4bcd8778f43fdc6d7a7deff86ccb25ba0a3868062d363c91794970fcdc8dbd98",
+    "raw/chain.txt": "066e2464aeb319a0d86382c8f618051641d7b244d6e53d5c99aa1882c42a9ad2",
+    "raw/end.json": "4ad789fbc04facf73cf8a7e18030a67c2b4cb65208afbefb7e06e90f8467a8ef",
+    "raw/journal.log": "b86c8cebe486c9dff26bb415f7db4da77f93c879a1ad4af3f876d5ce9c4b0461",
+    "raw/kernel.log": "aabdd2509c3d75d715cf62dd0392da5e72ad48fb5885630f1ebc47c90e59df24",
+    "raw/plot.svg": "9b476ff11fb07401b4fa91d85ad3c5420efb38ed156620c26e5f3c6d86210e1a",
+    "raw/profile.json": "b6d6d0739043ee41a9c9cf923a88cc41a361294103a9d5914850159201778cb3",
+    "raw/start.json": "bafd6f7031d72c03ea554e7492b06e6c34615eb335734bb54019e06c334978b5",
+    "raw/time.txt": "4c33f10313096411186b992b42e0eaf28d507ea772ea2c16c3a06b3e3b47f53f",
+    "raw/wayland.txt": "e3d06cf62fc0af390b618717ab67f3dca999a98972a19662abe8c5de165935a5",
+    "sample.txt": "d42398db6f92a76b4ac217f6e3a89113f065a1c5b1a87a7f2a6b60c9a8650235",
+    "state.log": "a31e7e0789e6578d0cd7afc4f30a981114840d55bd01c3b1c1a92af07c16fd34"
+  },
+  "time_s": {
+    "kernel_s": 4.565,
+    "power_to_responsive_lockscreen_s": null,
+    "systemd_total_s": 81.707,
+    "userspace_s": 77.142
+  }
+}
