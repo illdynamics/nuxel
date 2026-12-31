@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PWNAGE-42000: BCM4773 BBD/LHD provider and source-classification tests."""
+"""PWNAGE-42000: BCM47752 BBD/LHD provider and source-classification tests."""
 from __future__ import annotations
 
 import importlib.util
@@ -59,7 +59,7 @@ def test_classify_network_is_never_gnss():
     assert c._classify_source("GeoIP (ichnaea)") == ("network_ip", "network")
     assert c._classify_source("ipf fallback (from WiFi data)") == ("network_wifi", "network")
     assert c._classify_source("WiFi AP") == ("network_wifi", "network")
-    assert c._classify_source("GPS") == ("gnss", "satellite")
+    assert c._classify_source("GPS") == ("geoclue_unknown", "unknown")
     assert c._classify_source("Unknown backend") == ("geoclue_unknown", "unknown")
     assert c._classify_source("") == ("geoclue_unknown", "unknown")
 
@@ -105,7 +105,7 @@ def test_sample_nmea_never_claims_nmea_or_fix(monkeypatch):
     monkeypatch.setattr(p, "inventory", lambda: {
         "protocol": "broadcom-bbd-lhd-rpc", "nodes": ["/dev/ttyBCM"],
         "firmware": [], "firmware_present": False, "vendor_runtime_complete": False,
-        "blocker": "no compatible BCM4773 BBD sensor-hub patch firmware",
+        "blocker": "no compatible BCM47752 BBD sensor-hub patch firmware",
         "power_rail_state": False, "active_leases": 0,
     })
     monkeypatch.setattr(p, "_observe_bbd", lambda deadline: {
@@ -124,7 +124,7 @@ def test_acquire_refuses_without_compatible_runtime(monkeypatch):
     monkeypatch.setattr(p, "inventory", lambda: {
         "protocol": "broadcom-bbd-lhd-rpc", "nodes": ["/dev/ttyBCM"],
         "firmware": [], "firmware_present": False, "vendor_runtime_complete": False,
-        "blocker": "no compatible BCM4773 BBD sensor-hub patch firmware",
+        "blocker": "no compatible BCM47752 BBD sensor-hub patch firmware",
         "power_rail_state": False, "active_leases": 0,
     })
     called = []

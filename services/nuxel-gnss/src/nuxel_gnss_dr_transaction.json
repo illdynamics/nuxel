@@ -1,0 +1,10 @@
+{
+ "provenance": "GlMeSrdAsicinit::ProgramDRRegisters (0x48ca7c) executed under Unicorn against DTK9 gpsd 502447386fbf55b7174827d61bb8f5b32d53dcbddba860ab9c79b489e98133fd with the real beyond2lte GlMeSrdAsicConfig graph (RfType normalized 0x22, GpsConfig xml loaded): GlMeSrdRfInit4755 ctor (0x4baf6c), GetESWRadioMode (0x4bcd48) and GetDebugPokeArDrRegs (0x4abe0c) yield radio_count=0, radio_mode=0, flag=0; PikeEswRpcGcmEncImp::esw_gcm_rpc_rf_set_dr_init (0x4a10c0) emits GCM method 0/sub 0x14 payload 00000000.",
+ "method_id": 0,
+ "sub_id": 20,
+ "payload_len": 4,
+ "payload_sha256": "df3f619804a92fdb4057192dc43dd748ea778adc52bc498ce80524c014b81119",
+ "wire_len": 7,
+ "wire_sha256": "220052d347db73c6b367262302530b83d05624f596d4a1e8c062cd7dc6b27e13",
+ "wire_hex": "04001400000000"
+}

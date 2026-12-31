@@ -1,5 +1,94 @@
 # Changelog
 
+## [v0.9.92-beta] — 2026-12-31 — SCOOPAGEDDON final three-host rescue
+
+- Consolidate the completed R1 Galaxy S10+ handset, R2 MacBook M1 Max and R3
+  Fedora 43 engineering rescue under `scripts/` and `docs/engineering/`, while
+  preserving the existing SCOOP01/02/03 tooling and release assets.
+- Reconcile the unified tooling manifest against the delivered tree and add the
+  final three-host handover, acceptance, cross-host build and VM-boundary
+  documentation.
+- Mark SCOOPAGEDDON **100% complete** for its bounded scope. Further VM
+  reconstruction and physical qualification are explicitly out of scope; no
+  hardware qualification claim or additional release is created.
+- Keep recovered originals, VM disks and credentials in private storage only;
+  do not recreate existing release tags or trigger duplicate releases.
+
+## [v0.9.92-beta] — 2026-12-30 — Complete dual-device releases
+
+- Build the pinned Whisper and llama.cpp workers once on ARM64 to keep each
+  phone image build within the six-hour job budget.
+- Require both Exynos builds before publication. Verify each archive against
+  its own manifest, then publish both with one checksum list and release notes.
+- Use beyond2lte for the Galaxy S10+ and beyond1ltexx for the experimental
+  Galaxy S10. The separate v0.9.70-beta S10+ capture is historical evidence.
+
+## [v0.9.91-beta] — 2026-12-29 — dual-device Exynos qualification
+
+- **beyond1ltexx (SM-G973F):** adds revision-specific EUR OPEN boot candidates,
+  the isolated Fedora phone rootfs and guarded recovery path for all supported
+  board revisions.
+- **beyond2lte (SM-G975F):** retains the established S10+ release pipeline and
+  now runs in the same dual-device qualification matrix.
+- **Release integrity:** tracks the generated `navdock-art.h` input and adds a
+  clean-checkout preflight so multi-hour builds fail fast on missing inputs.
+- **Publishing:** builds both Exynos 9820 devices from `main`, creates the
+  `v0.9.91-beta` tag, and publishes the release only after both builds pass.
+
+## [v0.9.90-beta] — 2026-12-16 — Bluetooth A2DP audio at full UART speed
+
+Native Linux Bluetooth audio on the S10+ (beyond2lte) now has a usable A2DP
+link: the owner's JBL Charge 4 played music through Nuxel Amp, but the sound
+was sped up and glitched every ~1.5-2 s. Root cause: the BCM4375 HCI UART ran
+at the 115200 baud patchram speed. 115200 8N1 carries 11.5 KB/s while stereo
+SBC A2DP needs 24-43 KB/s, so the controller starved and the stream stuttered.
+
+- **BCM4375 UART speed switch (`nuxel-bcm4375-patchram.py`, `nuxel-bluetooth-up`):**
+  after the HCD download the helper sends the Broadcom HCI update-UART-baud
+  command `0xFC18` (payload `le16 zero; le32 baud_rate`, exact format from the
+  kernel's `bcm_set_baudrate`), waits for the command-complete at the old
+  speed, sets the host tty speed (default 3 Mbaud) and `btattach -P h4 -S`
+  attaches at that speed. If the controller refuses the switch the helper
+  falls back to the patchram speed; `NUXEL_BT_BAUD=115200` forces the legacy
+  path for debugging.
+- **Fast, clean OFF:** the helper still `exec`s `btattach` as the unit main
+  PID, so Bluetooth OFF stops in well under a second and never re-attaches.
+- **Firmware provenance:** the installed `/lib/firmware/BCM4375B1.hcd` is
+  byte-identical to the vendor image's `bcm4375B1_semco.hcd`
+  (sha256 35fd013f…).
+- **Tests:** payload/termios unit tests and helper-contract regression tests
+  in `tests/pwnage37000/test_btaudio_final.py`; Bluetooth diagnostic suite and
+  the wizard JS harness still pass.
+
+## 2026-12-15 — v0.9.80-beta: native sensor-hub Auto rotation + binary Auto/Locked
+
+- **Native BCM47752 accelerometer + gyroscope path:** the production
+  `nuxel-ssp-bridge` supervisor and TL/RPC peer relay stream genuine fresh
+  samples from the shared MCU; no Android LHD/Bionic runtime or synthetic
+  vectors are involved.
+- **Four-pose calibration and display mapping:** measured mount matrix plus
+  corrected landscape gravity references. Physical top-edge-left maps to
+  Landscape (90) and top-edge-right to Reverse landscape (270), with the
+  existing compositor transform table retained and touch matrices driven from
+  the verified readback.
+- **Default policy:** full Auto is the fresh-install default in config, policy
+  fallback and app defaults. Explicit saved owner preferences are respected
+  across restarts.
+- **Quick Settings:** binary Auto ↔ Locked toggle locks the exact current
+  effective orientation; all seven advanced modes remain in Settings and the
+  long-press chooser. Settings, Quick Settings, bridge RPCs and CLI converge on
+  one orientation daemon.
+- **Application scopes:** forced/fixed app overrides capture and restore the
+  owner policy exactly; foreground app changes do not overwrite global Auto or
+  the locked pose; Home releases stale claims.
+- **Reliability:** shared GNSS-safe MCU ownership, value-change-independent
+  kernel sample freshness, reset-in-flight handling and bounded recovery.
+- **Release payload:** the orientation daemon, policy/config, MCU owner,
+  supervisor and SSP bridge now travel in the canonical live payload and deploy
+  mapping.
+- **Docs and evidence:** `docs/release/0.9.80-penguin-rotation.md` and the live
+  acceptance report under `evidence/pwn-sens-final-20261215-r9/`.
+
 ## 2026-12-11 — v0.9.73-beta: SMS delivery latency, release payload repair
 
 Owner report: logging into a portal needed an SMS; the first SMS only arrived

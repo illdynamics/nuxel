@@ -7,7 +7,7 @@
 // REGISTRY_VERSION that the launcher publishes on its evidence channel and that
 // tools/s10plus/a33/tests/launcher-registry-test.js asserts ("org.nuxel.Terminal"
 // and "nuxel-settings" present, every PWA served under /pwa/nuxel-apps/).
-const NUXEL_REGISTRY_VERSION = 23;
+const NUXEL_REGISTRY_VERSION = 25;
 
 const NUXEL_APPS = {
     // Native shell apps
@@ -135,8 +135,15 @@ const NUXEL_APPS = {
         nativeAppId: 'org.nuxel.CameraNative',
         native_binary: '/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py',
         description: 'Nuxel Camera — honest hardware status + capture',
-        capabilities: ['camera:capture', 'camera:preview'],
+        capabilities: ['camera:capture', 'camera:preview', 'microphone'],
         docked: false,
+    },
+    'org.nuxel.CameraPWA': {
+        id: 'org.nuxel.CameraPWA', name: 'Camera Web', icon: '📷', color: '#795548',
+        category: 'media', type: 'pwa',
+        url: '/pwa/nuxel-apps/camera-gallery/index.html',
+        description: 'Camera preview and photos in the Nuxel web application host',
+        capabilities: ['camera:capture', 'camera:preview', 'microphone'], docked: false,
     },
 
     // System apps
@@ -812,6 +819,11 @@ class AppRegistry {
          * can be pinned from Home Settings -> Dock (or unpinned again). */
         this.dockDefaults = ['nuxel-dialer', 'nuxel-messages', 'org.nuxel.Terminal', 'org.nuxel.PenGuru'];
         this._loadState();
+        // Keep legacy Calls out of old user snapshots without disturbing Phone.
+        const stale = 'org.gnome.Calls';
+        this.userApps.delete(stale);
+        this.recentApps = this.recentApps.filter(id => id !== stale);
+        if (this.dockIds) this.dockIds = this.dockIds.filter(id => id !== stale);
     }
 
     /* ---- dock pins (Home setting; not an app property) --------------------
@@ -873,7 +885,7 @@ class AppRegistry {
             this.lastRegistryDelta = { added: 0, removed: 0, updated: 0, changed: false };
             return 0;
         }
-        const incoming = doc.apps;
+        const incoming = doc.apps.filter(app => app.id !== 'org.gnome.Calls');
         const flatpakIncomplete = doc.flatpak && doc.flatpak.available === false;
         let changed = false;
         let added = 0, removed = 0, updated = 0;

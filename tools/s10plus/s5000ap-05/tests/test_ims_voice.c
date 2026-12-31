@@ -413,6 +413,7 @@ int main(void)
     test_vreq_build_parse();
     test_vresp_and_addr();
     test_sdp_parse();
+    test_pcma_alaw();
     test_sdp_rejects();
     test_pcma_alaw();
     test_amr_frames();

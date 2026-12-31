@@ -1,0 +1,32 @@
+[Unit]
+Description=Nuxel GeoClue source-policy enforcement (root reconciliation)
+Documentation=file:///usr/share/doc/nuxel/docs/hardware/gps/PWN-GNSS-FINAL-RESULTS.md
+After=local-fs.target systemd-udevd.service
+Before=geoclue.service nuxel-bridge.service
+
+[Service]
+Type=oneshot
+# Root-owned helper.  It edits ONLY [ip]/[wifi] enable= in geoclue.conf,
+# verifies the effective readback, and try-restarts a RUNNING geoclue so the
+# provider configuration is live.  No GNSS rail, device node, or network
+# state is touched here.
+ExecStart=/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config
+RemainAfterExit=no
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectHome=true
+ProtectSystem=strict
+# Only /etc/geoclue is writable: the helper reads the policy but never edits it.
+ReadWritePaths=/etc/geoclue
+# systemctl try-restart is the one privileged action beyond the file edit.
+# It is scoped to the GeoClue unit through the helper's fixed argv.
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictRealtime=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=multi-user.target

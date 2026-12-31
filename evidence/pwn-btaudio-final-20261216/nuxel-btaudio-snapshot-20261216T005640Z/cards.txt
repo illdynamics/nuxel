@@ -1,0 +1,38 @@
+Card #2304
+	Name: bluez_card.JBL-MAC-underscore
+	Driver: module-bluez5-device.c
+	Owner Module: n/a
+	Properties:
+		device.api = "bluez5"
+		device.bus = "bluetooth"
+		media.class = "Audio/Device"
+		device.name = "bluez_card.JBL-MAC-underscore"
+		device.description = "JBL Charge 4"
+		device.alias = "JBL Charge 4"
+		device.vendor.id = "bluetooth:0057"
+		device.product.id = "0x1f29"
+		device.form_factor = "speaker"
+		device.string = "JBL-MAC"
+		api.bluez5.icon = "audio-card"
+		api.bluez5.path = "/org/bluez/hci0/dev_JBL-MAC-underscore"
+		api.bluez5.address = "JBL-MAC"
+		api.bluez5.device = ""
+		api.bluez5.class = "0x240414"
+		api.bluez5.connection = "connected"
+		device.icon_name = "audio-speakers-bluetooth"
+		bluez5.profile = "off"
+		spa.object.id = "64"
+		factory.id = "15"
+		client.id = "46"
+		object.id = "59"
+		object.serial = "2304"
+	Profiles:
+		off: Off (sinks: 0, sources: 0, priority: 0, available: yes)
+		a2dp-sink: High Fidelity Playback (A2DP Sink, codec SBC) (sinks: 1, sources: 0, priority: 18, available: yes)
+		a2dp-sink-sbc_xq: High Fidelity Playback (A2DP Sink, codec SBC-XQ) (sinks: 1, sources: 0, priority: 17, available: yes)
+	Active Profile: a2dp-sink
+	Ports:
+		speaker-output: Speaker (type: Speaker, priority: 0, latency offset: 0 usec, available)
+			Properties:
+				port.type = "speaker"
+			Part of profile(s): a2dp-sink, a2dp-sink-sbc_xq

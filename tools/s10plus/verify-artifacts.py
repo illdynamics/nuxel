@@ -39,7 +39,8 @@ def verify(boot, rootfs):
     h=struct.unpack_from('<8s10I',b)
     magic,klen,kaddr,rlen,raddr,slen,saddr,tags,page,dlen,ver=h
     check(magic==b'ANDROID!' and page==2048 and slen==0,'not expected Android v1 Samsung boot format')
-    check(b'nuxel.device=s10plus' in b[:2048], 'not S10+ cmdline')
+    devices = [arg for arg in b[64:576].split(b"\0", 1)[0].split() if arg.startswith(b"nuxel.device=")]
+    check(devices in ([b"nuxel.device=beyond2lte"], [b"nuxel.device=s10plus"]), 'not S10+ cmdline')
     up=lambda n:(n+page-1)//page*page
     kernel=b[page:page+klen]; start=page+up(klen)
     ram=b[start:start+rlen]; dt=b[start+up(rlen):start+up(rlen)+dlen]

@@ -23,7 +23,11 @@ out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (
 
 items = set()
 for base in ('pwa/nuxel-home', 'pwa/nuxel-apps/settings',
-             'pwa/nuxel-apps/clock',
+             'pwa/nuxel-apps/clock', 'pwa/nuxel-apps/camera-gallery',
+             # Recorder is a first-party live app; without it a release deploy
+             # updates the bridge route but leaves the old cached JS on the
+             # handset.  Keep its full PWA tree in the live payload.
+             'pwa/nuxel-apps/recorder',
              'pwa/nuxel-apps/console', 'pwa/nuxel-apps/console-usb',
              'pwa/nuxel-apps/console-wifi', 'pwa/nuxel-apps/maps',
              'pwa/nuxel-apps/doom', 'pwa/nuxel-apps/firewall',
@@ -57,6 +61,7 @@ for _icon in (root / 'assets/nuxel-quicksettings-icon-pack').rglob('*'):
         items.add(_icon.relative_to(root).as_posix())
 items.update({
     'assets/nuxel-penguru-squad.png',
+    'assets/nuxel-fingerprint.png',
     # PERF15: native Performance Center executable, desktop entry, and its
     # launcher icon (installed to hicolor on-device via deploy-live targets).
     'apps/nuxel-performance-center/nuxel-performance-center',
@@ -130,6 +135,8 @@ items.update({
     'services/nuxel-incoming-call/nuxel-incoming-call-watch.service',
     'services/nuxel-bridge/src/display_lockd.py',
     'services/nuxel-bridge/src/fingerprint_provider.py',
+    'services/nuxel-bridge/src/fingerprint_events.py',
+    'services/nuxel-bridge/src/native_tee_backend.py',
     'services/nuxel-bridge/src/secret_service.py',
     'services/nuxel-bridge/src/keyring_api.py',
     'services/nuxel-zsh/nuxel-banner.sh',
@@ -140,6 +147,28 @@ items.update({
     'services/nuxel-remote-desktop/bin/nuxel-remote-desktop-ctl',
     'services/nuxel-remote-desktop/bin/nuxel-xrdp-session',
     'services/nuxel-remote-desktop/bin/nuxel-orientation-remote-sync',
+    # Native orientation / sensor-hub production stack.  These are installed
+    # by the rootfs builder and must also travel in the live payload so an
+    # in-place update cannot split the daemon from its policy/config/UI.
+    'services/nuxel-orientation/nuxel-orientationd',
+    'services/nuxel-orientation/nuxel_orientation/__init__.py',
+    'services/nuxel-orientation/nuxel_orientation/apply.py',
+    'services/nuxel-orientation/nuxel_orientation/policy.py',
+    'services/nuxel-orientation/nuxel_orientation/scopes.py',
+    'services/nuxel-orientation/nuxel_orientation/sensors.py',
+    'services/nuxel-orientation/nuxel_ssp_bridge.py',
+    'services/nuxel-orientation/nuxel_mcu_owner.py',
+    'services/nuxel-orientation/nuxel_mcu_supervisor.py',
+    'services/nuxel-orientation/nuxel_meif_framing.py',
+    # Native GNSS acquisition stack (zero Android userspace dependency).
+    'services/nuxel-gnss/src/nuxel_gnss_acquisition.py',
+    'services/nuxel-gnss/src/nuxel_gnss_transaction.py',
+    'services/nuxel-gnss/src/nuxel_gnss_runner.py',
+    'services/nuxel-orientation/systemd/nuxel-orientationd.service',
+    'services/nuxel-orientation/systemd/nuxel-ssp-bridge.service',
+    'configs/nuxel/orientation/orientation.json',
+    'configs/nuxel/orientation/app-defaults.json',
+    'configs/nuxel/orientation/orientation.schema.json',
     'services/nuxel-remote-desktop/config/xrdp.ini',
     'services/nuxel-remote-desktop/config/sesman.ini',
     'services/nuxel-remote-desktop/config/xorg.conf',
@@ -247,14 +276,24 @@ items.update({
     'services/nuxel-sound/nuxel_audio_outputs.py',
     'services/nuxel-sound/nuxel-soundctl',
     # PWNAGE-CAM (2026-11-14): camera userspace + FIMC-IS capture client.
+    'services/nuxel-software/nuxel-software',
+    'shell/config/org.gnome.Calls.desktop',
+    'services/nuxel-s10/bin/nuxel-camera-runtime',
+    'configs/nuxel/camera/runtime-approved.json',
+    'services/nuxel-s10/systemd/nuxel-camera-runtime.service',
+    'services/nuxel-s10/systemd/nuxel-camera-runtime.timer',
     'shell/nuxel-camera-native/nuxel_camera_native.py',
+    'shell/nuxel-camera-native/nuxel-gallery-launch',
+    'shell/nuxel-camera-native/org.nuxel.gallery-launch.policy',
+    'shell/nuxel-camera-native/50-nuxel-gallery-launch.rules',
+    'shell/nuxel-camera-native/install-mission14-gallery.sh',
+    'shell/nuxel-camera-portal/nuxel-camera-switch-role',
+    'shell/nuxel-camera-portal/systemd/nuxel-camera-switch@.service',
+    'shell/nuxel-camera-portal/polkit/50-nuxel-camera-switch.rules',
     'shell/nuxel-camera-native/org.nuxel.CameraNative.desktop',
     'shell/nuxel-camera-portal/nuxel_camera_portal.py',
     'shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service',
-    'shell/nuxel-camera-portal/nuxel_camera_portal_impl.py',
-    'shell/nuxel-camera-portal/xdg-desktop-portal/nuxel-camera.portal',
-    'shell/nuxel-camera-portal/dbus/org.freedesktop.impl.portal.desktop.nuxel-camera.service',
-    'shell/nuxel-camera-portal/systemd/nuxel-camera-portal-impl.service',
+    'assets/app-icons/128/nuxel-camera-appicon.png',
     'tools/s10plus/a33/nuxel-camera-diag.sh',
     # PERF20: native top bar + foreign-toplevel lock enforcement sources are
     # compiled on the phone by scripts/nuxel-deploy-live.py (retired cinema

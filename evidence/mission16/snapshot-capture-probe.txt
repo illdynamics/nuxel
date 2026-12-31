@@ -1,0 +1,46 @@
+Mission 16 — org.gnome.Snapshot (51.0, aarch64, flathub) independent capture probe
+==============================================================================
+Device: Samsung Galaxy S10+ beyond2lte, kernel 4.14.253-g73727632c863-dirty #18,
+boot 1bef27f4-7082-432f-bf22-0ccf4bd46220 (no reboot during mission).
+Launch path: Nuxel Bridge /api/v1/apps/exec target=org.gnome.Snapshot
+  argv: /usr/bin/flatpak run ... org.gnome.Snapshot (sandboxed; no device=all;
+  no host session bus; portal Camera API via xdg-desktop-portal).
+
+PHOTOGRAPH (Snapshot own shutter, touch injected at the on-screen shutter):
+  /home/nuxel/Pictures/Camera/Photo from 2026-12-24 01-37-20.382884.jpeg
+  size 761215 bytes
+  sha256 fe014507fd3a31563953a02ca81b9aa5c4babb906323b85cf205616817ef8909
+  Exif: software=org.gnome.Snapshot, model=Nuxel-Camera, orientation=upper-left
+  ffprobe: mjpeg 1920x1080 image2
+
+VIDEO + MICROPHONE (Snapshot Recording mode + shutter start/stop):
+  /home/nuxel/Videos/Camera/Recording from 2026-12-24 01-37-43.902221.mp4
+  size 1278426 bytes
+  ffprobe: video h264 1920x1080 7.86 s; audio mp3 44100 Hz mono 8.10 s;
+           format mov/mp4, duration 8.10 s
+  astats: Peak -37.49 dB, RMS -52.79 dB (real room microphone, not digital silence)
+
+Nuxel compatibility corrections required to reach this point (deployed):
+  1. tools/s10plus/a29/nuxel-home-layout.sh: user-dirs.dirs heredoc expanded
+     root's $HOME ("/root/Pictures") because the wayland session runs as root.
+     GLib get_user_special_dir returned /root/* for nuxel -> Flatpak's
+     xdg-pictures/Camera mount was absent and Snapshot's GStreamer save path was
+     empty ("No file name specified for writing").  Quoted the heredoc delimiter
+     + one-time repair for a file naming another user's home.
+  2. services/nuxel-bridge/src/api.py /apps/exec: exported the session user's
+     XDG_PICTURES_DIR/XDG_VIDEOS_DIR (and other standard XDG dirs) in the
+     systemd-run launch environment; Flatpak propagates them into the sandbox.
+  3. tools/s10plus/a45/nuxel-session.sh: after the user session bus exists, if
+     WirePlumber holds no connection on the CURRENT user bus (checked with
+     busctl --user list by PID), terminate it so the audio-session supervisor
+     relaunches it on the live bus.  Without this a nuxel-wayland restart left
+     wireplumber's portal-permissionstore dead
+     ("wp_portal_permissionstore_plugin_lookup: assertion 'conn' failed") and
+     Snapshot showed "No Camera Found" despite IsCameraPresent=true.
+
+Auxiliary test harness (not a product fix): the one-shot nuxel-touch-inject
+creates/destroys a /dev/uinput device; the destroy triggers evdev_release ->
+synchronize_rcu in phoc, which wedges the compositor on this kernel (TrustZone
+D-state threads starve the grace period).  A persistent INPUT_PROP_DIRECT touch
+device (tools/s10plus/a67/nuxel-touch-inject-persist.c) kept alive for the test
+session injects physical-pixel taps without unplugging it.

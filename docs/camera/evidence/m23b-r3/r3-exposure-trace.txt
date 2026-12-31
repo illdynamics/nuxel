@@ -1,0 +1,29 @@
+# M23B R3 — S5K4HA exposure investigation, 2026-12-29 (handset nuxel-s10)
+kernel: Linux WIN-CLIENT 4.14.253-g73727632c863-dirty #2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026 aarch64 GNU/Linux
+boot_id: cbfbe345-e691-4050-bc43-3ca294fb8821
+module installed: d9420550fdcc2eea678814b73de815631ac630ae1b8aad56e261247f1ae3e3fa  /lib/modules/4.14.253-g73727632c863-dirty/extra/s5k-cis.ko
+
+# Trace (instrumented s5k-cis module, dmesg R3_TRACE): V4L2 control writes reach
+# the sensor: readback after set matches, over the V4L2 CID 0x00980911 (exposure)
+# and 0x009e0903 (gain):
+#   ctrl=0x980911 val=912  -> post4ha 0202=0x390 (912) 0200=0x1220 0204=0x20
+#   ctrl=0x9e0903 val=128  -> post4ha 0204=0x80
+#   ctrl=0x980911 val=4    -> post4ha 0202=0x4
+#   ctrl=0x9e0903 val=512  -> post4ha 0204=0x200
+#   ctrl=0x980911 val=2369 -> post4ha 0202=0x941
+#   ctrl=0x980911 val=1000 -> post4ha 0202=0x3e8
+# group-hold 0x0104 always reads back 0 after the write cycle.
+# => control path + group hold + register write confirmed.
+
+# Sensor pixels remain at the 64-count pedestal (RAW10 register 0..1023):
+#   A00 default 3104x2326: mean 64.1, p50 64, p95 67, max 137, sat 0
+#   exp 4..2369 / gain 32..512: mean 64.0-64.5, p50 64; occasional single hot
+#   pixels only (max 1007 at exp1000/gain512, 29 pixels >200 of 7.2M).
+#   gain-only sweep at exp=2369: max 112->521, p90 65->68 (noise floor amplified)
+#   exposure-only sweep at gain=512: flat (mean 64.05..64.45)
+
+# KNOWN-GOOD COMPARATOR (same handset, same moment): S5K3J1 front_main and
+# S5K2L4 rear_main both ALSO read mean 64.1 / p50 64 and are flat to exposure
+# 2..1427 (3J1) and 1000..25232 (2L4). => the entire scene is dark; the
+# benchmark cannot discriminate "unresponsive sensor" from "no photons".
+# (ambient light sensor not streaming: Light 0 -1 -1)

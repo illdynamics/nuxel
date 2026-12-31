@@ -17,6 +17,8 @@ BINARIES=(
     '/usr/bin/python3', '/usr/libexec/phosh', '/usr/bin/phoc',
     '/usr/lib/systemd/systemd', '/sbin/init',
     '/usr/bin/nuxel-fb-phone',
+    # Follow the public entry points in both the staging directory and ext4.
+    '/usr/bin/nuxel-radiod', '/usr/bin/nuxel-radio-bridge', '/usr/bin/nuxel-ofono-bridge', '/usr/bin/nuxel-messages',
     # Current S10+ userspace (A34 TOUCHDOWN), compiled from repo sources by
     # images/s10plus/build-phone-rootfs-inside-fedora.sh in the arm64 container.
     '/usr/lib/nuxel/nuxel-wl-fb',
@@ -26,13 +28,15 @@ BINARIES=(
     '/usr/local/bin/nuxel-wl-snapshot',
     # A40/A44 socket-activated Home hardware monitor, built from repo source.
     '/usr/lib/nuxel/nuxel-metricsd',
+    # Native SSP loader and diagnostic tools, packaged but not auto-started.
+    '/usr/libexec/nuxel/nuxel_bbd_flash',
+    '/usr/libexec/nuxel/nuxel_bbd_download',
+    '/usr/libexec/nuxel/nuxel_bbd_host',
     # PWNAGE-31000: the pre-lockscreen controller invokes this exact absolute
     # path (mpv 0.40 + FFmpeg-free chain).  A fresh image must contain it.
     '/usr/bin/mpv',
 )
 FILES=(
-    '/etc/udev/rules.d/90-nuxel-beyond2lte.rules',
-    '/etc/nuxel/nuxel-beyond2lte.conf',
     '/etc/nuxel/input/buttons.json',
     '/etc/nuxel/input/button-fsm.json',
     '/etc/nuxel/buttons/reboot-gate.json',
@@ -74,9 +78,19 @@ FILES=(
     '/usr/libexec/nuxel/nuxel_orientation/policy.py',
     '/usr/libexec/nuxel/nuxel_orientation/sensors.py',
     '/usr/libexec/nuxel/nuxel_orientation/apply.py',
+    '/usr/libexec/nuxel/nuxel_orientation/scopes.py',
     '/etc/nuxel/orientation/orientation.json',
     '/etc/nuxel/orientation/orientation.schema.json',
+    '/etc/nuxel/orientation/app-defaults.json',
     '/etc/systemd/system/nuxel-orientationd.service',
+    '/usr/libexec/nuxel/nuxel-ssp-bridge',
+    '/usr/libexec/nuxel/nuxel_mcu_owner.py',
+    '/usr/libexec/nuxel/nuxel-mcu-supervisor',
+    '/etc/systemd/system/nuxel-ssp-bridge.service',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_bbd_tl.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_transport.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_lifecycle.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py',
     '/usr/share/nuxel/assets/nuxel-console-serial.png',
     '/usr/share/nuxel/assets/nuxel-console-usb.png',
     '/usr/share/nuxel/assets/nuxel-console-wlan.png',
@@ -85,6 +99,10 @@ FILES=(
     '/usr/local/bin/nuxel-interface-state',
     '/usr/lib/nuxel/nuxel-bridge/interface_state.py',
     '/etc/systemd/system/nuxel-bluetooth.service',
+    '/usr/lib/nuxel/nuxel-bluetooth-up',
+    '/usr/lib/nuxel/nuxel-bcm4375-patchram.py',
+    '/etc/nuxel/bluetooth/bluetooth.json',
+    '/etc/nuxel/bluetooth/main.conf.d/60-nuxel.conf',
     '/etc/systemd/system/nuxel-interface-state.service',
     '/etc/systemd/system/multi-user.target.wants/nuxel-interface-state.service',
     # PWNAGE-91000 firewall/permission surfaces: the bridge provider imports
@@ -106,6 +124,11 @@ FILES=(
 # packaged bytes with the checkout makes "latest source" an enforceable image
 # property instead of an assumption based on a successful copy command.
 SOURCE_PARITY = {
+    '/usr/lib/nuxel/nuxel-bridge/location_source_policy.py': 'services/nuxel-bridge/src/location_source_policy.py',
+    '/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config': 'services/nuxel-bridge/bin/nuxel-geoclue-source-config',
+    '/etc/systemd/system/nuxel-geoclue-source-config.service': 'services/nuxel-bridge/systemd/nuxel-geoclue-source-config.service',
+    '/etc/systemd/system/nuxel-geoclue-source-config.path': 'services/nuxel-bridge/systemd/nuxel-geoclue-source-config.path',
+    '/etc/systemd/system/geoclue.service.d/20-nuxel-source-policy.conf': 'services/nuxel-s10/systemd/geoclue.service.d/20-nuxel-source-policy.conf',
     '/usr/share/nuxel/pwa/nuxel-home/js/app.js': 'pwa/nuxel-home/js/app.js',
     '/usr/share/nuxel/pwa/nuxel-home/js/touch-keyboard.js': 'pwa/nuxel-home/js/touch-keyboard.js',
     '/usr/share/nuxel/pwa/nuxel-home/js/status-bar.js': 'pwa/nuxel-home/js/status-bar.js',
@@ -140,9 +163,21 @@ SOURCE_PARITY = {
     '/usr/libexec/nuxel/nuxel_orientation/policy.py': 'services/nuxel-orientation/nuxel_orientation/policy.py',
     '/usr/libexec/nuxel/nuxel_orientation/sensors.py': 'services/nuxel-orientation/nuxel_orientation/sensors.py',
     '/usr/libexec/nuxel/nuxel_orientation/apply.py': 'services/nuxel-orientation/nuxel_orientation/apply.py',
+    '/usr/libexec/nuxel/nuxel_orientation/scopes.py': 'services/nuxel-orientation/nuxel_orientation/scopes.py',
     '/etc/nuxel/orientation/orientation.json': 'configs/nuxel/orientation/orientation.json',
     '/etc/nuxel/orientation/orientation.schema.json': 'configs/nuxel/orientation/orientation.schema.json',
+    '/etc/nuxel/orientation/app-defaults.json': 'configs/nuxel/orientation/app-defaults.json',
     '/etc/systemd/system/nuxel-orientationd.service': 'services/nuxel-orientation/systemd/nuxel-orientationd.service',
+    '/usr/libexec/nuxel/nuxel-ssp-bridge': 'services/nuxel-orientation/nuxel_ssp_bridge.py',
+    '/usr/libexec/nuxel/nuxel_mcu_owner.py': 'services/nuxel-orientation/nuxel_mcu_owner.py',
+    '/usr/libexec/nuxel/nuxel-mcu-supervisor': 'services/nuxel-orientation/nuxel_mcu_supervisor.py',
+    '/etc/systemd/system/nuxel-ssp-bridge.service': 'services/nuxel-orientation/systemd/nuxel-ssp-bridge.service',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_bbd_tl.py': 'services/nuxel-gnss/src/nuxel_bbd_tl.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_transport.py': 'services/nuxel-gnss/src/nuxel_gnss_transport.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_lifecycle.py': 'services/nuxel-gnss/src/nuxel_gnss_lifecycle.py',
+    '/usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py': 'services/nuxel-gnss/src/nuxel_gnss_runner.py',
+    '/usr/share/nuxel/pwa/nuxel-apps/weather/js/weather.js': 'pwa/nuxel-apps/weather/js/weather.js',
+    '/usr/share/nuxel/pwa/nuxel-apps/weather/manifest.json': 'pwa/nuxel-apps/weather/manifest.json',
     '/usr/share/nuxel/assets/nuxel-applications-icon-pack/01-01_terminal.png': 'assets/nuxel-applications-icon-pack/01-01_terminal.png',
     '/usr/share/nuxel/assets/nuxel-quicksettings-icon-pack/01-wifi.png': 'assets/nuxel-quicksettings-icon-pack/01-wifi.png',
     '/usr/libexec/nuxel/nuxel-sound-cue': 'tools/s10plus/a33/nuxel-sound-cue.py',
@@ -166,6 +201,14 @@ SOURCE_PARITY = {
     '/usr/lib/nuxel/nuxel-bridge/interface_state.py': 'services/nuxel-bridge/src/interface_state.py',
     '/usr/lib/nuxel/nuxel-interface-state': 'services/nuxel-s10/bin/nuxel-interface-state',
     '/etc/systemd/system/nuxel-bluetooth.service': 'services/nuxel-s10/systemd/nuxel-bluetooth.service',
+    '/usr/lib/nuxel/nuxel-bluetooth-up': 'services/nuxel-s10/bin/nuxel-bluetooth-up',
+    '/usr/lib/nuxel/nuxel-bcm4375-patchram.py': 'services/nuxel-s10/bin/nuxel-bcm4375-patchram.py',
+    '/usr/lib/nuxel/nuxel-audio-session.sh': 'services/nuxel-s10/bin/nuxel-audio-session.sh',
+    '/usr/lib/nuxel/nuxel_audio_outputs.py': 'services/nuxel-sound/nuxel_audio_outputs.py',
+    '/usr/lib/nuxel/nuxel-bridge/hw_providers.py': 'services/nuxel-bridge/src/hw_providers.py',
+    '/etc/nuxel/bluetooth/bluetooth.json': 'configs/nuxel/bluetooth/bluetooth.json',
+    '/etc/nuxel/bluetooth/main.conf.d/60-nuxel.conf': 'configs/nuxel/bluetooth/main.conf.d/60-nuxel.conf',
+    '/usr/share/nuxel/pwa/nuxel-apps/settings/hardware-settings.js': 'pwa/nuxel-apps/settings/hardware-settings.js',
     '/etc/systemd/system/nuxel-interface-state.service': 'services/nuxel-s10/systemd/nuxel-interface-state.service',
     '/usr/share/nuxel/pwa/nuxel-home/js/desktop-layout.js': 'pwa/nuxel-home/js/desktop-layout.js',
     # PWNAGE-91000 firewall/permissions bytes must match the checkout exactly.
@@ -213,6 +256,7 @@ def read_staging(root, path):
                 changed=True
                 break
         if not changed:
+            if not p.exists(): raise FileNotFoundError(path)
             if not p.is_file(): raise ValueError('not a file: '+path)
             return p.read_bytes()
     raise ValueError('excessive symlink depth: '+path)
@@ -244,7 +288,29 @@ def read_ext4(fs, path):
     raise ValueError('excessive symlink depth: '+path)
 
 
-def validate(read):
+def validate_target(read, device):
+    board = 'beyond1lte' if device == 'beyond1ltexx' else 'beyond2lte'
+    profile = 's10plus' if device == 'beyond2lte' else device
+    status = read('/etc/nuxel/phone-runtime-status').decode().splitlines()
+    for key, value in [('NUXEL_DEVICE', device), ('NUXEL_CODENAME', board)]:
+        if [line for line in status if line.startswith(key + '=')] != [key + '=' + value]:
+            raise ValueError(f'wrong runtime target {key}, expected {value}')
+    base = pathlib.Path(__file__).resolve().parents[2] / 'device' / profile
+    for target in (f'/etc/udev/rules.d/90-nuxel-{board}.rules', f'/etc/nuxel/nuxel-{board}.conf',
+                   f'/etc/nuxel/device/{device}/deviceinfo'):
+        if read(target) != (base / pathlib.Path(target).name).read_bytes():
+            raise ValueError(f'incorrect device file {target}')
+    other = 'beyond2lte' if board == 'beyond1lte' else 'beyond1lte'
+    for path in (f'/etc/nuxel/nuxel-{other}.conf', f'/etc/udev/rules.d/90-nuxel-{other}.rules'):
+        try:
+            read(path)
+        except (KeyError, FileNotFoundError):
+            continue
+        raise ValueError('mixed Samsung profiles: ' + path)
+
+
+def validate(read, device):
+    validate_target(read, device)
     for p in BINARIES:
         b=read(p)
         if len(b)<64 or b[:4]!=b'\x7fELF' or b[4]!=2 or b[5]!=1 or struct.unpack_from('<H',b,18)[0]!=183:
@@ -266,12 +332,13 @@ def validate(read):
     status=read('/etc/nuxel/phone-runtime-status')
     for token in (b'BASE_OS=fedora-43-aarch64',b'INIT_SYSTEM=systemd',b'HARDWARE_BOOT_VERIFIED=false',b'DISPLAY_DRIVER_VERIFIED=false'):
         if token not in status:raise ValueError('incorrect runtime status '+repr(token))
-    print('PASS: Fedora RPM installed ARM64 phone binaries, systemd, Nuxel S10+ overlays')
+    print('PASS: Fedora ARM64 phone binaries, systemd, Nuxel overlays for', device)
     print('NOT VERIFIED: kernel, GPU/DRM, DTBO/hw-revision, touch or actual phone boot')
 
 
 def main():
     a=argparse.ArgumentParser()
+    a.add_argument("--device", choices=["beyond2lte", "beyond1ltexx"], default="beyond2lte")
     g=a.add_mutually_exclusive_group(required=True)
     g.add_argument('--staging',type=pathlib.Path)
     g.add_argument('--ext4',type=pathlib.Path)
@@ -280,13 +347,13 @@ def main():
         if args.staging:
             root=args.staging
             if (root/'etc/nuxel/device/g7power').exists():raise ValueError('G7Power overlay found')
-            validate(lambda p:read_staging(root,p))
+            validate(lambda p:read_staging(root,p), args.device)
         else:
             fs=Ext4(str(args.ext4))
             try:fs.resolve('/etc/nuxel/device/g7power')
             except KeyError:pass
             else:raise ValueError('G7Power overlay found')
-            validate(lambda p:read_ext4(fs,p))
+            validate(lambda p:read_ext4(fs,p), args.device)
     except (ValueError,KeyError,AssertionError,IndexError,FileNotFoundError) as e:
         print('FAIL: FEDORA PHONE RUNTIME NOT COMPLETE: '+str(e),file=sys.stderr)
         return 1

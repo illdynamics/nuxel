@@ -16,6 +16,7 @@ the UI shows honestly.  It never falls back to a raw socket protocol.
 from __future__ import annotations
 
 import os
+import re
 import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
@@ -62,7 +63,7 @@ def _validate_path(root: Path, raw: str) -> Path:
 def _props(obj) -> Dict[str, Any]:
     try:
         iface = dbus.Interface(obj, "org.freedesktop.DBus.Properties")
-        return {str(k): _plain(v) for k, v in dict(iface.GetAll(OBEX_TRANSFER)).items()}
+        return {str(k): _plain(v) for k, v in dict(iface.GetAll(OBEX_TRANSFER, timeout=5)).items()}
     except Exception:
         return {}
 
@@ -165,7 +166,7 @@ def send_files(root: Path, paths: List[str], address: str,
     if len(paths) > MAX_FILES:
         return {"success": False, "error": "too many files (max %d)" % MAX_FILES, "files": []}
     address = str(address or "").strip().upper()
-    if len(address) != 17 or address.count(":") != 5:
+    if not re.fullmatch(r"[0-9A-F]{2}(?::[0-9A-F]{2}){5}", address):
         return {"success": False, "error": "invalid Bluetooth address", "files": []}
     resolved = []
     try:
@@ -181,20 +182,29 @@ def send_files(root: Path, paths: List[str], address: str,
         return {"success": False, "error": "D-Bus bindings unavailable",
                 "error_code": "DBUS_UNAVAILABLE", "files": []}
 
+    targets = list_targets()
+    if not targets.get("success"):
+        return {"success": False, "error": targets.get("error", "BlueZ unavailable"),
+                "error_code": targets.get("error_code", "BLUEZ_UNAVAILABLE"), "files": []}
+    if not any(d["address"] == address for d in targets["devices"]):
+        return {"success": False, "error": "Bluetooth peer not found",
+                "error_code": "UNKNOWN_PEER", "files": []}
+
     try:
         # BlueZ's OBEX daemon is a SESSION-bus service on Fedora
         # (/usr/share/dbus-1/services/org.bluez.obex.service), while the BlueZ
         # adapter/device objects live on the system bus.  The bridge unit pins
         # DBUS_SESSION_BUS_ADDRESS to the Nuxel session bus; fall back to the
         # system bus for hosts that ship a system-wide obex service.
+        # Resolve the service before creating a session; never retry a
+        # potentially successful CreateSession on a second bus.
         try:
             bus = dbus.SessionBus()
+            client = dbus.Interface(bus.get_object(OBEX_BUS, "/org/bluez/obex"), OBEX_CLIENT)
         except Exception:
             bus = dbus.SystemBus()
-        # Activate org.bluez.obex through the bus; a missing daemon is an
-        # explicit error, not an invitation to implement OBEX ourselves.
-        client = dbus.Interface(bus.get_object(OBEX_BUS, "/org/bluez/obex"), OBEX_CLIENT)
-        session_path = client.CreateSession(address, {"Target": dbus.String("opp")})
+            client = dbus.Interface(bus.get_object(OBEX_BUS, "/org/bluez/obex"), OBEX_CLIENT)
+        session_path = client.CreateSession(address, {"Target": dbus.String("opp")}, timeout=30)
         session_path = str(session_path)
     except Exception as exc:
         return {"success": False, "error": "Bluetooth OBEX unavailable: %s" % exc,
@@ -204,10 +214,13 @@ def send_files(root: Path, paths: List[str], address: str,
     try:
         opp = dbus.Interface(bus.get_object(OBEX_BUS, session_path), OBEX_OPP)
         for p in resolved:
-            entry = {"path": str(p), "name": p.name, "size": p.stat().st_size,
+            entry = {"path": str(p), "name": p.name, "size": 0,
                      "status": "queued", "transferred": 0, "success": False}
             try:
-                transfer_path, props = opp.SendFile(str(p))
+                entry["size"] = p.stat().st_size
+                if entry["size"] > MAX_BYTES:
+                    raise ObexError("file exceeds size limit")
+                transfer_path, props = opp.SendFile(str(p), timeout=30)
                 transfer_path = str(transfer_path)
                 initial = {str(k): _plain(v) for k, v in dict(props).items()} if props else {}
                 final = _wait_transfer(bus, transfer_path, timeout)
@@ -229,7 +242,7 @@ def send_files(root: Path, paths: List[str], address: str,
             results.append(entry)
     finally:
         try:
-            client.RemoveSession(dbus.ObjectPath(session_path))
+            client.RemoveSession(dbus.ObjectPath(session_path), timeout=10)
         except Exception:
             pass
     ok = all(r.get("success") for r in results) and bool(results)

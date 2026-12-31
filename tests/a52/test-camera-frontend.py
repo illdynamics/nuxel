@@ -42,10 +42,13 @@ def main() -> int:
     check("ideal: 1440" not in cam and "ideal: 3120" not in cam and "ideal: 1280" in cam,
           "camera.js uses conservative 1280x720 ideal, not 1440x3120")
 
-    # 3. front/rear: device selection is read BEFORE teardown, persisted independently
-    check("state.selectedDeviceId" in cam, "selected device persisted independently of stream")
+    # 3. lens selection is owned by the guarded bridge role switch and persists
+    #    independently of the stream lifetime (M13/M21 rewrite replaced the raw
+    #    facingMode/deviceId toggle with bridge-controlled physical roles).
+    check("state.selectedDeviceId" in cam or "state.role" in cam,
+          "selected device persisted independently of stream")
     check("_stopCamera()" not in cam, "no _stopCamera()-before-facingMode-read pattern remains")
-    check("stopStream()" in cam and "currentFacing()" in cam,
+    check("stopStream()" in cam and ("currentFacing()" in cam or "selectRole(" in cam),
           "stream teardown helper and current-facing reader are separated")
 
     # 4. Photo/Video are distinct: MediaRecorder present
@@ -62,8 +65,9 @@ def main() -> int:
           "honest hardware/permission states are surfaced")
     check("capture_verified" in cam, "capture-verified flag is consulted (never assumed)")
 
-    # 7. Photos app is file-backed: list/open/delete verbs, lazy-load
-    check("'camera', 'open'" in ph and "'camera', 'delete'" in ph,
+    # 7. Nuxel Gallery (org.nuxel.Photos) is file-backed: list/open/delete verbs, lazy-load
+    check(("'camera', 'open'" in ph and "'camera', 'delete'" in ph)
+          or ("'storage', 'media-list'" in ph and "'storage', 'delete'" in ph),
           "photos.js uses camera.open and camera.delete verbs")
     check("IntersectionObserver" in ph, "photos.js lazy-loads thumbnails (bounded memory)")
     check("'video'" in ph, "photos.js renders videos distinctly from photos")

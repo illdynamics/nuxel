@@ -1,0 +1,12 @@
+timestamp_utc=20261215T205119Z
+run_directory=reports/pwn-nfc-final/20261215T205119Z
+host=Darwin infranux 24.6.0 Darwin Kernel Version 24.6.0: Tue Jul 21 20:51:05 PDT 2026; root:xnu-11417.140.69.711.44~1/RELEASE_ARM64_T6000 arm64
+branch=cs/pwn-nfc-final
+commit=f62e7457ad574248cf12fca28b01f57bbae644d1
+commit_subject=nfc: add native AF_NFC helper and dedicated Pixel HCE test pair
+adb:
+List of devices attached
+R58M75KDB2X            recovery usb:34603008X product:omni_beyond2lte model:Galaxy_S10_ device:beyond2lte transport_id:2
+
+ssh:
+ssh: connect to host 10.11.12.99 port 22: Operation timed out

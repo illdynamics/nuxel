@@ -16,6 +16,7 @@ import secrets
 import socket
 import stat
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -31,6 +32,18 @@ STATUS_SCHEMA = "nuxel.nfc-status/2"
 MAX_REQUEST = 16384
 # Bounded wait for the asynchronous s3fwrn5_i2c probe to create /dev/nfc0.
 KERNEL_NODE_WAIT_S = float(os.environ.get("NUXEL_NFC_NODE_WAIT_S", "4.0"))
+# NUXEL (intent 3): bounded enable/recovery policy.  The controller is brought
+# up once per enable and is never re-initialised in a tight loop:
+#   * at most NFC_ENABLE_RETRIES enable attempts per failure sequence,
+#   * a backoff of NFC_ENABLE_BACKOFF_S seconds between attempts,
+#   * a cooldown of NFC_STORM_COOLDOWN_S after the budget is exhausted, so a
+#     controller that keeps failing (or is absent) cannot spin the daemon or
+#     the kernel NCI state machine.
+# A successful enable resets the counters.  disable() also resets them so an
+# explicit user re-enable gets a fresh budget.
+NFC_ENABLE_RETRIES = int(os.environ.get("NUXEL_NFC_ENABLE_RETRIES", "2"))
+NFC_ENABLE_BACKOFF_S = float(os.environ.get("NUXEL_NFC_ENABLE_BACKOFF_S", "0.5"))
+NFC_STORM_COOLDOWN_S = float(os.environ.get("NUXEL_NFC_STORM_COOLDOWN_S", "5.0"))
 
 
 def _sha256_hex(data):
@@ -58,6 +71,27 @@ def _atomic_json(path, doc, mode=0o600):
             pass
 
 
+def _consume_once_grant(app_id):
+    """Atomically consume one-shot nfc permission via the canonical permD CLI."""
+    candidates = (
+        "/usr/bin/nuxel-permd.py",
+        "/usr/lib/nuxel/nuxel-permissions/nuxel-permd.py",
+    )
+    tool = next((x for x in candidates if os.path.isfile(x)), None)
+    if not tool:
+        return False, "nuxel-permd unavailable"
+    try:
+        proc = subprocess.run(
+            [sys.executable, tool, "check", str(app_id), "nfc"],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=3.0,
+            check=False)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return False, "nuxel-permd failed: %s" % exc
+    if proc.returncode == 0:
+        return True, "once-consumed"
+    return False, (proc.stdout + proc.stderr).decode("utf-8", "replace").strip()
+
+
 class NfcDaemon:
     def __init__(self, transport=None, root="/", state_path=None,
                  kernel=None):
@@ -76,6 +110,16 @@ class NfcDaemon:
         self.last_scan_finished = 0.0
         self.controller = None
         self._cancel = threading.Event()
+        # NUXEL: remember that a kernel NCI device was seen, so a re-enable
+        # after disable() re-attaches the kernel client instead of failing
+        # with NFC_DEVICE_MISSING while the device is still registered.
+        self._kernel_seen = kernel is not None
+        # NUXEL: enable/init state machine + bounded recovery budget.
+        self.init_state = "IDLE"          # IDLE | ATTEMPTING | READY | FAILED
+        self.enable_attempts = 0
+        self.enable_failures = 0
+        self._last_init_error = None
+        self._cooldown_until_mono = 0.0
         self._write_state()
 
     def _write_state(self):
@@ -94,13 +138,16 @@ class NfcDaemon:
             "write_requires_confirmation": True,
             "protocol": abi.PROTOCOL_NAME,
             "kernel_nci": self._kernel_present(),
+            "init_state": self.init_state,
+            "enable_attempts": self.enable_attempts,
+            "enable_failures": self.enable_failures,
         }
         _atomic_json(self.state_path, doc)
 
     def _kernel_present(self):
         if self.kernel is not None:
             return True
-        return KernelNci.present(abi.KERNEL_NCI_DEVICE)
+        return self._kernel_seen or KernelNci.present(abi.KERNEL_NCI_DEVICE)
 
     def _inventory(self):
         inv = inventory.inventory(self.root)
@@ -119,7 +166,8 @@ class NfcDaemon:
             "available": True,
             "pid": os.getpid(),
         }
-        inv["last_tag"] = self._public_tag()
+        # Status is ungated; do not expose tag contents via inventory/status.
+        inv["last_tag"] = None
         return inv
 
     def _public_tag(self):
@@ -136,9 +184,11 @@ class NfcDaemon:
                 "schema": STATUS_SCHEMA,
                 "state": self.state,
                 "supported": bool(kernel_ok or inv["vendor_transport_present"]),
+                "init_state": self.init_state,
                 "ready": self.state in ("READY", "TAG_PRESENT"),
                 "enabled": self.state in ("READY", "SCANNING", "TAG_PRESENT"),
-                "device_open": bool(kernel_ok or
+                "device_open": bool((self.kernel is not None and
+                                     getattr(self.kernel, "fd", -1) >= 0) or
                                     (self.transport is not None and self.transport.fd >= 0)),
                 "protocol": abi.PROTOCOL_NAME,
                 "protocol_verified": abi.PROTOCOL_VERIFIED,
@@ -154,6 +204,39 @@ class NfcDaemon:
             })
             return inv
 
+    def _init_budget_reset(self):
+        self.enable_attempts = 0
+        self.enable_failures = 0
+        self._cooldown_until_mono = 0.0
+
+    def _init_backoff_sleep(self):
+        """Backoff between enable attempts (monkeypatchable in tests)."""
+        if NFC_ENABLE_BACKOFF_S > 0:
+            time.sleep(NFC_ENABLE_BACKOFF_S)
+
+    def _init_blocked(self):
+        """Rate limit / circuit breaker for repeated enable failures.
+
+        Returns an error code when a new enable must be suppressed, else
+        None.  Preserves the first failure's code for the status surface.
+        """
+        now = time.monotonic()
+        if self.enable_failures >= NFC_ENABLE_RETRIES:
+            if now < self._cooldown_until_mono:
+                return "NFC_RECOVERY_COOLDOWN"
+            # cooldown elapsed: grant one fresh probe budget
+            self.enable_failures = 0
+            self.enable_attempts = 0
+        return None
+
+    def _init_record_failure(self, code=None):
+        self.init_state = "FAILED"
+        self._last_init_error = code
+        self.enable_failures += 1
+        self._cooldown_until_mono = (time.monotonic() + NFC_STORM_COOLDOWN_S
+                                     if self.enable_failures >= NFC_ENABLE_RETRIES
+                                     else 0.0)
+
     def _ensure_controller(self):
         # 1. Kernel NCI is the physical hardware path.  DEV_UP forces the
         #    controller through CORE_RESET/CORE_INIT inside the kernel.
@@ -167,8 +250,16 @@ class NfcDaemon:
                     break
                 time.sleep(0.1)
         if self.kernel is None and self._kernel_present():
-            self.kernel = KernelNci(abi.KERNEL_NCI_DEVICE)
+            # NUXEL: a disable() drops the kernel client object; keep the
+            # last one so a subsequent enable re-attaches the SAME device
+            # (and its already-up kernel state) instead of building a new
+            # client that would issue a duplicate CORE_RESET/CORE_INIT.
+            if getattr(self, "_last_kernel", None) is not None:
+                self.kernel = self._last_kernel
+            else:
+                self.kernel = KernelNci(abi.KERNEL_NCI_DEVICE)
         if self.kernel is not None:
+            self._last_kernel = self.kernel
             self.kernel.open()
             self.kernel.start_poll(timeout_s=2.0)
             return self.kernel
@@ -193,6 +284,18 @@ class NfcDaemon:
     def enable(self):
         with self.lock:
             if self.kernel is not None and self.state in ("READY", "TAG_PRESENT"):
+                # Re-arm discovery after a prior scan consumed the 4.14 kernel's
+                # one-shot target discovery event.  Keeping the persistent
+                # netlink owner means STOP_POLL/DEV_DOWN still run on disable.
+                try:
+                    if hasattr(self.kernel, "start_poll"):
+                        self.kernel.start_poll(timeout_s=2.0)
+                except KernelNciError as exc:
+                    self.state = "ERROR"
+                    self.last_error = "kernel:%s:%s" % (exc.code, exc)
+                    self._init_record_failure(exc.code)
+                    self._write_state()
+                    return self._error(exc.code, str(exc))
                 self.state = "READY"
                 self._write_state()
                 return self.status()
@@ -200,53 +303,102 @@ class NfcDaemon:
                 self.state = "READY"
                 self._write_state()
                 return self.status()
-            self.state = "STARTING"
-            self.last_error = None
+
+            # NUXEL: bounded, state-tracked init.  A failing controller is
+            # never re-initialised in a tight loop: at most
+            # NFC_ENABLE_RETRIES consecutive attempts, each separated by
+            # NFC_ENABLE_BACKOFF_S, then a NFC_STORM_COOLDOWN_S circuit break
+            # that suppresses further recovery until the cooldown passes.
+            # A successful enable resets the whole budget.
+            blocked = self._init_blocked()
+            if blocked is not None:
+                self.state = "ERROR"
+                self.last_error = "init:%s" % blocked
+                self._write_state()
+                return {
+                    "success": False, "schema": STATUS_SCHEMA,
+                    "state": self.state,
+                    "error": "NFC controller unavailable; recovery cooldown active",
+                    "error_code": blocked, "supported": True,
+                    "tag_test_supported": False, "uid": None,
+                }
+
+            last_code = "NFC_INIT_FAILED"
+            for attempt in range(1, NFC_ENABLE_RETRIES + 1):
+                self.init_state = "ATTEMPTING"
+                self.enable_attempts += 1
+                self.state = "STARTING"
+                self.last_error = None
+                self._write_state()
+                try:
+                    self._ensure_controller()
+                except TransportError as exc:
+                    last_code = exc.code
+                    self.last_error = "transport:%s:%s" % (exc.code, exc)
+                except KernelNciError as exc:
+                    last_code = exc.code
+                    self.last_error = "kernel:%s:%s" % (exc.code, exc)
+                except nci.NciError as exc:
+                    last_code = exc.code
+                    self.last_error = "protocol:%s:%s" % (exc.code, exc)
+                else:
+                    # success: a working controller clears the failure budget
+                    self._init_budget_reset()
+                    self.init_state = "READY"
+                    self.state = "READY"
+                    self._write_state()
+                    return self.status()
+
+                self.state = "ERROR"
+                self._init_record_failure(last_code)
+                self._write_state()
+                # Only a transient (kernel side) error is worth one in-place
+                # retry.  A protocol/transport refusal from the controller
+                # (BUSY, wrong state, explicit device error) is reported as-is
+                # instead of being hammered; a fresh attempt needs a new
+                # enable() after the cooldown.
+                if self.enable_failures < NFC_ENABLE_RETRIES and last_code in (
+                        "NFC_NETLINK_TIMEOUT", "NFC_RECOVERY_COOLDOWN"):
+                    self._init_backoff_sleep()
+                else:
+                    break
+
+            self.state = "ERROR"
             self._write_state()
-            try:
-                self._ensure_controller()
-            except TransportError as exc:
-                self.state = "ERROR"
-                self.last_error = "transport:%s:%s" % (exc.code, exc)
-                self._write_state()
-                return self._error(exc.code, str(exc))
-            except KernelNciError as exc:
-                self.state = "ERROR"
-                self.last_error = "kernel:%s:%s" % (exc.code, exc)
-                self._write_state()
-                return self._error(exc.code, str(exc))
-            except nci.NciError as exc:
-                self.state = "ERROR"
-                self.last_error = "protocol:%s:%s" % (exc.code, exc)
-                self._write_state()
-                return self._error(exc.code, str(exc))
-            self.state = "READY"
-            self._write_state()
-            return self.status()
+            return self._error(last_code, self.last_error or "NFC init failed")
 
     def disable(self):
         with self.lock:
             self._cancel.set()
+            cleanup_errors = []
             if self.kernel is not None:
                 try:
                     self.kernel.close()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    cleanup_errors.append(str(exc))
             if self.controller is not None:
                 try:
                     self.controller.send(nci.command(nci.GID_RF, 0x06, b"\x00"))
-                except Exception:
-                    pass
+                except Exception as exc:
+                    cleanup_errors.append(str(exc))
             if self.transport is not None:
                 try:
                     self.transport.close()
-                except Exception:
-                    pass
+                except Exception as exc:
+                    cleanup_errors.append(str(exc))
+            if self.kernel is not None:
+                self._last_kernel = self.kernel
             self.controller = None
             self.kernel = None
-            self.state = "OFF"
+            self.last_tag = None
+            self.state = "ERROR" if cleanup_errors else "OFF"
+            self.last_error = "NFC_DISABLE_FAILED" if cleanup_errors else None
+            self.init_state = "IDLE"
+            self._init_budget_reset()
             self._cancel.clear()
             self._write_state()
+            if cleanup_errors:
+                return self._error("NFC_DISABLE_FAILED", " | ".join(cleanup_errors))
             return self.status()
 
     def cancel(self):
@@ -266,8 +418,24 @@ class NfcDaemon:
         deadline = time.monotonic() + timeout_s
         targets = []
         while time.monotonic() < deadline:
-            time.sleep(settle)
-            targets = ctrl.targets(timeout_s=min(2.0, max(0.2, deadline - time.monotonic())))
+            if self._cancel.is_set():
+                self.last_error = "CANCELLED"
+                self.state = "READY"
+                self.last_scan_finished = time.time()
+                self._write_state()
+                return {"success": False, "schema": STATUS_SCHEMA,
+                        "state": "READY", "error": "scan cancelled",
+                        "error_code": "CANCELLED", "tag": None,
+                        "tag_test_supported": True}
+            time.sleep(min(settle, 0.25, max(0.0, deadline - time.monotonic())))
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                break
+            if self._cancel.is_set():
+                continue
+            targets = ctrl.targets(timeout_s=min(2.0, remaining))
+            if self._cancel.is_set():
+                continue
             if targets:
                 break
         if not targets:
@@ -279,18 +447,28 @@ class NfcDaemon:
                     "error": "no NFC target discovered within %.1fs" % timeout_s,
                     "error_code": "NO_TAG", "tag": None,
                     "tag_test_supported": True}
-        target = targets[0]
-        active = self.controller
-        if active is None:
-            active = nci.NciController(self.kernel)
-        active.set_target(target["target_index"],
-                          kernel_nci.protocol_from_mask(target.get("protocols")),
-                          target.get("uid"))
+        for target in targets:
+            try:
+                protocol = kernel_nci.protocol_from_mask(target.get("protocols"))
+                break
+            except KernelNciError:
+                continue
+        else:
+            raise KernelNciError("no supported target", "NFC_BAD_PROTOCOL")
+        # Re-bind the kernel client before any AF_NFC transaction.  The
+        # injected/first kernel object is the one that owns the persistent
+        # netlink socket; a separate native helper opens the raw socket for
+        # each command while the target remains activated in the kernel.
+        active = ctrl
+        if hasattr(active, "set_target"):
+            active.set_target(target["target_index"], protocol, target.get("uid"))
+        technology = "NFC-B" if protocol == kernel_nci.NFC_PROTO_ISO14443_B else "NFC-A"
+        kind = "ISO14443-B" if protocol == kernel_nci.NFC_PROTO_ISO14443_B else "ISO14443-A"
         tag = {
             "schema": "nuxel.nfc-tag/1",
             "detected_at": time.time(),
-            "technology": "NFC-A",
-            "protocol": "ISO14443-A",
+            "technology": technology,
+            "protocol": kind,
             "protocols_mask": target.get("protocols"),
             "activation_params_hex": target.get("uid") or "",
             "uid": target.get("uid"),
@@ -300,8 +478,70 @@ class NfcDaemon:
             "write_test_ready": False,
         }
         if read_ndef:
+            # ISO-DEP is not a Type-2 memory tag.  Its NDEF transport is
+            # type 4 and needs an application SELECT through AF_NFC; the
+            # dedicated Pixel HCE proof is handled by the external harness.
+            # Do not send MIFARE READ frames into an ISO-DEP activation.
+            if target.get("protocols", 0) & (
+                    kernel_nci.NFC_PROTO_ISO14443_MASK |
+                    kernel_nci.NFC_PROTO_ISO14443_B_MASK):
+                tag["ndef_error"] = "ISO_DEP_REQUIRES_APPLICATION_SELECT"
+                self.last_tag = tag
+                self.state = "TAG_PRESENT"
+                self.last_scan_finished = time.time()
+                self._write_state()
+                return {"success": True, "schema": STATUS_SCHEMA, "state": self.state,
+                        "tag": self._public_tag(), "tag_test_supported": True,
+                        "physical_verified": False,
+                        "note": "ISO-DEP target discovered; test AID exchange is separate"}
             try:
-                info, msg, err = nci.read_type2_ndef_info(active, timeout_s=1.5)
+                if hasattr(active, "open_session"):
+                    # One AF_NFC activation for the complete dynamic Type-2 read.
+                    session = active.open_session(timeout_s=1.5)
+                    try:
+                        cc = session.call(b"\x30\x03")
+                        if len(cc) < 16 or cc[0] != 0xE1:
+                            raise nci.NciError("not a Type 2 tag: CC magic 0x%02x" % (cc[0] if cc else 0), "TYPE2_NOT_NDEF")
+                        capacity = max(0, min(int(cc[2]) * 8, nci.TYPE2_MAX_MESSAGE))
+                        access = cc[3] if len(cc) > 3 else 0
+                        read_only = bool(access & 0x0F) or bool(access & 0xF0)
+                        info = nci.Type2TagInfo(capacity, writable=not read_only, read_only=read_only)
+                        blob = bytearray()
+                        pages_needed = max(1, (capacity + 3) // 4)
+                        for page in range(4, 4 + pages_needed):
+                            if self._cancel.is_set():
+                                raise nci.NciError("scan cancelled", "CANCELLED")
+                            chunk = session.call(bytes([0x30, page & 0xFF]))
+                            if len(chunk) < 4:
+                                raise nci.NciError("short READ at page %d" % page, "TYPE2_SHORT_READ")
+                            blob.extend(chunk[:4])
+                    finally:
+                        session.close()
+                    msg = None
+                    err = None
+                    i = 0
+                    while i < len(blob):
+                        t = blob[i]
+                        if t == 0x00:
+                            i += 1; continue
+                        if t == 0xFE:
+                            break
+                        if i + 1 >= len(blob):
+                            raise nci.NciError("truncated TLV", "TYPE2_MALFORMED")
+                        ln = blob[i+1]; i += 2
+                        if ln == 0xFF:
+                            if i + 2 > len(blob):
+                                raise nci.NciError("truncated long TLV", "TYPE2_MALFORMED")
+                            ln = int.from_bytes(blob[i:i+2], "big"); i += 2
+                        if i + ln > len(blob):
+                            raise nci.NciError("TLV length exceeds tag data", "TYPE2_MALFORMED")
+                        if t == 0x03:
+                            msg = bytes(blob[i:i+ln]); break
+                        i += ln
+                    if msg is None:
+                        err = "TYPE2_NO_NDEF"
+                else:
+                    info, msg, err = nci.read_type2_ndef_info(active, timeout_s=1.5)
                 tag["type2"] = {"capacity_bytes": info.capacity_bytes,
                                 "read_only": info.read_only,
                                 "writable": info.writable}
@@ -314,7 +554,7 @@ class NfcDaemon:
                 else:
                     tag["ndef"] = ndef.parse_message(msg)
                     tag["ndef_raw_sha256"] = _sha256_hex(msg)
-            except (nci.NciError, ndef.NdefError) as exc:
+            except (KernelNciError, nci.NciError, ndef.NdefError) as exc:
                 tag["ndef_error"] = getattr(exc, "code", "NDEF_ERROR") + ": " + str(exc)
         self.last_tag = tag
         self.state = "TAG_PRESENT"
@@ -339,6 +579,12 @@ class NfcDaemon:
             self.last_tag = None
             try:
                 if self.kernel is not None:
+                    # The 4.14 NCI core consumes its discovery event on the
+                    # first GET_TARGET dump.  Re-arm polling for every new
+                    # scan so consecutive taps work without recreating the
+                    # daemon; a failed poll is a real structured error.
+                    if hasattr(self.kernel, "start_poll"):
+                        self.kernel.start_poll(timeout_s=2.0)
                     return self._kernel_scan(timeout_s, read_ndef)
                 ctrl = self.controller
                 if ctrl is None:
@@ -481,7 +727,7 @@ class NfcDaemon:
     def clear(self):
         with self.lock:
             self.last_tag = None
-            self.state = "READY" if self.transport.fd >= 0 else "OFF"
+            self.state = "READY" if self.state in ("READY", "TAG_PRESENT") else self.state
             self._write_state()
             return {"success": True, "state": self.state}
 
@@ -492,7 +738,20 @@ class NfcDaemon:
         # Per-app authorization: the daemon runs as root and owns /dev/nfc0,
         # so the ONLY thing stopping any local app from reading the owner's
         # tags is this check against the shared permission store.
-        verdict = policy.authorize(app_id, verb)
+        # One-shot grants are consumed atomically only for tag verbs, never
+        # for status/enable/disable or clear/cancel.  The canonical permD CLI
+        # owns the store lock and records the one-time consumption.
+        consume = False
+        if verb in ("scan", "test-tag", "read", "read-tag", "write", "write-tag"):
+            verdict = policy.authorize(app_id, verb, consume_once=True)
+            if verdict.get("allowed") and verdict.get("source") == "one-shot":
+                consume = True
+        else:
+            verdict = policy.authorize(app_id, verb)
+        if verdict.get("allowed") and consume:
+            ok, detail = _consume_once_grant(app_id)
+            if not ok:
+                verdict = {"allowed": False, "reason": detail, "source": "once-consume"}
         if not verdict.get("allowed"):
             return {"success": False, "error": "nfc_permission_denied",
                     "error_code": "EPERM", "app_id": app_id,
@@ -561,6 +820,7 @@ def serve(socket_path=None):
                 if _peer_uid(conn) != 0:
                     conn.sendall(b'{"success":false,"error":"permission_denied","error_code":"EPERM"}\n')
                     continue
+                conn.settimeout(5.0)
                 raw = b""
                 while not raw.endswith(b"\n") and len(raw) <= MAX_REQUEST:
                     chunk = conn.recv(4096)
@@ -572,6 +832,8 @@ def serve(socket_path=None):
                     continue
                 try:
                     req = json.loads(raw.decode("utf-8"))
+                    if not isinstance(req, dict):
+                        raise ValueError("request must be an object")
                     verb = str(req.get("verb", ""))
                     app_id = req.get("app_id")
                     params = req.get("params") or {}
@@ -587,6 +849,9 @@ def serve(socket_path=None):
                     traceback.print_exc()
                     out = {"success": False, "error": str(exc), "error_code": "EINTERNAL"}
                 conn.sendall(json.dumps(out, sort_keys=True).encode() + b"\n")
+            except (OSError, socket.timeout):
+                # A disconnected/idle client must not kill the service.
+                pass
             finally:
                 conn.close()
     finally:
@@ -686,7 +951,7 @@ def main(argv=None):
                                   "read_ndef": not args.no_ndef},
                          timeout_s=args.timeout + 8, app_id=args.app_id)
         elif args.cmd == "read":
-            out = client("read")
+            out = client("read", app_id=args.app_id)
         elif args.cmd == "write":
             out = client("write", {"confirm": bool(args.confirm),
                                    "kind": args.kind, "value": args.value,
@@ -697,7 +962,8 @@ def main(argv=None):
         out = inventory.inventory()
         out["service"] = {"available": False, "state": "OFF",
                           "reason": "nuxel-nfcd is not running"}
-        out["success"] = True
+        out["success"] = args.cmd in (None, "status", "inventory")
+        out["error_code"] = "SERVICE_UNAVAILABLE"
         out["schema"] = STATUS_SCHEMA
     print(json.dumps(out, indent=2, sort_keys=True))
     return 0 if out.get("success", True) else 1

@@ -1,0 +1,19 @@
+{
+  "boot": "88f0728b-1744-4c4e-bef5-2b2ae0afbc0d",
+  "entry": "8703713f",
+  "recovery": "95b02664",
+  "isp": "f120071e",
+  "video": "f8cf5ba5",
+  "mode_switch": "894d376b",
+  "reference": "bde72f56",
+  "front_sources": "d892a4f2",
+  "gates": {
+    "G1": "prior PASS, affected native paths checked, exit verification pending",
+    "G2": "PASS",
+    "G3": "PASS",
+    "G4": "PASS",
+    "G5": "waiting for owner keyring setup",
+    "G6": "five sensor sweep complete, Chrome and exit pending"
+  },
+  "restoration_pending": ["R11 timeout override", "diagnostic browser and helper cleanup", "lock"]
+}

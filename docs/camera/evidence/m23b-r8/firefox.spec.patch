@@ -1,0 +1,9 @@
+--- a/firefox.spec
++++ b/firefox.spec
+@@ -193 +193 @@
+-Release:        1%{?dist}
++Release:        1%{?dist}.nuxel.r8.1
+@@ -267,0 +268 @@
++Patch923:        firefox-stop-candidate.patch
+@@ -556,0 +558 @@
++%patch -P923 -p1

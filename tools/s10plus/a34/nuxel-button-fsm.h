@@ -258,6 +258,34 @@ typedef struct { const char *id; const char *label; const char *action; int trig
 /* Mirror of power_menu.entries in configs/nuxel/input/button-fsm.json. The
  * offline test compares this table with the JSON entry-by-entry, so the menu the
  * daemon shows cannot silently differ from the menu the spec documents. */
+#ifdef NUXEL_PAGED_MENU
+static const nuxel_fsm_menu_entry nuxel_fsm_menu[] = {
+  /* A34 TOUCHDOWN: the owner explicitly asked for a Cancel entry.  It is first
+   * so the safest choice is the initial selection; menu-close is an internal
+   * action, never a reboot path. */
+  { "cancel",        "Cancel",            "menu-close",            1, NULL },
+  { "lock-screen",   "Lock Screen",       "lock",                  1, NULL },
+  { "reload-launcher","Reload Launcher",  "reload-launcher",       1, NULL },
+  { "restart",       "Reboot",            "systemctl-reboot",      1, "reboot-gate-refused" },
+  { "power-off",     "Power Off",         "systemctl-poweroff",    1, "reboot-gate-refused" },
+  { "advanced",      "Advanced",          "menu-advanced",         1, NULL },
+  { "main",          "Main Menu",         "menu-main",             1, NULL },
+  { "screenshot",    "Take screenshot",   "screenshot",            1, NULL },
+  { "suspend",       "Suspend",           "systemctl-suspend",     1, NULL },
+  { "reboot-verbose","Reboot Verbose",    "reboot-verbose",        1, "reboot-gate-refused" },
+  { "reboot-safe-mode","Safe Mode",       "reboot-safe-mode",      1, "reboot-gate-refused" },
+  { "reboot-diag",   "Reboot Diag",       "reboot-diag",           1, "reboot-gate-refused" },
+  { "reboot-debug",  "Reboot Debug",      "reboot-debug",          1, "reboot-gate-refused" },
+  /* Browser-style controls deliberately live here, not in a long-press menu
+   * on the wallpaper.  They operate only on the foreground PWA; Reload
+   * launcher is explicit and never terminates the launcher process. */
+  { "back",          "Back",              "back",                  1, NULL },
+  { "forward",       "Forward",           "forward",               1, NULL },
+  { "stop",          "Stop loading",      "stop",                  1, NULL },
+  { "recovery",      "Recovery (Samsung)","enter-recovery",        0, "NO_FLASH_INVARIANT" },
+  { "download-mode", "Download Mode (Odin)","enter-download-mode", 0, "NO_FLASH_INVARIANT" }
+};
+#else
 static const nuxel_fsm_menu_entry nuxel_fsm_menu[] = {
   /* A34 TOUCHDOWN: the owner explicitly asked for a Cancel entry.  It is first
    * so the safest choice is the initial selection; menu-close is an internal
@@ -281,7 +309,40 @@ static const nuxel_fsm_menu_entry nuxel_fsm_menu[] = {
   { "recovery",      "Recovery (Samsung)","enter-recovery",        0, "NO_FLASH_INVARIANT" },
   { "download-mode", "Download Mode (Odin)","enter-download-mode", 0, "NO_FLASH_INVARIANT" }
 };
+#endif
 static const int nuxel_fsm_menu_count = (int)(sizeof(nuxel_fsm_menu) / sizeof(nuxel_fsm_menu[0]));
+
+/* Keep the legacy simulator's flat table. The native overlay uses contiguous
+ * pages, with a safe first choice on each page. */
+#ifdef NUXEL_PAGED_MENU
+#define NUXEL_MAIN_ROWS 6
+#else
+#define NUXEL_MAIN_ROWS nuxel_fsm_menu_count
+#endif
+
+static int menu_start(int index) {
+  return index < NUXEL_MAIN_ROWS ? 0 : NUXEL_MAIN_ROWS;
+}
+
+static int menu_size(int index) {
+  return index < NUXEL_MAIN_ROWS ? NUXEL_MAIN_ROWS : nuxel_fsm_menu_count - NUXEL_MAIN_ROWS;
+}
+
+static void menu_open_main(nuxel_fsm *f, int64_t now) {
+  /* No deferred shortcut or held volume repeat may outlive menu entry. */
+  f->power_pending_double_armed = f->power_double_deferring = 0;
+  f->vol_held = f->chord_armed = f->chord_step_pending = 0;
+  f->menu_open = 1;
+  f->menu_index = 0;
+  f->menu_last_activity_ms = now;
+}
+
+static void menu_move(nuxel_fsm *f, int delta, int64_t now) {
+  int start = menu_start(f->menu_index), count = menu_size(f->menu_index);
+  f->menu_index = start + (f->menu_index - start + count + delta) % count;
+  f->menu_last_activity_ms = now;
+}
+
 
 /* ------------------------------------------------------------------- reboot gate
  * Returns 1 when the action may execute, 0 when it must be refused, and writes a
@@ -338,7 +399,7 @@ static int nuxel_fsm_feed(nuxel_fsm *f, const nuxel_fsm_cfg *c,
   /* ---- volume hold: chord > long press (panel) > key-repeat volume --------
    * A Chord in progress keeps the volume class completely quiet, because the
    * chord outranks every single-key class (see ARBITRATION in the spec). */
-  if (f->vol_held && e->kind == NUXEL_FSM_EV_TICK && !f->chord_armed) {
+  if (!f->menu_open && f->vol_held && e->kind == NUXEL_FSM_EV_TICK && !f->chord_armed) {
     if (f->vol_repeat_mode) {
       /* A32 cadence, kept for an owner remap / volume_repeat_enabled=1:
        * 400 ms delay, then every 250 ms. */
@@ -424,16 +485,14 @@ static int nuxel_fsm_feed(nuxel_fsm *f, const nuxel_fsm_cfg *c,
             f->menu_last_activity_ms = e->t_ms;
             EMIT("menu-close");
           } else if (!strcmp(c->power_long, "power-menu")) {
-            f->menu_open = 1;
-            f->menu_index = 0;
-            f->menu_last_activity_ms = e->t_ms;
+            menu_open_main(f, e->t_ms);
             EMIT("menu-open");
           } else {
             EMIT(c->power_long);
           }
         }
       }
-      if (e->value == 0) {
+      if (e->value == 0 && f->power_down) {
         int64_t held = e->t_ms - f->power_down_ms;
         int chord_was_armed = f->chord_armed;
         f->power_down = 0;
@@ -463,7 +522,10 @@ static int nuxel_fsm_feed(nuxel_fsm *f, const nuxel_fsm_cfg *c,
           } else if (f->menu_open) {
             const nuxel_fsm_menu_entry *m = &nuxel_fsm_menu[f->menu_index];
             f->menu_last_activity_ms = e->t_ms;
-            if (m->trigger_allowed) {
+            if (!strcmp(m->action, "menu-advanced") || !strcmp(m->action, "menu-main")) {
+              f->menu_index = menu_start(f->menu_index) ? 0 : NUXEL_MAIN_ROWS;
+              EMIT("menu-open");
+            } else if (m->trigger_allowed) {
               /* The FSM names the decision; the daemon dispatches it. A refused
                  entry still publishes why it was refused - that refusal is the
                  observable proof for the Recovery / Download-Mode entries. */
@@ -490,9 +552,8 @@ static int nuxel_fsm_feed(nuxel_fsm *f, const nuxel_fsm_cfg *c,
     else if (e->code == NUXEL_FSM_KEY_VOLUMEUP || e->code == NUXEL_FSM_KEY_VOLUMEDOWN) {
       int dir = (e->code == NUXEL_FSM_KEY_VOLUMEUP) ? +1 : -1;
       if (e->value == 1) {
-        if (f->menu_open && !f->power_down) {
-          f->menu_index = (f->menu_index + (dir > 0 ? -1 : 1) + nuxel_fsm_menu_count) % nuxel_fsm_menu_count;
-          f->menu_last_activity_ms = e->t_ms;
+        if (f->menu_open) {
+          menu_move(f, -dir, e->t_ms);
           EMIT(dir > 0 ? "menu-move-up" : "menu-move-down");
         } else if (f->power_down) {
           /* Power is held: this is the Power+Volume chord, NOT a volume press.
@@ -598,9 +659,7 @@ static int nuxel_fsm_feed(nuxel_fsm *f, const nuxel_fsm_cfg *c,
         f->menu_last_activity_ms = e->t_ms;
         EMIT("menu-close");
       } else if (!strcmp(c->power_long, "power-menu")) {
-        f->menu_open = 1;
-        f->menu_index = 0;
-        f->menu_last_activity_ms = e->t_ms;
+        menu_open_main(f, e->t_ms);
         EMIT("menu-open");
       } else {
         EMIT(c->power_long);

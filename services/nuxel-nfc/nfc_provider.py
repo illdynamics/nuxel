@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 import os
 import socket
+import time
 from typing import Any, Dict, Optional
 
 SCHEMA = "nuxel.nfc-status/2"
@@ -38,8 +39,9 @@ def _rpc(verb: str, params: Optional[Dict[str, Any]] = None,
          timeout_s: float = 5.0,
          app_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
     s = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-    s.settimeout(timeout_s)
     try:
+        deadline = time.monotonic() + timeout_s
+        s.settimeout(timeout_s)
         s.connect(SOCKET_PATH)
         request = {"verb": verb, "params": params or {}}
         if app_id:
@@ -49,11 +51,17 @@ def _rpc(verb: str, params: Optional[Dict[str, Any]] = None,
         s.sendall((json.dumps(request) + "\n").encode())
         buf = b""
         while not buf.endswith(b"\n"):
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return None
+            s.settimeout(remaining)
             chunk = s.recv(65536)
             if not chunk:
                 break
             buf += chunk
-        if not buf:
+            if len(buf) > 1024 * 1024:
+                return None
+        if not buf.endswith(b"\n"):
             return None
         out = json.loads(buf.decode("utf-8"))
         return out if isinstance(out, dict) else None
@@ -148,7 +156,11 @@ class NfcProvider:
             return st
         # Persist only a state the controller actually accepted.  A failed
         # enable must not silently become the next boot's desired state.
-        if persist and out.get("success") is not False:
+        if out.get("success") is not False and (
+                out.get("success") is not True or out.get("enabled") is not bool(enabled)):
+            return {"success": False, "error_code": "NFC_STATE_UNCONFIRMED",
+                    "error": "daemon did not confirm requested state"}
+        if persist and out.get("success") is True:
             try:
                 import interface_state
                 interface_state.set_desired(
@@ -255,6 +267,12 @@ def _handle_inner(p, verb, params, app_id):
         except (TypeError, ValueError):
             timeout = 10.0
         return p.test_tag(timeout, bool(params.get("read_ndef", True)))
+    if verb == "cancel":
+        out = _rpc("cancel", {}, timeout_s=3.0, app_id=app_id)
+        if out is None:
+            return {"success": False, "error": "nfc_service_unavailable",
+                    "error_code": "SERVICE_UNAVAILABLE"}
+        return out
     if verb in ("read", "last-tag"):
         return p.read_last()
     if verb in ("write", "write-tag"):

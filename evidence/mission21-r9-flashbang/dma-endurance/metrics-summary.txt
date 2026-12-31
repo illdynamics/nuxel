@@ -1,0 +1,12 @@
+# DMA-BUF endurance metrics summary (from metrics.txt, 10 s sampling, n=61)
+# Parsed from /root/m21-r8-endurance-dma-20261227T112638/metrics.txt on device.
+samples=61
+engine_cpu_pct_of_one_core min=33.2 max=35.3 avg=34.2
+engine_rss_kb first=128340 last=129660
+engine_fds first=59 last=59 (no growth)
+max_thermal_mc=58000 (~58 C)
+mem_available_kb min=5876820 max=5897980 (stable)
+gpu_utilization avg=51.8 max=64
+consumer result: requested=36500 received=36500 eos=1 dma=36500 memfd=0 other=0 empty=0 delivered_fps=59.406 max_gap_ms=60.923 p95_gap_ms=24.979 elapsed=614.718
+reacquire: rc=0 requested=60 received=60 eos=1 dma=60 memfd=0 delivered_fps=60.058 max_gap_ms=26.222 p95=25.691
+post-idle CSIS: all four suspended (verified after reacquire idle window at 11:38)

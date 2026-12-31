@@ -15,15 +15,15 @@
 # supported by this wrapper.
 #
 # Usage:
-#   bash boot/s10plus/flash-heimdall.sh --device s10plus \
+#   bash boot/s10plus/flash-heimdall.sh --device beyond2lte \
 #       --pit-text docs/s10plus-device-pit-2026-10-14.txt \
 #       --board-rev 26 --image-overlay "BEYOND2LTE EUR OPEN 26" \
 #       --verified-block-bytes 4096 \
-#       --boot  build/out/s10plus/nuxel-beyond2lte-boot-merged-fixed.img \
-#       --rootfs build/out/s10plus/nuxel-beyond2lte-rootfs-diagnostic-fixed.img
+#       --boot  build/out/beyond2lte/nuxel-beyond2lte-boot-merged-fixed.img \
+#       --rootfs build/out/beyond2lte/nuxel-beyond2lte-rootfs-diagnostic-fixed.img
 #
 # Options:
-#   --device s10plus             REQUIRED (any other key is refused)
+#   --device beyond2lte             REQUIRED (any other key is refused)
 #   --boot <img>                 v1 boot.img to flash to BOOT
 #   --rootfs <img>               rootfs image to flash to USERDATA (DESTRUCTIVE)
 #   --pit-text <file>            text from heimdall print-pit (preflight)
@@ -80,10 +80,10 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
-[ "${DEVICE_KEY}" = "s10plus" ] || { err "--device s10plus is required (got '${DEVICE_KEY}')."; exit 1; }
+[ "${DEVICE_KEY}" = "s10plus" ] || [ "${DEVICE_KEY}" = "beyond2lte" ] || { err "--device beyond2lte is required (got '${DEVICE_KEY}')."; exit 1; }
 # shellcheck source=tools/nuxel-device-select.sh
 source "${NUXEL_ROOT}/tools/nuxel-device-select.sh" --device "${DEVICE_KEY}"
-[ "${NUXEL_DEVICE_KEY}" = "s10plus" ] || { err "device key mismatch"; exit 1; }
+[ "${NUXEL_DEVICE_KEY}" = "beyond2lte" ] || { err "device key mismatch"; exit 1; }
 
 [ -n "${BOOT_IMG}" ] || [ -n "${ROOTFS_IMG}" ] || { err "give at least --boot or --rootfs"; exit 1; }
 [ -z "${BOOT_IMG}" ]   || [ -f "${BOOT_IMG}" ]   || { err "boot image not found: ${BOOT_IMG}"; exit 1; }

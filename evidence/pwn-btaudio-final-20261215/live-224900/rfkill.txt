@@ -1,0 +1,6 @@
+1: bcm43xx Bluetooth: Bluetooth
+	Soft blocked: no
+	Hard blocked: no
+4: hci0: Bluetooth
+	Soft blocked: no
+	Hard blocked: no

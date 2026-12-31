@@ -62,3 +62,7 @@ FIRST_FRAME_VERIFIED = NOT PASS. Firmware, sensor init, sensor format
 negotiation and buffer queueing are all verified live. The vendor ISP ischain
 streaming is a kernel-crashing dead-end. Strategy B kernel-driver port + flash
 is the remaining bounded path, developed offline to avoid further live crashes.
+
+## Mission 22 status (2026-12-26)
+
+The isolated `cs/pwn-cam-m22` branch contains a default-off Samsung S5K2L4 4032×2268 at 60 FPS RAW candidate. It has passed only offline table/timing/runtime tests. No physical or application acceptance is claimed. See `docs/camera/mission22-maximum-capabilities-acceptance.md` and `docs/camera/mission22-capability-matrix.json`. Status: **MISSION_22_BLOCKED**.

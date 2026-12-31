@@ -1,0 +1,13 @@
+boot=8959c560-ed78-444c-b049-83018e41d111 isp=1068098acb20fc528fa99b6b35d53ad826907ae3ded75180b927c9a903b5d07a bridge_api=ce9ba5d1a32da6b66fad6c6b9e822de6e20a788ff4590fa772051beed654baf0 start=2026-12-27T12:32:19+01:00
+cycle 1: rid=8f70f04ef6e74088b43f6d38e9d5b266 part=nuxel-20261227T113220Z-8f70f04ef6.mp4.part growth=1033327 bytes/4s
+cycle 1: clip=nuxel-20261227T113220Z-8f70f04ef6.mp4 dur=12.650667 streams=[stream,h264,video,1080,1920;stream,aac,audio,48000,2;] vol=[[Parsed_volumedetect_0 @ 0x7f94002e50] mean_volume: -35.4 dB [Parsed_volumedetect_0 @ 0x7f94002e50] max_volume: -16.8 dB ] decode_err_lines=0
+cycle 2: rid=5994d35cb5084895ac886ef18efb06cc part=nuxel-20261227T113242Z-5994d35cb5.mp4.part growth=1020964 bytes/4s
+cycle 2: clip=nuxel-20261227T113242Z-5994d35cb5.mp4 dur=12.650667 streams=[stream,h264,video,1080,1920;stream,aac,audio,48000,2;] vol=[[Parsed_volumedetect_0 @ 0x7f84002e50] mean_volume: -34.8 dB [Parsed_volumedetect_0 @ 0x7f84002e50] max_volume: -16.9 dB ] decode_err_lines=0
+cycle 3: rid=220ca0646f234ffe8b0d63d19b3910a4 part=nuxel-20261227T113303Z-220ca0646f.mp4.part growth=866483 bytes/4s
+cycle 3: clip=nuxel-20261227T113303Z-220ca0646f.mp4 dur=12.629333 streams=[stream,h264,video,1080,1920;stream,aac,audio,48000,2;] vol=[[Parsed_volumedetect_0 @ 0x7f7c002e50] mean_volume: -34.3 dB [Parsed_volumedetect_0 @ 0x7f7c002e50] max_volume: -17.2 dB ] decode_err_lines=0
+cycle 4: rid=e21ad1a6298a49c387e0cab8a3a90c0b part=nuxel-20261227T113324Z-e21ad1a629.mp4.part growth=830569 bytes/4s
+cycle 4: clip=nuxel-20261227T113324Z-e21ad1a629.mp4 dur=12.672000 streams=[stream,h264,video,1080,1920;stream,aac,audio,48000,2;] vol=[[Parsed_volumedetect_0 @ 0x7f98002e50] mean_volume: -34.1 dB [Parsed_volumedetect_0 @ 0x7f98002e50] max_volume: -16.9 dB ] decode_err_lines=0
+cycle 5: rid=e28f281121654df1abcff3069c5939d0 part=nuxel-20261227T113346Z-e28f281121.mp4.part growth=1117585 bytes/4s
+cycle 5: clip=nuxel-20261227T113346Z-e28f281121.mp4 dur=12.608000 streams=[stream,h264,video,1080,1920;stream,aac,audio,48000,2;] vol=[[Parsed_volumedetect_0 @ 0x7f74002e50] mean_volume: -35.7 dB [Parsed_volumedetect_0 @ 0x7f74002e50] max_volume: -17.2 dB ] decode_err_lines=0
+after: camlinks=0 csis_active=0
+PASS: 5 CameraPWA REST recording cycles

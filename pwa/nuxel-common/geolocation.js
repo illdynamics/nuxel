@@ -63,11 +63,13 @@
     function classifySource(raw, explicitGnss) {
         var source = String((raw && raw.source) || '').toLowerCase();
         var kind = String((raw && raw.kind) || '').toLowerCase();
+        // Network evidence wins over contradictory satellite flags.
+        var networkSource = /network|wifi|wi-fi|geoip|(?:^|_)ip(?:_|$)|cell/.test(source);
+        if (networkSource || kind === 'network' || (raw && raw.network === true)) {
+            return { source: networkSource ? source : 'network', kind: 'network', gnss: false, network: true };
+        }
         var gnss = explicitGnss === true || source === 'gnss' || kind === 'satellite';
         if (gnss) return { source: 'gnss', kind: 'satellite', gnss: true, network: false };
-        if (/network|wifi|wi-fi|ip|cell/.test(source) || kind === 'network') {
-            return { source: source || 'network', kind: 'network', gnss: false, network: true };
-        }
         if (source) return { source: source, kind: kind || 'unknown', gnss: false, network: false };
         return { source: 'geoclue_unknown', kind: 'unknown', gnss: false, network: false };
     }

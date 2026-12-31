@@ -20,7 +20,7 @@ function check(name, cond, extra) {
 // Include the top-level nuxelPerfDiag helper the QuickSettings class calls
 // (defined just above the class).  Extracting only the class used to leave it
 // undefined in this sandbox once PERF diagnostics were added to the panel.
-const classSrc = SRC.slice(SRC.indexOf('function nuxelPerfDiag'), SRC.lastIndexOf('document.addEventListener'));
+const classSrc = SRC.slice(SRC.indexOf('function nuxelPerfDiag'), SRC.indexOf('\ndocument.addEventListener'));
 
 function loadWithBridge(phoneStatus) {
   const wifi = {

@@ -1,0 +1,151 @@
+# /etc/systemd/system/nuxel-bluetooth.service
+[Unit]
+Description=Nuxel BCM4375 Bluetooth HCI bring-up (patchram + H4 attach)
+After=systemd-modules-load.service local-fs.target
+Before=bluetooth.service
+# No Wants=bluetooth.service: BlueZ is on-demand and nuxel-interface-state
+# restores the owner's persisted ON/OFF choice.  Attaching HCI here keeps the
+# controller available without powering a default-off radio every boot.
+ConditionPathExists=/dev/ttySAC1
+ConditionPathExists=/lib/firmware/BCM4375B1.hcd
+StartLimitIntervalSec=120
+StartLimitBurst=3
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/nuxel/nuxel-bluetooth-up
+Restart=on-failure
+RestartSec=3
+
+# Deliberately no [Install] section: this transport is started by
+# nuxel-interface-state (or the Bluetooth toggle) only when the persisted
+# desired state is ON.
+
+# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+# This file is part of the systemd package.
+# See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+#
+# To facilitate debugging when a service fails to stop cleanly,
+# TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+# the time allotted. This will cause the service to be terminated with SIGABRT
+# and a coredump to be generated.
+#
+# To undo this configuration change, create a mask file:
+#   sudo mkdir -p /etc/systemd/system/service.d
+#   sudo ln -sv /dev/null /etc/systemd/system/service.d/10-timeout-abort.conf
+
+[Service]
+TimeoutStopFailureMode=abort
+
+# /usr/lib/systemd/system/bluetooth.service
+[Unit]
+Description=Bluetooth service
+Documentation=man:bluetoothd(8)
+ConditionPathIsDirectory=/sys/class/bluetooth
+
+[Service]
+Type=dbus
+BusName=org.bluez
+ExecStart=/usr/libexec/bluetooth/bluetoothd
+NotifyAccess=main
+#WatchdogSec=10
+#Restart=on-failure
+CapabilityBoundingSet=CAP_NET_RAW CAP_NET_ADMIN CAP_NET_BIND_SERVICE
+LimitNPROC=1
+
+# Filesystem lockdown
+ProtectHome=true
+ProtectSystem=strict
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectControlGroups=true
+StateDirectory=bluetooth
+StateDirectoryMode=0700
+ConfigurationDirectory=bluetooth
+ConfigurationDirectoryMode=0555
+
+# Execute Mappings
+MemoryDenyWriteExecute=true
+
+# Privilege escalation
+NoNewPrivileges=true
+
+# Real-time
+RestrictRealtime=true
+
+[Install]
+WantedBy=bluetooth.target
+Alias=dbus-org.bluez.service
+
+# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+# This file is part of the systemd package.
+# See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+#
+# To facilitate debugging when a service fails to stop cleanly,
+# TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+# the time allotted. This will cause the service to be terminated with SIGABRT
+# and a coredump to be generated.
+#
+# To undo this configuration change, create a mask file:
+#   sudo mkdir -p /etc/systemd/system/service.d
+#   sudo ln -sv /dev/null /etc/systemd/system/service.d/10-timeout-abort.conf
+
+[Service]
+TimeoutStopFailureMode=abort
+
+# /etc/systemd/system/nuxel-audio-session.service
+[Unit]
+Description=Nuxel standalone PipeWire/WirePlumber audio session
+Documentation=file:/usr/share/doc/nuxel/AUDIO.md
+After=local-fs.target
+StartLimitIntervalSec=60
+StartLimitBurst=8
+
+[Service]
+Type=simple
+Environment=XDG_RUNTIME_DIR=/run/nuxel-wayland
+Environment=PIPEWIRE_RUNTIME_DIR=/run/nuxel-wayland
+Environment=DBUS_SESSION_BUS_ADDRESS=unix:path=/run/nuxel-wayland/bus
+Environment=PULSE_SERVER=unix:/run/nuxel-wayland/pulse/native
+ExecStart=/usr/lib/nuxel/nuxel-audio-session.sh
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=8
+KillMode=control-group
+SendSIGKILL=yes
+StandardOutput=journal
+StandardError=journal
+
+# PWNAGE-89000: audio-session is pulled in by nuxel-soundd (and the deferred
+# boot cue/ABOX path), but it is not a user-visible boot prerequisite.  Keeping
+# it out of multi-user.target.wants prevents the target from serializing behind
+# the two ABOX-triggered PipeWire restarts.  Playback/alarm readiness continues
+# in the background and soundd accepts/queues cues meanwhile.
+[Install]
+
+# /etc/systemd/system/nuxel-audio-session.service.d/10-stop-bound.conf
+# PWNAGE-62000: measured reboot evidence showed the shell exiting but PipeWire
+# children ignoring SIGTERM, consuming the full 4 s final-sigterm timeout.
+# Stop this unit's exact cgroup with a bounded TERM->KILL helper.  This is a
+# unit-specific bound; global systemd timeouts are untouched.
+[Service]
+TimeoutStopSec=2
+ExecStop=/usr/lib/nuxel/nuxel-audio-stop.sh
+KillMode=control-group
+SendSIGKILL=yes
+
+# /usr/lib/systemd/system/service.d/10-timeout-abort.conf
+# This file is part of the systemd package.
+# See https://fedoraproject.org/wiki/Changes/Shorter_Shutdown_Timer.
+#
+# To facilitate debugging when a service fails to stop cleanly,
+# TimeoutStopFailureMode=abort is set to "crash" services that fail to stop in
+# the time allotted. This will cause the service to be terminated with SIGABRT
+# and a coredump to be generated.
+#
+# To undo this configuration change, create a mask file:
+#   sudo mkdir -p /etc/systemd/system/service.d
+#   sudo ln -sv /dev/null /etc/systemd/system/service.d/10-timeout-abort.conf
+
+[Service]
+TimeoutStopFailureMode=abort

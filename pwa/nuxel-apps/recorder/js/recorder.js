@@ -470,7 +470,24 @@
    * explicitly.  (Owner: recordings "unable to play that format".) */
   function mediaUrl(rec) {
     var logical = rec.logicalPath || logicalLocation(rec.path || '');
-    return '/api/v1/media/file?path=' + encodeURIComponent(logical) + '&mime=audio%2Fwav';
+    // bridgeFetch() prefixes the API base (/api/v1); a leading /api/v1 here
+    // would double the version segment and 404 on the live bridge.
+    return '/recorder/file?path=' + encodeURIComponent(logical) + '&mime=audio%2Fwav';
+  }
+
+  function resolveMediaUrl(rec, options) {
+    var bridge = window.NuxelBridge;
+    if (!bridge || typeof bridge.bridgeFetch !== 'function') {
+      return Promise.reject(new Error('Recorder authorization unavailable'));
+    }
+    var opts = Object.assign({ cache: 'no-store' }, options || {});
+    return bridge.bridgeFetch(mediaUrl(rec), opts).then(function (r) {
+      if (!r || !r.ok) throw new Error('HTTP ' + ((r && r.status) || 'error'));
+      return r.blob();
+    }).then(function (blob) {
+      if (!blob || blob.size <= 44) throw new Error('empty audio response');
+      return blob;
+    });
   }
   function recordingFormat(rec) {
     var path = String((rec && (rec.logicalPath || rec.path || rec.fileName)) || '').toLowerCase();
@@ -540,10 +557,10 @@
     var audio = new Audio();
     audio.preload = 'auto';
     var sessionUrl = sessionAudioUrl(rec);
-    audio.src = sessionUrl || mediaUrl(rec);
     var raf = null;
     var ownedUrl = sessionUrl;
     var retriedBlob = false;
+    var initialFetch = true;
     var recovery = null;
     var active = function () { return playing && playing.audio === audio; };
     var cancelTick = function () {
@@ -568,15 +585,12 @@
        * valid on-disk file exists, retry the exact served WAV once by
        * re-fetching it as a Blob (this also covers a transient stream
        * error).  Otherwise report the real reason and the format. */
-      if (code !== 1 && !retriedBlob && !sessionUrl) {
+      if (code !== 1 && !retriedBlob && !sessionUrl && !initialFetch) {
         retriedBlob = true;
         recovery = typeof AbortController === 'function' ? new AbortController() : null;
-        fetch(mediaUrl(rec), recovery ? { signal: recovery.signal } : undefined)
-          .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.blob(); })
+        resolveMediaUrl(rec, recovery ? { signal: recovery.signal } : undefined)
           .then(function (blob) {
             if (!active()) return;
-            var ct = blob.type || '';
-            if (!/wav|wave|audio/.test(ct) && blob.size < 44) throw new Error('empty body');
             ownedUrl = URL.createObjectURL(new Blob([blob], { type: 'audio/wav' }));
             audio.src = ownedUrl;
             audio.load();
@@ -630,7 +644,7 @@
     };
     audio.__cleanup = function () {
       cancelTick();
-      if (recovery) { recovery.abort(); recovery = null; }
+      if (recovery) { try { recovery.abort(); } catch (e) {} recovery = null; }
       wave.removeEventListener('click', onSeek);
       audio.removeEventListener('timeupdate', onTime);
       audio.removeEventListener('ended', onEnd);
@@ -646,8 +660,37 @@
     audio.addEventListener('pause', onPause);
     wave.addEventListener('click', onSeek);
     playing = { rec: rec, audio: audio, button: button, wave: wave };
-    var pr = audio.play();
-    if (pr && pr.catch) pr.catch(function () { /* error event also fires */ });
+    if (sessionUrl) {
+      audio.src = sessionUrl;
+    } else {
+      recoverMedia().catch(function (e) {
+        if (!active()) return;
+        toast('Cannot play "' + (rec.name || 'recording') + '": ' + (e && e.message || 'unknown error') +
+              ' (' + recordingFormat(rec) + '). The file is kept untouched.');
+        stopPlayback();
+      });
+    }
+    function recoverMedia() {
+      var controller = typeof AbortController === 'function' ? new AbortController() : null;
+      recovery = controller;
+      var pending = resolveMediaUrl(rec, controller ? { signal: controller.signal } : undefined);
+      return pending.then(function (blob) {
+        if (!active()) return;
+        var nextUrl = URL.createObjectURL(new Blob([blob], { type: 'audio/wav' }));
+        if (ownedUrl) { URL.revokeObjectURL(ownedUrl); }
+        ownedUrl = nextUrl;
+        audio.src = ownedUrl;
+        audio.load();
+        var pr = audio.play();
+        if (pr && pr.catch) pr.catch(function () { /* error event also fires */ });
+      }).finally(function () {
+        if (initialFetch) initialFetch = false;
+      });
+    }
+    if (sessionUrl) {
+      var pr = audio.play();
+      if (pr && pr.catch) pr.catch(function () { /* error event also fires */ });
+    }
   }
 
   window.addEventListener('pagehide', stopPlayback);
@@ -754,10 +797,29 @@
   // folder that are not indexed yet become playable entries (existing audio is
   // never lost just because the webview's storage was cleared).
   async function reconcileFilesystem() {
+    // Default storage is the user's real VoiceRecordings directory.  Never
+    // let an empty/placeholder setting hide valid on-disk recordings after
+    // a reload or reboot.
     var logical = logicalLocation(settings.saveLocation);
+    if (!logical || logical === '/') logical = '/VoiceRecordings';
     var res = await bridgeCall('storage', 'list-dir', { path: logical });
     if (!res || res.success === false) return;
     var entries = res.entries || res.items || res.files || [];
+    // A clean index is normal after the WebKit store is reset.  Do not keep
+    // a stale `stored: local` metadata row when the real file vanished.
+    var diskNames = {};
+    entries.forEach(function (e) {
+      var n = String(e.name || '').toLowerCase();
+      if (n) diskNames[n] = true;
+    });
+    var before = recordings.length;
+    recordings = recordings.filter(function (r) {
+      var l = r.logicalPath || logicalLocation(r.path || '');
+      if (!l || l.indexOf(logical + '/') !== 0) return true;
+      var n = l.slice(logical.length + 1).toLowerCase();
+      return diskNames[n] || r.stored === 'local';
+    });
+    if (recordings.length !== before) save(REC_KEY, recordings);
     var known = {};
     recordings.forEach(function (r) { known[(r.logicalPath || logicalLocation(r.path || '')).toLowerCase()] = true; });
     var added = 0;

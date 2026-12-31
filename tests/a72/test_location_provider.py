@@ -148,6 +148,27 @@ def test_policy_off_stops_and_disconnects_the_provider():
         assert st["latitude"] is None and st["longitude"] is None
 
 
+def test_location_stop_releases_lease_after_read_grant_is_revoked():
+    with tempfile.TemporaryDirectory() as d:
+        geo = FakeGeoClue()
+        lc = connector(d, geo)
+        lc.set_enabled(True)
+        ok, error = lc.begin_acquisition('org.nuxel.Weather')
+        assert ok is True and error is None
+        assert 'org.nuxel.Weather' in lc._leases
+        # A revoked grant must not prevent this app from releasing its own
+        # already-held lease.  The D-Bus method returns no coordinate.
+        service = types.SimpleNamespace(
+            location=lc, _check_capability=lambda *args: False)
+        result = json.loads(bridge_mod.NuxelBridgeService.LocationStop(
+            service, 'org.nuxel.Weather'))
+        assert result['success'] is True
+        assert result['active_clients'] == 0
+        assert 'latitude' not in result and 'longitude' not in result
+        assert 'org.nuxel.Weather' not in lc._leases
+        assert getattr(geo, 'stop_calls', 0) >= 1
+
+
 def test_unavailable_provider_never_invents_a_fix():
     with tempfile.TemporaryDirectory() as d:
         geo = FakeGeoClue()
@@ -425,3 +446,13 @@ def test_lease_with_a_fresh_fix_is_reused_for_a_second_client():
         ok, _ = lc.begin_acquisition("org.nuxel.Weather")
         assert ok
         assert geo.acquire_calls == before, "a running provider with a current fix is shared"
+
+
+def test_geoclue_description_is_not_satellite_provenance():
+    classify = bridge_mod.GeoClueConnector._classify_source
+    assert classify("Wi-Fi with GPS assistance") == ("network_wifi", "network")
+    assert classify("GeoIP / GNSS") == ("network_ip", "network")
+    assert classify("Network satellite") == ("network_unknown", "network")
+    assert classify("GPS") == ("geoclue_unknown", "unknown")
+    assert classify("Wi-Fi") == ("network_wifi", "network")
+    assert classify("IP") == ("network_ip", "network")

@@ -1,5 +1,7 @@
 # A52 Deployment & Rollback
 
+> 2026-12-17: Historical A52 record below. Current result is PARTIAL / native activation BLOCKED, with zero verified physical frames. See [current camera evidence](../../pwn-cam-final-current-state.md). Offline application tests do not prove public-portal compliance, hardware privacy, persistence, or physical capture. Do not use historical partition paths or flash instructions without fresh mapping, signed artifacts and owner approval.
+
 ## What changed (branch `nuxel/A52-penguin-camera`)
 
 | Path | Change |

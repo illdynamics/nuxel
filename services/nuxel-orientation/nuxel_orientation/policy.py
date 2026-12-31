@@ -55,7 +55,7 @@ MODE_ORDER = [
     "reverse-portrait", "reverse-landscape",
 ]
 
-DEFAULT_MODE = "portrait"
+DEFAULT_MODE = "auto"
 
 
 class PolicyError(ValueError):
@@ -99,8 +99,8 @@ def allowed_orientations(mode):
 def mode_from_document(doc, default=DEFAULT_MODE):
     """Read the selected mode from a config/state document, never raising.
 
-    An absent/garbage mode falls back to ``default`` (portrait) because portrait
-    is the documented safe initial default.
+    An absent/garbage mode falls back to ``default`` (full Auto since v0.9.80-beta).
+    The daemon separately performs the cold-boot portrait hold until unlock.
     """
     try:
         return validate_mode(doc.get("mode", default))
@@ -184,9 +184,9 @@ class Orientator:
                 refs[int(key)] = tuple(float(x) for x in v)
         # Defaults when the document is absent (still calibration-unverified).
         refs.setdefault(0, (0.0, -1.0, 0.0))
-        refs.setdefault(90, (1.0, 0.0, 0.0))
+        refs.setdefault(90, (-1.0, 0.0, 0.0))
         refs.setdefault(180, (0.0, 1.0, 0.0))
-        refs.setdefault(270, (-1.0, 0.0, 0.0))
+        refs.setdefault(270, (1.0, 0.0, 0.0))
         return refs
 
     # -- configuration -------------------------------------------------------

@@ -119,9 +119,9 @@ class QuickSettings {
         this._privacyInFlight = false;
         this.wifiConnected = null;
         this._labelNames = {
-            wifi: 'WiFi', bluetooth: 'Bluetooth', mobile: 'Mobile', location: 'GPS',
+            wifi: 'WiFi', bluetooth: 'Bluetooth', mobile: 'Mobile', location: 'Location',
             'usb-tether': 'USB Tether', 'bt-tether': 'BT Tether',
-            hotspot: 'Hotspot', 'edge-lighting': 'Edge', dnd: 'DND', flashlight: 'Flash',
+            hotspot: 'Hotspot', 'edge-lighting': 'Edge FX', dnd: 'DND', flashlight: 'Flash',
             rotate: 'Rotate', vpn: 'VPN', zerotier: 'ZT', penguru: 'PenGuru', tor: 'Tor', nfc: 'NFC',
             fingerprint: 'Finger', firewall: 'Firewall', camera: 'Cam',
             microphone: 'Mic', paranoid: 'Para'
@@ -236,7 +236,7 @@ class QuickSettings {
 
         // PWNAGE-103000: Edge panel + Edge lighting.  Both are real surfaces:
         // the panel opens the canonical app/notification sidebar; the lighting
-        // tile previews the display effect (long-press = on/off) and never
+        // tile toggles the display effect and never
         // touches the torch or any notification state.
         const edgePanelTile = document.getElementById('qs-edge-panel');
         if (edgePanelTile) {
@@ -254,6 +254,11 @@ class QuickSettings {
 
     _normalizeLabels() {
         Object.keys(this._labelNames).forEach((id) => {
+            // The location tile's label is owned by _syncLocation (off / on /
+            // GNSS fix / searching states carry a second line).  Normalizing it
+            // here would stomp the state suffix on every mutation because the
+            // panel-wide MutationObserver fires on our own write.
+            if (id === 'location') return;
             const label = document.querySelector('#qs-' + id + ' .qs-label');
             if (label && label.textContent !== this._labelNames[id]) label.textContent = this._labelNames[id];
         });
@@ -285,27 +290,24 @@ class QuickSettings {
             const on = !!cfg.enabled;
             tile.dataset.enabled = on ? 'true' : 'false';
             const label = tile.querySelector('.qs-label');
-            if (label) label.textContent = 'Edge';
-            tile.title = 'Edge lighting: ' + (api.EFFECT_LABELS[cfg.effect] || cfg.effect) +
-                (on ? ' (tap = preview, long-press = off)' : ' (off; tap = preview, long-press = on)') +
-                ' \u00b7 AMOLED display effect, not an LED';
+            if (label) label.textContent = 'Edge FX';
+            tile.setAttribute('aria-pressed', String(on));
+            tile.title = 'Edge FX ' + (on ? 'on' : 'off') + ' · Tap to toggle';
         };
-        tile.addEventListener('click', () => {
-            if (this._elLongPressFired) { this._elLongPressFired = false; return; }
-            const cfg = api.getSettings();
-            api.preview(cfg.effect);
-            this._osdNotice('Edge lighting preview: ' + (api.EFFECT_LABELS[cfg.effect] || cfg.effect));
-        });
-        this._bindLongPress(tile, () => {
-            this._elLongPressFired = true;
-            const cfg = api.getSettings();
-            api.applySettings({ enabled: !cfg.enabled }).then((res) => {
-                this._osdNotice(cfg.enabled ? 'Edge lighting off' : 'Edge lighting on');
+        let saving = false;
+        tile.addEventListener('click', async () => {
+            if (saving) return;
+            saving = true;
+            try {
+                const res = await api.applySettings({ enabled: !api.getSettings().enabled });
+                this._osdNotice(res.ok ? (res.config.enabled ? 'Edge FX on' : 'Edge FX off') : 'Edge FX could not be saved');
+            } finally {
+                saving = false;
                 sync();
-            });
+            }
         });
         sync();
-        document.addEventListener('nuxel:edge-lighting-changed', sync);
+        window.addEventListener('nuxel:edge-lighting-changed', sync);
     }
 
     // ---- PWNAGE-107000: USB networking / tethering ------------------------
@@ -584,7 +586,7 @@ class QuickSettings {
         const CALL_TIMEOUT_MS = 4000;
         let enabled = false, supported = null, confirmed = false;
         let clients = 0;
-        let busySince = 0, tapInFlight = false;
+        let busySince = 0, tapInFlight = false, revision = 0;
         const paint = () => {
             const l = tile.querySelector('.qs-label'); if (!l) return;
             if (supported === false) {
@@ -632,7 +634,9 @@ class QuickSettings {
             if (tapInFlight || (tile.dataset.enabled === 'busy' && !stale)) return;
             const l = tile.querySelector('.qs-label');
             if (!confirmed && l) l.innerHTML = 'Hotspot<br>checking';
+            const request = ++revision;
             const r = await timed(bridge.call('network', 'hotspot-status', {}));
+            if (request !== revision || tapInFlight) return;
             if (r && r.success !== false) {
                 // A capability probe that says "unsupported" is only accepted
                 // once the helper has actually been asked; never latch "n/a"
@@ -664,6 +668,7 @@ class QuickSettings {
              * capability face must not lock the owner out of a working helper;
              * the provider answers definitively. */
             tapInFlight = true;
+            ++revision;
             busySince = Date.now();
             tile.dataset.enabled = 'busy';
             let res = null;
@@ -674,9 +679,17 @@ class QuickSettings {
                  * and only generates a fresh random passphrase for a first
                  * run (surfaced through the Quick Settings toast).  Never
                  * ship an owner secret in shipped JavaScript. */
+                // Another surface or the watchdog may have changed the AP.
+                const live = await timed(bridge.call('network', 'hotspot-status', {}));
+                if (!live || live.success === false || typeof live.enabled !== 'boolean') {
+                    this._osdNotice('Could not read hotspot state');
+                    return;
+                }
+                enabled = live.enabled;
+                confirmed = true;
                 res = enabled
-                    ? await timed(bridge.call('network', 'hotspot-stop', {}))
-                    : await timed(bridge.call('network', 'hotspot-start', {}));
+                    ? await timed(bridge.call('network', 'hotspot-stop', {}), 30000)
+                    : await timed(bridge.call('network', 'hotspot-start', {}), 30000);
                 const ok = !!(res && res.success !== false);
                 if (!ok) {
                     this._osdNotice('Hotspot failed: ' + ((res && (res.error || res.detail)) || 'not confirmed'));
@@ -696,17 +709,14 @@ class QuickSettings {
             } finally {
                 tapInFlight = false;
                 busySince = 0;
-                // Repaint a confirmed face even if the follow-up status call
-                // is slow; the sync below then corrects the client count.
-                if (confirmed) paint();
-                else if (res && res.success !== false) {
-                    const wasOn = enabled;
-                    enabled = wasOn ? false : true;
-                    clients = 0;
+                if (res && res.success === true) {
+                    enabled = !!res.enabled;
+                    clients = Number(res.clients) || 0;
                     supported = true;
                     confirmed = true;
-                    paint();
+                    window.statusBar?._pollSharingLinks?.();
                 }
+                if (confirmed) paint();
                 tile.dataset.enabled = confirmed ? (enabled ? 'true' : 'false') : 'unknown';
             }
             await _sync();
@@ -1648,20 +1658,42 @@ class QuickSettings {
     }
 
     async _toggleRotate() {
-        // Short tap is a predictable 90-degree clockwise LOCKED rotation.
-        // Auto is never selected by a tap: a blocked sensor must not look like
-        // a successful automatic rotation.  The seven-mode chooser is the
-        // long-press / context-menu action.
-        const cur = await this._orientationState();
-        const order = [
-            ['portrait', 0], ['landscape', 90],
-            ['reverse-portrait', 180], ['reverse-landscape', 270],
-        ];
-        let effective = Number(cur.effective_orientation);
-        if (!Number.isFinite(effective)) effective = 0;
-        const index = order.findIndex(([, deg]) => deg === ((effective % 360) + 360) % 360);
-        const next = order[(index + 1 + order.length) % order.length];
-        await this._setOrientation(next[0]);
+        // Binary toggle: AUTO <-> LOCKED.  The authoritative orientation
+        // owner performs the whole transaction (lock the exact current
+        // effective pose, or switch back to full Auto) so a rotation in
+        // flight can never be raced by a frontend read/write pair.  The
+        // seven advanced modes remain available via the long-press menu
+        // and Settings.
+        const tile = document.getElementById('qs-rotate');
+        if (tile) tile.dataset.pending = 'true';
+        try {
+            const res = await bridge.call('orientation', 'toggle', {});
+            if (!res || res.success !== true) {
+                throw new Error((res && res.error) || 'orientation backend unavailable');
+            }
+            this.orientationMode = res.mode || this.orientationMode;
+            await this._syncRotate();
+            const auto = (res.global_auto !== undefined) ? !!res.global_auto : !!res.auto;
+            const label = auto ? 'Auto' : 'Locked';
+            const deg = res.effective_orientation === undefined ? '?' : res.effective_orientation + '°';
+            const display = res.display || res.compositor || {};
+            const applied = res.applied === true || display.applied === true;
+            if (!applied) {
+                this._osdNotice('Rotation NOT applied: '
+                    + (res.last_error || display.error || 'compositor unavailable'));
+            } else {
+                const degraded = auto && res.sensor && res.sensor.available === false;
+                this._osdNotice('Rotation: ' + label + ' · ' + deg
+                    + ' · ' + (display.transform || 'transform?')
+                    + (degraded ? ' · AUTO DEGRADED: no live sensor' : ''));
+            }
+            this._hapticSwitch();
+        } catch (error) {
+            await this._syncRotate();
+            this._osdNotice('Rotation unchanged: ' + (error && error.message ? error.message : 'backend unavailable'));
+        } finally {
+            if (tile) delete tile.dataset.pending;
+        }
     }
 
     async _setOrientation(mode) {
@@ -1709,7 +1741,11 @@ class QuickSettings {
         if (!tile) return;
         const st = await this._orientationState();
         this.orientationMode = st.mode || 'portrait';
-        const auto = !!(st.auto);
+        // The binary tile reflects the GLOBAL orientation policy, never a
+        // temporary application orientation override.
+        const auto = (st.global_auto !== undefined) ? !!st.global_auto : !!(st.auto);
+        const globalMode = st.global_mode || st.mode || 'portrait';
+        this.globalOrientationMode = globalMode;
         const sensor = st.sensor;
         const sensorOk = !!(sensor && sensor.available);
         // Auto is only "enabled" (green) when a REAL sensor source is live.
@@ -1717,12 +1753,17 @@ class QuickSettings {
         tile.dataset.enabled = (auto && sensorOk) ? 'true' : 'false';
         tile.dataset.degraded = (auto && !sensorOk) ? 'true' : 'false';
         tile.dataset.mode = this.orientationMode;
+        tile.dataset.globalMode = globalMode;
         const label = tile.querySelector('.qs-label');
-        // Show the REAL selected mode (one of seven), never a bare Locked/Auto.
-        if (label) label.textContent = this._rotateModeLabel(this.orientationMode);
+        // The Quick Settings tile is a binary AUTO <-> LOCKED surface: every
+        // auto variant (auto, auto-portrait, auto-landscape) reads as Auto,
+        // every fixed mode reads as Locked.  The seven exact labels remain
+        // in long-press and Settings.
+        if (label) label.textContent = auto ? 'Auto' : 'Locked';
         const display = st.display || st.compositor || {};
         const applied = st.applied === true || display.applied === true;
         tile.title = 'Rotation: ' + (st.mode_label || this._rotateModeLabel(this.orientationMode))
+            + ' | global ' + this._rotateModeLabel(globalMode)
             + ' | effective ' + (st.effective_orientation === undefined ? '?' : st.effective_orientation + '°')
             + ' | ' + (applied ? 'APPLIED' : 'NOT APPLIED')
             + (display.output ? (' on ' + display.output) : '')
@@ -1730,7 +1771,7 @@ class QuickSettings {
             + (auto ? (' | sensor ' + (sensorOk ? 'available' : 'DEGRADED - no live sensor')) : '')
             + (st.transition_state ? (' | state ' + st.transition_state) : '')
             + (st.vnc_status ? (' | VNC ' + st.vnc_status) : '')
-            + '\nTap = rotate 90 degrees (locked), long-press = all seven modes';
+            + '\nTap = Auto/Locked, long-press = all seven modes';
     }
 
     _rotateModes() {
@@ -1908,11 +1949,17 @@ class QuickSettings {
             const st = await bridge.call('location', 'get-status', {});
             if (!st || st.success === false) throw new Error((st && (st.error || st.detail)) || 'provider unavailable');
             const state = st.state || (st.enabled ? (st.location_fix_available ? 'fixed' : 'no_fix') : 'disabled');
-            this.state.location = !!st.enabled;
+            // Global master semantics (PHASE H): the tile reflects the
+            // authoritative master switch (enabled) for ALL providers, NOT a
+            // satellite-only toggle.  Individual provider preferences (gnss,
+            // network, assistance) are preserved underneath the master.
+            this.state.location = st.enabled === true;
             tile.dataset.enabled = this.state.location ? 'true' : 'false';
             tile.dataset.state = state;
             const label = tile.querySelector('.qs-label');
-            if (label) label.innerHTML = this._locationLabel(st);
+            if (label) label.innerHTML = !this.state.location ? 'Location<br>off' :
+                (st.gnss_fix === true && st.fix_kind === 'satellite' ? 'Location<br>GNSS fix' :
+                (st.state === 'searching' ? 'Location<br>searching' : 'Location<br>on'));
             const age = (typeof st.last_fix_age_s === 'number') ? (' | last provider fix ' + Math.round(st.last_fix_age_s) + ' s ago') : '';
             const acc = (typeof st.accuracy === 'number') ? (' | accuracy ±' + Math.round(st.accuracy) + ' m') : '';
             const provider = (st.provider || 'unknown') + ' (' + (st.provider_ready ? 'ready' : (st.provider_available ? 'installed, not answering' : 'unavailable')) + ')';
@@ -1922,7 +1969,7 @@ class QuickSettings {
                 + source + age + acc
                 + (st.detail ? ('\n' + st.detail) : '')
                 + (st.gnss && st.gnss.blocker ? ('\nGNSS: ' + st.gnss.blocker) : '')
-                + '\nTap = global location permission/provider ON/OFF (independent of a position fix)';
+                + '\nTap = GLOBAL location master switch (provider preferences are preserved independently in Settings)';
         } catch (e) {
             this.state.location = false;
             tile.dataset.enabled = 'false';
@@ -1948,7 +1995,13 @@ class QuickSettings {
             if (check && check.denied === true) {
                 throw new Error('Location control permission is denied (enable it in Settings › Permissions)');
             }
-            const result = await bridge.call('location', 'set-enabled', { enabled: !!enabled });
+            // GLOBAL master switch semantics (PHASE H): the tile toggles the
+            // authoritative master `enabled` policy for ALL system location
+            // providers.  It does NOT mutate the individual provider
+            // preferences (gnss/network/assistance), which persist underneath
+            // the master and are controlled independently in Settings.
+            const policy = { enabled: !!enabled };
+            const result = await bridge.call('location', 'set-source-policy', policy);
             if (result && result.error_code === 'CAPABILITY_DENIED') {
                 throw new Error('Location control permission is not granted (Settings › Permissions)');
             }
@@ -2174,3 +2227,56 @@ document.addEventListener('DOMContentLoaded', () => {
     }
     window.qs = new QuickSettings();
 });
+
+/* OPERATION XXXVIII A73/27000: Quick Settings Location tile long-press opens
+ * the Nuxel Settings Location tab.  Tap still toggles the master location
+ * switch; long-press (600 ms) or context menu opens Settings on the location
+ * panel, selecting the same tab the user would tap.  Uses the global
+ * appRegistry / nuxel fallbacks so it works on whichever launcher build is
+ * installed. */
+(function () {
+  'use strict';
+  function openLocationSettings() {
+    try {
+      if (window.nuxel && typeof window.nuxel.openSettingsTab === 'function') {
+        window.nuxel.openSettingsTab('location');
+        return;
+      }
+    } catch (e) {}
+    try {
+      if (window.appRegistry && typeof window.appRegistry.launchApp === 'function') {
+        window.appRegistry.launchApp('nuxel-settings');
+      }
+    } catch (e) {}
+    try {
+      document.dispatchEvent(new CustomEvent('nuxel:open-settings-tab', { detail: { tab: 'location' }, bubbles: true }));
+    } catch (e) {}
+    try {
+      var frame = document.querySelector('iframe.pwa-frame[title="Settings"]');
+      if (frame && frame.contentWindow) {
+        frame.contentWindow.postMessage({ type: 'nuxel:open-settings-tab', tab: 'location' }, window.location.origin);
+      }
+    } catch (e) {}
+  }
+  function wire() {
+    var tile = document.getElementById('qs-location');
+    if (!tile || tile.dataset.longpressWired === '1') return;
+    tile.dataset.longpressWired = '1';
+    var timer = null, fired = false;
+    function arm() { fired = false; if (timer) clearTimeout(timer); timer = setTimeout(function () { fired = true; tile.dataset.longpress = 'true'; setTimeout(function () { delete tile.dataset.longpress; }, 400); openLocationSettings(); }, 600); }
+    function disarm() { if (timer) { clearTimeout(timer); timer = null; } }
+    tile.addEventListener('contextmenu', function (ev) { ev.preventDefault(); openLocationSettings(); });
+    tile.addEventListener('pointerdown', arm);
+    tile.addEventListener('pointerup', disarm);
+    tile.addEventListener('pointerleave', disarm);
+    tile.addEventListener('pointercancel', disarm);
+    tile.addEventListener('touchstart', arm, { passive: true });
+    tile.addEventListener('touchend', disarm);
+    tile.addEventListener('touchcancel', disarm);
+    tile.addEventListener('click', function (ev) {
+      if (fired || tile.dataset.longpress === 'true') { ev.preventDefault(); ev.stopImmediatePropagation(); }
+    }, true);
+  }
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', wire);
+  else wire();
+})();

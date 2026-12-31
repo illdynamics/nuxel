@@ -1,0 +1,41 @@
+○ nuxel-bluetooth.service - Nuxel BCM4375 Bluetooth HCI bring-up (patchram + H4 attach)
+     Loaded: loaded (/etc/systemd/system/nuxel-bluetooth.service; static)
+    Drop-In: /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+     Active: inactive (dead)
+
+○ bluetooth.service - Bluetooth service
+     Loaded: loaded (/usr/lib/systemd/system/bluetooth.service; disabled; preset: enabled)
+    Drop-In: /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+     Active: inactive (dead)
+       Docs: man:bluetoothd(8)
+
+● nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session
+     Loaded: loaded (/etc/systemd/system/nuxel-audio-session.service; static)
+    Drop-In: /etc/systemd/system/nuxel-audio-session.service.d
+             └─10-stop-bound.conf
+             /usr/lib/systemd/system/service.d
+             └─10-timeout-abort.conf
+     Active: active (running) since Tue 2026-12-15 23:05:16 CET; 2min 29s ago
+ Invocation: 220bb78b304f46068b7a8931aa8baac5
+       Docs: file:/usr/share/doc/nuxel/AUDIO.md
+   Main PID: 5659 (nuxel-audio-ses)
+      Tasks: 15 (limit: 8168)
+     Memory: 19.7M
+     CGroup: /system.slice/nuxel-audio-session.service
+             ├─ 5659 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─ 8258 pipewire
+             ├─ 8310 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─ 8314 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─ 8315 pipewire-pulse
+             ├─ 8316 /bin/sh /usr/lib/nuxel/nuxel-audio-session.sh
+             ├─ 8319 wireplumber
+             ├─16674 sleep 2
+             └─16695 sleep 5
+
+Dec 15 23:05:16 WIN-CLIENT systemd[1]: Started nuxel-audio-session.service - Nuxel standalone PipeWire/WirePlumber audio session.
+Dec 15 23:05:25 WIN-CLIENT nuxel-audio-session.sh[5659]: 2026-12-15T22:05:25Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 15 23:05:25 WIN-CLIENT nuxel-audio-session.sh[5659]: 2026-12-15T22:05:25Z nuxel-audio-session: pipewire core ready pid=8258
+Dec 15 23:05:25 WIN-CLIENT nuxel-audio-session.sh[8310]: 2026-12-15T22:05:25Z nuxel-audio-session: pipewire socket granted to the session user (ACL)
+Dec 15 23:07:46 WIN-CLIENT systemd[1]: nuxel-audio-session.service: Failed to get CPU usage: No such file or directory

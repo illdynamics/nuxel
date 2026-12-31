@@ -34,7 +34,10 @@ Restart=on-failure
 RestartSec=2s
 User=root
 StateDirectory=nuxel-permissions
+# Other services keep live state under /run/nuxel, including the lock
+# provider. Removing the shared tree also invalidates their writable mounts.
 RuntimeDirectory=nuxel
+RuntimeDirectoryPreserve=yes
 # Store location is explicit so a mis-set environment cannot silently move it.
 Environment=NUXEL_PERMISSIONS_DIR=/var/lib/nuxel/permissions
 Environment=NUXEL_PERM_CAPABILITIES=/etc/nuxel/permissions/capabilities.json

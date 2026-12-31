@@ -1,0 +1,103 @@
+{
+  "schema": "nuxel.boot-chain-inventory.v1",
+  "device": {
+    "model": "Samsung Galaxy S10+",
+    "codename": "beyond2lte",
+    "sku": "SM-G975F",
+    "hardware": "exynos9820",
+    "secondary_codename": "beyond1ltexx",
+    "secondary_physically_verified": false
+  },
+  "live_evidence": {
+    "kernel": "4.14.253-g73727632c863-dirty",
+    "bootloader": "G975FXXSEFUL1",
+    "cmdline": {
+      "androidboot.bootloader": "G975FXXSEFUL1",
+      "androidboot.hardware": "exynos9820",
+      "init": "/init",
+      "root": "/dev/sda25",
+      "rootfs_partuuid": "52444E01-494F-2044-7379-7374656D0000"
+    }
+  },
+  "stages": [
+    {
+      "stage": 1,
+      "name": "Hardware boot ROM",
+      "confidence": "opaque",
+      "evidence": "no source available"
+    },
+    {
+      "stage": 2,
+      "name": "Vendor bootloader/verification/unlock",
+      "confidence": "opaque",
+      "evidence": "live bootloader identifier verified"
+    },
+    {
+      "stage": 3,
+      "name": "Samsung Download Mode/Odin",
+      "confidence": "source-backed",
+      "evidence": "s10plus-debug-pack and nuxel-adb-flash-pack"
+    },
+    {
+      "stage": 4,
+      "name": "Recovery/TWRP entry",
+      "confidence": "source-backed",
+      "evidence": "04-twrp-recovery-logs.sh; not physically executed"
+    },
+    {
+      "stage": 5,
+      "name": "Partition layout",
+      "confidence": "verified-device-partial",
+      "evidence": "live root /dev/sda25; EFS mapping recorded without contents"
+    },
+    {
+      "stage": 6,
+      "name": "Boot image/kernel loading",
+      "confidence": "verified-source",
+      "evidence": "live kernel + inspect_android_boot.py"
+    },
+    {
+      "stage": 7,
+      "name": "DTB/DTBO and command line",
+      "confidence": "verified-source",
+      "evidence": "live cmdline + recovered DTS/build tooling"
+    },
+    {
+      "stage": 8,
+      "name": "Initramfs/early userspace",
+      "confidence": "source-backed",
+      "evidence": "live init=/init"
+    },
+    {
+      "stage": 9,
+      "name": "Rootfs discovery/mount",
+      "confidence": "verified-source",
+      "evidence": "live /proc/cmdline and df"
+    },
+    {
+      "stage": 10,
+      "name": "Native Linux init/systemd",
+      "confidence": "source-backed",
+      "evidence": "service/deploy/rollback scripts"
+    },
+    {
+      "stage": 11,
+      "name": "Hardware/firmware/networking initialization",
+      "confidence": "source-backed",
+      "evidence": "subsystem diagnostics"
+    },
+    {
+      "stage": 12,
+      "name": "Session/Wayland/shell/emergency",
+      "confidence": "source-backed",
+      "evidence": "session, compositor, console and recovery scripts"
+    }
+  ],
+  "safely_preserved_artifacts": [],
+  "limitations": [
+    "Vendor boot ROM and bootloader remain opaque",
+    "Secondary beyond1ltexx is source-backed only",
+    "No live partition image was read",
+    "Large/proprietary artifacts remain in private vault"
+  ]
+}

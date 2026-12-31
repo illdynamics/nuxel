@@ -108,7 +108,7 @@ def main(argv=None) -> int:
                   % (symbol, actual if actual is not None else "absent", expected),
                   file=sys.stderr)
         return 1
-    print("kernel config: PASS — matches the live S10+ capability set")
+    print("kernel config: PASS — required Exynos capabilities present")
     return 0
 
 

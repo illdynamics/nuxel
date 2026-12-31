@@ -1,0 +1,63 @@
+      .--.       ███╗   ██╗██╗   ██╗██╗  ██╗███████╗██╗
+     |o_o |      ████╗  ██║██║   ██║╚██╗██╔╝██╔════╝██║
+     |:_/ |      ██╔██╗ ██║██║   ██║ ╚███╔╝ █████╗  ██║
+    //   \ \     ██║╚██╗██║██║   ██║ ██╔██╗ ██╔══╝  ██║
+   (|     | )    ██║ ╚████║╚██████╔╝██╔╝ ██╗███████╗███████╗
+  /'\_   _/`\    ╚═╝  ╚═══╝ ╚═════╝ ╚═╝  ╚═╝╚══════╝╚══════╝
+  \___)=(___/
+
+                  Mobile Linux for Control Freaks
+captured_at=2026-12-15T11:39:33+00:00 boot_id=7d13c016-6180-4f02-98e6-f70dbf26cff5
+uname=Linux WIN-CLIENT 4.14.253-g73727632c863-dirty #6 SMP PREEMPT Sat Dec 5 17:06:22 CET 2026 aarch64 GNU/Linux
+uptime= 12:39:33 up 16 min,  0 user,  load average: 12.02, 11.77, 8.14
+VERSION=v0.9.69-beta
+mcu_name=BCM47752KUB1G
+mcu_rev=BR0121080900,BR010
+mcu_test=NG,NG,NG
+enable=0
+sensor_state=
+nuxel_hub_diag=mcu_probe=1 shutdown=1 resetting=1 sensor_state=0x3feff enable=0x0 shub_irq=443
+nuxel_bringup=cat: /sys/devices/virtual/sensors/ssp_sensor/nuxel_bringup: Permission denied
+reset_info=GPS OFF 
+bcm_minidump=GPS OFF 
+mcu_reset=OK
+enable_irq=0
+accel_raw=0,0,0
+gyro_raw=0,0,0
+GPS_PWR_EN=0
+mcu_power=1
+irq441=441:          0          0          0          0          0          0          0          0  exynos7_wkup_irq_chip   7 Level     ttyBCM
+irq443=443:          1          0          0          0          0          0          0          0  exynos7_wkup_irq_chip   0 Edge      ssp-shub-int
+services: orientationd=active ssp-bridge=inactive gnss-lhd=inactive
+enabled: orientationd=enabled ssp-bridge=masked gnss-lhd=disabled
+nuxel_bbd_flash_present=ls: cannot access '/usr/libexec/nuxel/nuxel_bbd_flash': No such file or directory
+nuxel_ssp_bridge_present=-rwxr-xr-x. 1 root root 13585 Nov 13 12:15 /usr/libexec/nuxel/nuxel-ssp-bridge
+bbd_patch_sha=0b53f3b04bfb3d5c19727aac1e33e7a44693a2c01be37bfd1ea3b0ef4e859d72  /dev/bbd_patch
+orientationd_sha=dbd66b92fecbaa901317743fd4695288b55ebef57063233b40fff8a3eeb9bf88  /usr/libexec/nuxel/nuxel-orientationd
+sensors_sha=83053b4822802570c347ac260cc3a9e9c11cb44231b0491247f4ccd6e289f6cc  /usr/libexec/nuxel/nuxel_orientation/sensors.py
+--- recent SSP dmesg ---
+[  888.806864] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  894.951720] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  900.839313] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  906.983451] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  912.870906] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  918.759289] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  924.901611] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  930.790103] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  936.935467] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  942.822380] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  948.965750] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  954.856263] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  960.743459] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  966.885600] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  970.282254] [SSP] show_mcu_power: vdd_mcu_1p8, is enabled 1
+[  972.775482] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  978.919556] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  984.805996] [SSP]: debug_work_func(0) - Sensor state: 0x3feff, RC: 0(0, 0, 0), CC: 0, TC: 0 NSC: 0 EC: 0 GPS: false
+[  986.417304] [SSP]: mcu_factorytest_show - MCU Bin is crashed
+[  986.423965] [SSP]: show_sensors_enable - cur_enable = 0
+[  986.436374] [SSPBBD] nuxel diag: host_req=0 mcu_req=0 mcu_resp=1 irq_en=0 irq_cnt=0 tx=0 rx=0
+[  986.459745] [SSP]: reset_mcu
+[  986.459777] [SSP] lhd is NULL or resetting
+[  986.465747] [SSP]: show_enable_irq - 0
+[  986.488299] [SSP] show_mcu_power: vdd_mcu_1p8, is enabled 1

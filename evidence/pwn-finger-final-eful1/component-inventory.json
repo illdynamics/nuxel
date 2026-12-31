@@ -1,0 +1,193 @@
+{
+  "schema": "nuxel.fingerprint-component-inventory/1",
+  "recorded_utc": "2026-12-14",
+  "scope": "ordinary normal-world TEEGris/biometric components; no credential objects, templates, or key material",
+  "generations": {
+    "DTK9": "G975FXXS9DTK9 (Android 10, opened 2020-12-21)",
+    "EFUL1": "G975FXXSEFUL1 (Android 11, opened 2021-12-22)"
+  },
+  "components": [
+    {
+      "name": "tzdaemon",
+      "path": "vendor/bin/tzdaemon",
+      "role": "trusted-storage initialization service (ts_server / tsserv); runs TS_CMD_* backing loop",
+      "world": "normal-world",
+      "DTK9": {
+        "size": 59152,
+        "sha256": "0553e045c471156d8cbe7b809cc7840a968d4c55c90a62070f45a74aa7d07f1e"
+      },
+      "EFUL1": {
+        "size": 59152,
+        "sha256": "0553e045c471156d8cbe7b809cc7840a968d4c55c90a62070f45a74aa7d07f1e"
+      }
+    },
+    {
+      "name": "tzts_daemon",
+      "path": "vendor/bin/tzts_daemon",
+      "role": "secure-driver loader (loads /vendor/tee/driver signed TAs)",
+      "world": "normal-world",
+      "DTK9": {
+        "size": 22168,
+        "sha256": "c7c9349af9d491811d57b45285cee570f97c59a094590b65fb8c22a9a3495762"
+      },
+      "EFUL1": {
+        "size": 22168,
+        "sha256": "c7c9349af9d491811d57b45285cee570f97c59a094590b65fb8c22a9a3495762"
+      }
+    },
+    {
+      "name": "tz_message_receiver",
+      "path": "vendor/bin/tz_message_receiver",
+      "role": "debug-only core dump/profiling handler (tz_msg_recv)",
+      "world": "normal-world",
+      "DTK9": null,
+      "EFUL1": null
+    },
+    {
+      "name": "libteecl.so",
+      "path": "vendor/lib64/libteecl.so",
+      "role": "GP TEE client + Samsung storage extensions + iwd transport (non-signed)",
+      "world": "normal-world",
+      "DTK9": {
+        "size": 42456,
+        "sha256": "ec5e6817918e3fd1ada206f2f7058ebd9c117f281f4fb6f50e66e4018f923a96"
+      },
+      "EFUL1": {
+        "size": 42456,
+        "sha256": "ec5e6817918e3fd1ada206f2f7058ebd9c117f281f4fb6f50e66e4018f923a96"
+      }
+    },
+    {
+      "name": "libiwt.so",
+      "path": "vendor/lib64/libiwt.so",
+      "role": "iwd_* secure-driver IPC helper",
+      "world": "normal-world",
+      "DTK9": {
+        "size": 25288,
+        "sha256": "24b689b702f7a561123b6e56d6eee430f3593a5b803298b333fce517d121b811"
+      },
+      "EFUL1": {
+        "size": 25288,
+        "sha256": "24b689b702f7a561123b6e56d6eee430f3593a5b803298b333fce517d121b811"
+      }
+    },
+    {
+      "name": "libbauthtzcommon.so",
+      "path": "vendor/lib64/libbauthtzcommon.so",
+      "role": "biometric auth <-> TEE client bridge (links libteecl)",
+      "world": "normal-world",
+      "DTK9": {
+        "size": 40272,
+        "sha256": null
+      },
+      "EFUL1": {
+        "size": 36616,
+        "sha256": "8f234b76f000d72332d08c631b29705049a25a7d5b77c3991e37aa8c8751c744"
+      }
+    },
+    {
+      "name": "libbauthserver.so",
+      "path": "vendor/lib64/libbauthserver.so",
+      "role": "Samsung biometric authority server (Binder + sensor-test deps)",
+      "world": "normal-world",
+      "DTK9": {
+        "size": 462864,
+        "sha256": null
+      },
+      "EFUL1": {
+        "size": 453600,
+        "sha256": "83b83a967ce575c8b89bb99608ee8de9545fa23dcee58d669ff0376c2be3d931"
+      }
+    },
+    {
+      "name": "fingerprint.default.so",
+      "path": "vendor/lib64/hw/fingerprint.default.so",
+      "role": "Android fingerprint HAL shim",
+      "world": "normal-world",
+      "DTK9": {
+        "size": 15344,
+        "sha256": null
+      },
+      "EFUL1": {
+        "size": 11680,
+        "sha256": "ead32e2af4bc1fd555c12291120fd7af19e42cb13987e60e2b3fa0e437b8e354"
+      }
+    },
+    {
+      "name": "teegris_v3.rc",
+      "path": "vendor/etc/init/teegris_v3.rc",
+      "role": "TEEGris init: tz_service (tzdaemon), tz_msg_recv, tzts_service (tzts_daemon)",
+      "world": "configuration",
+      "DTK9": {
+        "size": 896,
+        "sha256": "b5995dafd91128e971edd0b6098d9145c35b2468eb46d81e1517183a6fa0ad64"
+      },
+      "EFUL1": {
+        "size": 896,
+        "sha256": "b5995dafd91128e971edd0b6098d9145c35b2468eb46d81e1517183a6fa0ad64"
+      }
+    },
+    {
+      "name": "build.prop",
+      "path": "vendor/build.prop",
+      "role": "vendor build identity",
+      "world": "metadata",
+      "DTK9": {
+        "size": 4624,
+        "sha256": "fb2758e75015c8775b4003cf5bc0da95ff7b0693821a55f559f0115c4e3f699d"
+      },
+      "EFUL1": {
+        "size": 4611,
+        "sha256": "62bae05fdb72cc9ac9fe2ef4047e3a5acfdddd67ab95b9d2aa30fc751d2a1205"
+      }
+    },
+    {
+      "name": "fingerprint TA (46494e474502)",
+      "path": "vendor/tee/00000000-0000-0000-0000-46494e474502",
+      "role": "Samsung-signed TEEGris QBT2000 fingerprint trustlet (SEC3)",
+      "world": "secure-world",
+      "uuid": "00000000-0000-0000-0000-46494e474502",
+      "DTK9": {
+        "size": 2844141,
+        "sha256": "6dde50a963812a230d1d0f11abfa98d960b523461eb6bacd7fd55402d6d028ca"
+      },
+      "EFUL1": {
+        "size": 3480597,
+        "sha256": "01301b31da70fb91282dc29cd4fa2e4958eeb723077f959f8fae8e9dde00dc8e"
+      }
+    },
+    {
+      "name": "storage driver TAs",
+      "path": "vendor/tee/driver/*",
+      "role": "Sboxdv, VLTKDV, SST, MSTmst signed secure drivers (loaded by tzts_daemon)",
+      "world": "secure-world",
+      "uuids": [
+        "00000000-0000-0000-0000-53626f786476",
+        "00000000-0000-0000-0000-564c544b4456",
+        "00000000-0000-0000-0000-00535453540b",
+        "00000000-0000-0000-0000-4d53546d7374"
+      ],
+      "DTK9": {
+        "sizes": {
+          "Sboxdv": 27041,
+          "VLTKDV": 6541,
+          "SST": 14653,
+          "MSTmst": 18925
+        }
+      },
+      "EFUL1": {
+        "sizes": {
+          "Sboxdv": 27041,
+          "VLTKDV": 6437,
+          "SST": 59817,
+          "MSTmst": 18925
+        }
+      }
+    }
+  ],
+  "notes": {
+    "no_tsdaemon": "No 'tsdaemon' executable or service exists; 'ts' is the internal trusted-storage subsystem label inside tzdaemon.",
+    "fingerprint_ta_uuid": "00000000-0000-0000-0000-46494e474502",
+    "storage_applet_uuids": "historical candidate 00000005-0005-0005-0505-050505050505 not present in this inventory; the actual storage driver TAs are the four listed"
+  }
+}

@@ -1,0 +1,60 @@
+{
+  "schema": "nuxel.atlas.mac-vms.v1",
+  "captured_at": "2026-12-31",
+  "host": {
+    "os": "macOS 15.7.9",
+    "arch": "aarch64",
+    "model": "Apple M1 Max",
+    "memory_gib": 32
+  },
+  "virtualizers": {
+    "lima": {"installed": true, "version": "2.3.2"},
+    "utm": {"installed": true, "version": "4.7.4", "cli": "/Applications/UTM.app/Contents/MacOS/utmctl"},
+    "qemu": {"installed": true, "version": "11.2.0", "system_binaries": ["qemu-system-aarch64", "qemu-system-x86_64"]},
+    "docker": {"installed": true, "version": "29.10.2"},
+    "podman": {"installed": true, "version": "6.2.1"},
+    "multipass": {"installed": false},
+    "colima": {"installed": false},
+    "vagrant": {"installed": false},
+    "virtualbox": {"installed": false},
+    "libvirt": {"installed": false}
+  },
+  "vms": [
+    {
+      "name": "ba-f43",
+      "backend": "lima-vz",
+      "guest_os": "Fedora Cloud 43",
+      "guest_arch": "aarch64",
+      "status": "Stopped",
+      "profile": "vm/lima/profiles/ba-f43.yaml",
+      "reproducibility": "partial",
+      "missing": ["guest installed package inventory", "local image cache provenance"]
+    },
+    {
+      "name": "ba-r2",
+      "backend": "lima-vz",
+      "guest_os": "Alpine Cloud v3.24",
+      "guest_arch": "aarch64",
+      "status": "Stopped",
+      "profile": "vm/lima/profiles/ba-r2.yaml",
+      "reproducibility": "partial",
+      "missing": ["guest installed package inventory", "local image cache provenance"]
+    },
+    {
+      "name": "nuxel-aarch64-phosh",
+      "backend": "utm (stale registry entry)",
+      "guest_os": "unknown",
+      "guest_arch": "unknown",
+      "status": "unavailable",
+      "profile": "vm/utm/manifests/nuxel-aarch64-phosh.md",
+      "reproducibility": "incomplete",
+      "missing": ["bundle", "disk layout", "CPU/RAM/network/display/serial settings", "installation image provenance"]
+    }
+  ],
+  "safety": {
+    "vms_started": 0,
+    "vms_stopped": 0,
+    "vm_configs_modified": 0,
+    "vm_disks_committed": 0
+  }
+}

@@ -16,8 +16,9 @@
     <link rel="apple-touch-icon" href="icons/icon-192.png">
     <title>Nuxel</title>
     <link rel="stylesheet" href="../nuxel-common/theme.css?v=p85000">
-    <link rel="stylesheet" href="css/edge-lighting.css?v=p103000">
+    <link rel="stylesheet" href="css/edge-lighting.css?v=edge21">
     <link rel="stylesheet" href="css/style.css?v=perf01-nav">
+    <link rel="stylesheet" href="../nuxel-common/fingerprint-blue-pulse.css?v=bp-20261216">
     <link rel="stylesheet" href="css/launcher.css?v=0.8.7-beta">
     <link rel="stylesheet" href="css/search.css">
     <link rel="stylesheet" href="css/status-bar.css?v=tether1201">
@@ -179,7 +180,7 @@
             </div>
         </div>
         <div class="qs-row">
-            <div class="qs-item" id="qs-edge-lighting" data-enabled="true" title="Edge lighting: notification display effect (tap = preview, long-press = on/off)">
+            <div class="qs-item" id="qs-edge-lighting" data-enabled="true" title="Tap to toggle Edge FX">
                 <span class="qs-icon edge-lighting-icon" aria-hidden="true"></span>
                 <span class="qs-label">Edge</span>
             </div>
@@ -304,10 +305,20 @@
     <div id="lockscreen" class="lockscreen" aria-label="Nuxel locked">
         <div class="lockscreen-wallpaper" aria-hidden="true"></div>
         <div class="lockscreen-meta">
-            <div class="lockscreen-time" id="lockscreen-time">--:--</div>
+            <div class="lockscreen-time" id="lockscreen-time"></div>
             <div class="lockscreen-date" id="lockscreen-date"></div>
-            <div class="lockscreen-battery" id="lockscreen-battery">—%</div>
+            <div class="lockscreen-battery" id="lockscreen-battery"></div>
         </div>
+        <script>
+        // Paint the same local time and date as _updateClock before Home loads.
+        (function () {
+            const now = new Date();
+            document.getElementById('lockscreen-time').textContent =
+                now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+            document.getElementById('lockscreen-date').textContent =
+                now.toLocaleDateString([], { weekday: 'long', month: 'long', day: 'numeric' });
+        })();
+        </script>
         <div class="lockscreen-handle-wrap" id="lockscreen-handle-wrap">
             <!-- The outer container owns pointer capture and the drag transform.
                  The inner image carries only the decorative idle wiggle, so the
@@ -318,7 +329,7 @@
                      src="/assets/nuxel-lockhead.png?v=a45" alt=""
                      draggable="false" aria-hidden="true">
             </div>
-            <div class="lockscreen-hint" id="lockscreen-hint" aria-hidden="true">Checking unlock method…</div>
+            <div class="lockscreen-hint" id="lockscreen-hint" aria-hidden="true"></div>
         </div>
         <div class="lockscreen-indicators" id="lockscreen-indicators"
              role="status" aria-label="Device status"
@@ -439,7 +450,8 @@
             </div>
 
             <div id="lockscreen-fingerprint" class="lockscreen-fingerprint" hidden>
-                <div id="lockscreen-fingerprint-ring" class="lockscreen-fingerprint-ring">
+                <div id="lockscreen-fingerprint-ring" class="lockscreen-fingerprint-ring nuxel-fp-pulse"
+                     data-fp-visual="unavailable" data-fp-visible="false">
                     <img id="lockscreen-fingerprint-art" class="lockscreen-fingerprint-art"
                          src="/assets/nuxel-fingerprint.png?v=a81" alt=""
                          draggable="false">
@@ -507,27 +519,50 @@
         document.addEventListener('dblclick', function (event) { event.preventDefault(); }, {passive:false});
     })();
     </script>
+    <!-- T1: device-glass fingerprint enrollment mirror.  The Settings iframe
+         owns the masked credential form, broker job polling and cancellation;
+         this top-level layer is what places the scanner guide on the physical
+         S10+ QBT2000 sensor at the real full-screen viewport coordinates,
+         above the launcher chrome. -->
+    <div id="fp-glass-overlay" class="fp-glass-overlay" hidden aria-hidden="true">
+      <div class="fp-glass-copy">
+        <p id="fp-glass-step" class="fp-glass-step">Secure sensor session</p>
+        <h2 id="fp-glass-instruction">Touch and hold the scanner</h2>
+        <p id="fp-glass-detail" class="fp-glass-detail">Follow the physical QBT2000 scanner.</p>
+        <div id="fp-glass-progress" class="fp-glass-progress" hidden>
+          <div class="fp-glass-progress-track"><i id="fp-glass-progress-fill"></i></div>
+          <span id="fp-glass-progress-label"></span>
+        </div>
+        <p id="fp-glass-terminal" class="fp-glass-terminal" hidden></p>
+      </div>
+      <div id="fp-glass-sensor" class="fp-glass-sensor nuxel-fp-pulse"
+           data-fp-visual="unavailable" data-fp-visible="false" aria-hidden="true">
+        <img src="/assets/nuxel-fingerprint.png?v=fp-overlay-20261215" alt="" draggable="false">
+        <i class="fp-glass-ring"></i>
+      </div>
+    </div>
+
     <script src="../nuxel-common/theme.js?v=p85000"></script>
     <script src="js/edge-panel-gesture.js?v=p103000"></script>
-    <script src="js/edge-lighting.js?v=endgame1"></script>
+    <script src="js/edge-lighting.js?v=edge21"></script>
     <script src="../nuxel-common/haptics.js?v=a81"></script>
     <script src="../nuxel-common/geolocation.js?v=p80000"></script>
-    <script src="js/apps.js?v=p85100"></script>
+    <script src="js/apps.js?v=registry25"></script>
     <script src="js/layout-model.js"></script>
     <script src="js/desktop-layout.js?v=p84000"></script>
     <script src="js/launcher.js?v=p85100"></script>
     <script src="../nuxel-common/statusbar-icons.js?v=tether1201"></script>
-    <script src="js/status-bar.js?v=mobile-endgame-2"></script>
+    <script src="js/status-bar.js?v=hotspot-1"></script>
     <script src="js/search.js"></script>
     <script type="module" src="../nuxel-common/bridge.js"></script>
     <script src="js/bridge.js?v=a63"></script>
     <script src="js/recents.js?v=p80000"></script>
     <script src="js/topbar-machine.js?v=p94000"></script>
-    <script src="js/qs.js?v=mobile1201"></script>
+    <script src="js/qs.js?v=edge21"></script>
 <script src="js/qs-firewall.js?v=1"></script>
     <!-- A32: host backend (settings/buttons/terminal) + status-bar safe zones.
          Both are inert without a host, so the VM/desktop launcher is unchanged. -->
-    <script src="js/host-bridge.js"></script>
+    <script src="js/host-bridge.js?v=mission14-camera-2"></script>
     <!-- A33: the durable settings document store (verbose boot, handoff config)
          and the verbose-boot log overlay.  Both are inert without a host. -->
     <script src="js/settings-store.js"></script>
@@ -538,7 +573,7 @@
     <script src="js/security-lock.js?v=perf03-mode"></script>
     <script src="js/lockscreen-indicators.js?v=p85000"></script>
     <script src="js/lockscreen-clock.js?v=p91000"></script>
-    <script src="js/lockscreen-auth.js?v=perf03-mode"></script>
+    <script src="js/lockscreen-auth.js?v=fp-one-shot-20261216"></script>
     <script src="js/lockscreen.js?v=perf03-mode"></script>
     <script src="js/navigation.js?v=perf01-nav"></script>
     <script src="js/gestures.js?v=p80000"></script>
@@ -548,6 +583,6 @@
     <script src="js/scroll-indicators.js"></script>
     <script src="js/immersive.js?v=endgame1"></script>
     <!-- A44: one-shot in-engine icon/WebKit/cache health report to nuxelDiag. -->
-    <script src="js/app.js?v=endgame1"></script>
+    <script src="js/app.js?v=fp-one-shot-20261216"></script>
 </body>
 </html>

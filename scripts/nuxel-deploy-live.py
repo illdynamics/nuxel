@@ -81,6 +81,12 @@ def targets_for(source: str):
         base = name.rsplit('/',1)[-1]
         if base in ("gpu-manifest.json", "SHA256SUMS"):
             return [("/usr/share/nuxel/" + base, 0o644)]
+        # The GPU release tree carries a static nuxel-session.sh snapshot
+        # beside the current tools/s10plus/a45/nuxel-session.sh.  They differ
+        # after later camera/portal fixes; map the GPU copy to provenance only
+        # so a live deploy does not fail with a conflicting-source error.
+        if name == "nuxel-session.sh":
+            return [("/usr/share/doc/nuxel/gpu-nuxel-session.sh", 0o644)]
         manifest = load_gpu_manifest()
         for entry in manifest['files']:
             # Accept both flat sources and nested webkit/ sources.
@@ -107,6 +113,13 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-bridge/mic_provider.py", 0o644)]
     if source.startswith("pwa/"):
         out = [("/usr/share/nuxel/" + source, 0o644)]
+        # The handset has two historical docroots: the rootfs tree served by
+        # nuxel-web (/usr/share/nuxel) and an older /nuxel mirror.  A stale
+        # Recorder JS in that mirror caused the live double-/api/v1 404 even
+        # after the first fix.  Keep both copies in lockstep so the live
+        # bridge and the app bytes cannot drift.
+        if source.startswith("pwa/nuxel-apps/recorder/"):
+            out.append(("/nuxel/" + source, 0o644))
         if source == "pwa/nuxel-common/app-registry.json":
             out.append(("/etc/nuxel/app-registry/app_registry.json", 0o644))
         if source == "pwa/nuxel-common/bridge-version.json":
@@ -144,6 +157,8 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-nfc/nfcd-preflight.py", 0o755)]
     if source == "services/nuxel-nfc/nuxel-nfc":
         return [("/usr/bin/nuxel-nfc", 0o755)]
+    if source == "tools/nuxel-nfc-hce/nuxel-nfc-aid":
+        return [("/usr/libexec/nuxel/nuxel-nfc-aid", 0o755)]
     if source == "services/nuxel-nfc/90-nuxel-nfc.rules":
         return [("/usr/lib/udev/rules.d/90-nuxel-nfc.rules", 0o644)]
     if source.startswith("services/nuxel-nfc/systemd/"):
@@ -159,6 +174,8 @@ def targets_for(source: str):
         # packaged copy the boot-time profile unit restores.
         return [("/etc/dbus-1/session-local.conf", 0o644),
                 ("/usr/share/nuxel/etc/dbus-1/session-local.conf", 0o644)]
+    if source == "services/nuxel-radio-bridge/ear-gui.h":
+        return [("/root/nuxel-rb/ear-gui.h", 0o644)]
     if source == "services/nuxel-radio-bridge/nuxel-radio-bridge.c":
         # Source-only: the binary is built on-device (Makefile) and deployed
         # separately; keeping the source on the phone documents the live
@@ -186,6 +203,10 @@ def targets_for(source: str):
     if source.startswith("services/nuxel-bridge/src/"):
         rel = source[len("services/nuxel-bridge/src/"):]
         return [("/usr/lib/nuxel/nuxel-bridge/" + rel, 0o644)]
+    if source == "services/nuxel-bridge/bin/nuxel-geoclue-source-config":
+        # Root-owned GeoClue source reconciliation entry point.  It is invoked
+        # by the systemd path/service units, never by the unprivileged bridge.
+        return [("/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config", 0o755)]
     if source.startswith("services/nuxel-gnss/src/"):
         rel = source[len("services/nuxel-gnss/src/"):]
         return [("/usr/lib/nuxel/nuxel-gnss/" + rel, 0o755)]
@@ -404,6 +425,25 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-security-state-rpc", 0o755)]
     if source == "tools/s10plus/a45/nuxel-shell-chrome.sh":
         return [("/usr/lib/nuxel/nuxel-shell-chrome.sh", 0o755)]
+    # Native orientation / MCU sensor stack: these files are part of the
+    # canonical live userspace delta, not only the rootfs image.  Without
+    # these mappings an in-place update could ship qs.js and api.py while
+    # leaving the old orientation daemon and supervisor on the handset.
+    if source == "services/nuxel-orientation/nuxel-orientationd":
+        return [("/usr/libexec/nuxel/nuxel-orientationd", 0o755)]
+    if source.startswith("services/nuxel-orientation/nuxel_orientation/"):
+        rel = source[len("services/nuxel-orientation/nuxel_orientation/"):]
+        return [("/usr/libexec/nuxel/nuxel_orientation/" + rel, 0o644)]
+    if source == "services/nuxel-orientation/nuxel_ssp_bridge.py":
+        return [("/usr/libexec/nuxel/nuxel-ssp-bridge", 0o755)]
+    if source == "services/nuxel-orientation/nuxel_mcu_owner.py":
+        return [("/usr/libexec/nuxel/nuxel_mcu_owner.py", 0o644)]
+    if source == "services/nuxel-orientation/nuxel_meif_framing.py":
+        return [("/usr/libexec/nuxel/nuxel_meif_framing.py", 0o644)]
+    if source == "services/nuxel-orientation/nuxel_mcu_supervisor.py":
+        return [("/usr/libexec/nuxel/nuxel-mcu-supervisor", 0o755)]
+    if source.startswith("services/nuxel-orientation/systemd/"):
+        return [("/etc/systemd/system/" + os.path.basename(source), 0o644)]
     if source.startswith("configs/nuxel/"):
         return [("/etc/nuxel/" + source[len("configs/nuxel/"):], 0o644)]
     if source.startswith("configs/dbus/"):
@@ -413,22 +453,40 @@ def targets_for(source: str):
     # FIMC-IS capture client/diagnostic. The portal's systemd unit is a user
     # unit (session bus/PipeWire), so it is installed under the user manager
     # location, never into the system manager.
+    if source == "services/nuxel-software/nuxel-software":
+        return [("/usr/lib/nuxel/nuxel-software", 0o755)]
+    if source == "services/nuxel-s10/bin/nuxel-camera-runtime":
+        return [("/usr/lib/nuxel/nuxel-camera-runtime", 0o755)]
     if source == "shell/nuxel-camera-native/nuxel_camera_native.py":
         return [("/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py", 0o755)]
+    if source in ("shell/nuxel-camera-portal/nuxel_camera_provider.py",):
+        return [("/usr/libexec/nuxel/nuxel_camera_provider.py", 0o755)]
+    if source in ("shell/nuxel-camera-native/nuxel_camera_caps.py",
+                  "shell/nuxel-camera-portal/nuxel_camera_prefs.py",
+                  "shell/nuxel-camera-portal/nuxel_camera_switch.py"):
+        return [("/usr/libexec/nuxel/" + os.path.basename(source), 0o644)]
     if source == "shell/nuxel-camera-native/org.nuxel.CameraNative.desktop":
         return [("/usr/share/applications/org.nuxel.CameraNative.desktop", 0o644)]
     if source == "shell/nuxel-camera-portal/nuxel_camera_portal.py":
         return [("/usr/libexec/nuxel/nuxel-camera-portal", 0o755)]
     if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-portal.service":
         return [("/usr/lib/systemd/user/nuxel-camera-portal.service", 0o644)]
-    if source == "shell/nuxel-camera-portal/nuxel_camera_portal_impl.py":
-        return [("/usr/libexec/nuxel/nuxel-camera-portal-impl", 0o755)]
-    if source == "shell/nuxel-camera-portal/xdg-desktop-portal/nuxel-camera.portal":
-        return [("/usr/share/xdg-desktop-portal/portals/nuxel-camera.portal", 0o644)]
-    if source == "shell/nuxel-camera-portal/dbus/org.freedesktop.impl.portal.desktop.nuxel-camera.service":
-        return [("/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.nuxel-camera.service", 0o644)]
-    if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-portal-impl.service":
-        return [("/usr/lib/systemd/user/nuxel-camera-portal-impl.service", 0o644)]
+    # MISSION-13/14 camera portal + gallery launcher (destinations match
+    # shell/nuxel-camera-native/install-mission14-gallery.sh).
+    if source == "shell/nuxel-camera-portal/nuxel-camera-switch-role":
+        return [("/usr/lib/nuxel/nuxel-camera-switch-role", 0o755)]
+    if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-switch@.service":
+        return [("/etc/systemd/system/nuxel-camera-switch@.service", 0o644)]
+    if source == "shell/nuxel-camera-portal/polkit/50-nuxel-camera-switch.rules":
+        return [("/etc/polkit-1/rules.d/50-nuxel-camera-switch.rules", 0o644)]
+    if source == "shell/nuxel-camera-native/nuxel-gallery-launch":
+        return [("/usr/libexec/nuxel/nuxel-gallery-launch", 0o755)]
+    if source == "shell/nuxel-camera-native/org.nuxel.gallery-launch.policy":
+        return [("/usr/share/polkit-1/actions/org.nuxel.gallery-launch.policy", 0o644)]
+    if source == "shell/nuxel-camera-native/50-nuxel-gallery-launch.rules":
+        return [("/etc/polkit-1/rules.d/50-nuxel-gallery-launch.rules", 0o644)]
+    if source == "shell/nuxel-camera-native/install-mission14-gallery.sh":
+        return [("/usr/lib/nuxel/nuxel-camera-native/install-mission14-gallery.sh", 0o755)]
     if source == "tools/s10plus/fimc-capture/nuxel-fimc-capture":
         return [("/usr/libexec/nuxel/nuxel-fimc-capture", 0o755)]
     if source == "tools/s10plus/a33/nuxel-camera-diag.sh":
@@ -743,13 +801,16 @@ def main(argv=None) -> int:
         'test -x /usr/bin/nuxel-firewall; '
         'test -x /usr/libexec/nuxel/nuxel-display-ctl; '
         'test -f /usr/lib/nuxel/nuxel-display/nuxel-wl-fb-ext.c; '
+        'grep -q "/recorder/file?path=" /usr/share/nuxel/pwa/nuxel-apps/recorder/js/recorder.js; '
+        '! grep -q "/api/v1/api/v1/" /usr/share/nuxel/pwa/nuxel-apps/recorder/js/recorder.js; '
         'test -f /etc/systemd/system/nuxel-displayd.service; '
         'grep -q "ExecStartPre=+/bin/sh" /etc/systemd/system/nuxel-bridge.service; '
         'grep -q "Location control" /usr/share/nuxel/pwa/nuxel-apps/settings/apps-permissions-settings.js; '
         'test -x /usr/bin/nuxel-permd.py; '
         'systemctl is-active nuxel-permd; '
-        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_lhd.py; '
-        'test -f /etc/systemd/system/nuxel-gnss-lhd.service; '
+        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py; '
+        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_lifecycle.py; '
+        'systemctl is-active nuxel-ssp-bridge; '
         'systemctl is-active nuxel-bridge nuxel-http-bridge nuxel-web nuxel-soundd nuxel-clockd; '
         'echo DEVICE_VERIFY_OK'
     )

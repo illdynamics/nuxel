@@ -1,0 +1,28 @@
+sample=1 mono=579.499700 size=3110400 planes=1 memory=fd dmabuf=0 caps=video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920
+result mono=579.500050 elapsed=0.544 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+nv12 1 rc=0
+sample=1 mono=579.837933 size=3110400 planes=1 memory=fd dmabuf=0 caps=video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920
+result mono=579.838225 elapsed=0.253 requested=1 received=1 eos=1 dma=0 memfd=1 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+nv12 1 rc=0
+sample=1 mono=580.084280 size=3110400 planes=1 memory=fd dmabuf=0 caps=video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920
+sample=60 mono=582.082690 size=3110400 planes=1 memory=fd dmabuf=0 caps=video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920
+result mono=582.082933 elapsed=2.168 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=29.523 max_gap_ms=66.650 p95_gap_ms=33.714
+nv12 60 rc=0
+sample=1 mono=582.335391 size=3110400 planes=1 memory=fd dmabuf=0 caps=video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920
+sample=60 mono=584.300759 size=3110400 planes=1 memory=fd dmabuf=0 caps=video/x-raw, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920
+result mono=584.300951 elapsed=2.149 requested=60 received=60 eos=1 dma=0 memfd=60 other=0 empty=0 delivered_fps=30.020 max_gap_ms=39.832 p95_gap_ms=35.039
+nv12 60 rc=0
+sample=1 mono=584.468708 size=3133440 planes=2 memory=dmabuf dmabuf=1 caps=video/x-raw(memory:DMABuf), drm-format=(string)NV12, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)60/1
+result mono=584.469295 elapsed=0.090 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+dma 1 rc=0
+sample=1 mono=584.603982 size=3133440 planes=2 memory=dmabuf dmabuf=1 caps=video/x-raw(memory:DMABuf), drm-format=(string)NV12, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)60/1
+result mono=584.604389 elapsed=0.070 requested=1 received=1 eos=1 dma=1 memfd=0 other=0 empty=0 delivered_fps=0.000 max_gap_ms=0.000 p95_gap_ms=0.000
+dma 1 rc=0
+sample=1 mono=584.753150 size=3133440 planes=2 memory=dmabuf dmabuf=1 caps=video/x-raw(memory:DMABuf), drm-format=(string)NV12, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)60/1
+sample=60 mono=585.752189 size=3133440 planes=2 memory=dmabuf dmabuf=1 caps=video/x-raw(memory:DMABuf), drm-format=(string)NV12, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)60/1
+result mono=585.752547 elapsed=1.078 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=59.057 max_gap_ms=33.357 p95_gap_ms=25.978
+dma 60 rc=0
+sample=1 mono=585.863053 size=3133440 planes=2 memory=dmabuf dmabuf=1 caps=video/x-raw(memory:DMABuf), drm-format=(string)NV12, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)60/1
+sample=60 mono=586.911494 size=3133440 planes=2 memory=dmabuf dmabuf=1 caps=video/x-raw(memory:DMABuf), drm-format=(string)NV12, format=(string)NV12, interlace-mode=(string)progressive, width=(int)1080, height=(int)1920, framerate=(fraction)60/1
+result mono=586.911715 elapsed=1.103 requested=60 received=60 eos=1 dma=60 memfd=0 other=0 empty=0 delivered_fps=56.274 max_gap_ms=33.441 p95_gap_ms=32.279
+dma 60 rc=0

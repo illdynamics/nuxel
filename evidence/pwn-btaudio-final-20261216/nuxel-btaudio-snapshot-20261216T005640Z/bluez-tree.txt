@@ -1,0 +1,6 @@
+└─ /org
+  └─ /org/bluez
+    └─ /org/bluez/hci0
+      └─ /org/bluez/hci0/dev_JBL-MAC-underscore
+        └─ /org/bluez/hci0/dev_JBL-MAC-underscore/sep1
+          └─ /org/bluez/hci0/dev_JBL-MAC-underscore/sep1/fd0

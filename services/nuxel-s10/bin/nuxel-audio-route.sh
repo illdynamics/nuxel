@@ -40,7 +40,7 @@ HEALTH=/run/nuxel-audio-route.health
 # clears it on teardown.  Multimedia route application MUST NOT clobber an
 # active call route (that would re-enable the loudspeaker during receiver mode
 # and leak private call audio).  See audio_call.c call_audio_state_mark().
-CALL_STATE=/run/nuxel-call-audio.state
+CALL_STATE=/run/nuxel-radio/call-audio.state
 # The sink is never suspended (50-nuxel-s10-alsa.conf), so this does not power
 # down the DAPM speaker path.  A volume of 0 is a SILENT system that still looks
 # healthy to every stream-level check.
@@ -136,6 +136,8 @@ calliope_ready() { timeout 2 grep -aq 'MUB0' "$VERSION" 2>/dev/null; }
 # owning PID is gone (radiod crashed) is stale and treated as inactive so the
 # multimedia route can safely recover; a fresh marker defers multimedia work.
 call_active() {
+    CALL_STATE=/run/nuxel-radio/call-audio.state
+    [ -f "$CALL_STATE" ] || CALL_STATE=/run/nuxel-call-audio.state
     [ -f "$CALL_STATE" ] || return 1
     grep -q '^active=1$' "$CALL_STATE" 2>/dev/null || return 1
     pid=$(sed -n 's/^pid=\([0-9][0-9]*\)$/\1/p' "$CALL_STATE" 2>/dev/null | head -1)
@@ -208,6 +210,15 @@ sink_present() {
     [ -S "$PW_RUNTIME/pipewire-0" ] || return 1
     pw_env timeout 4 pactl list short sinks 2>/dev/null | awk -v s="$SINK" '$2 == s {found=1} END {exit !found}'
 }
+external_media_sink() {
+    # Any non-speaker default that nuxel-soundd legitimately owns (USB, Bluetooth
+    # A2DP, or the verified HDMI/DP module) must not be stolen by the speaker
+    # route or its health loop.
+    case "$(pw_env timeout 4 pactl get-default-sink 2>/dev/null)" in
+        alsa_output.usb-*|bluez_output.*|bluez_sink.*|alsa_output.nuxel_hdmi) return 0 ;;
+        *) return 1 ;;
+    esac
+}
 default_sink_ok() {
     [ "$(pw_env timeout 4 pactl get-default-sink 2>/dev/null)" = "$SINK" ]
 }
@@ -231,6 +242,7 @@ ensure_default_sink() {
     # monitor as default capture).  Retry briefly before declaring failure.
     n=0
     while [ "$n" -lt 40 ]; do
+        external_media_sink && return 0
         if pw_env timeout 4 pactl set-default-sink "$SINK" >/dev/null 2>&1; then
             if default_sink_ok; then
                 say "default sink $SINK verified"
@@ -270,6 +282,11 @@ sink_rate_ok() {
 
 route_controls_ready() {
     ok=1
+    # A live call owns the crossbar; never require the speaker route while it
+    # is active or its receiver-only isolation will look like route drift.
+    if call_active; then
+        return 0
+    fi
     want_ctl 'ABOX RDMA1_EN' 1 || ok=0
     want_ctl 'ABOX SPKAMP_EN' 1 || ok=0
     want_ctl 'ABOX SPKAMP_A' 2 '(RDMA1)' || ok=0
@@ -305,6 +322,18 @@ if [ "$CHECK_ONLY" -eq 1 ]; then
     # the CS35L41 DSP1 download instead of failing at the first millisecond.
     deadline=$(( $(date +%s) + WAIT_SECONDS ))
     while :; do
+        # A live telephony call owns the amp/crossbar state.  A read-only
+        # readiness probe must report ready from call ownership rather than
+        # falsely claiming speaker route drift while receiver isolation is
+        # intentionally active.
+        if call_active; then
+            if [ "${HEALTH_LOOP:-0}" -eq 1 ]; then
+                say "telephony call active; deferring multimedia readiness"
+                break
+            fi
+            say "READY: telephony_call_active"
+            exit 0
+        fi
         reason=
         calliope_ready || reason="Calliope core is not MUB0"
         [ -z "$reason" ] && { dsp_ready || reason="both CS35L41 DSP1 protection DSPs are not booted+running"; }
@@ -345,6 +374,11 @@ else
 rm -f "$READY" 2>/dev/null || true
 printf 'state=pending\ncard=%s\nat=%s\n' "$C" "$(date -u +%FT%TZ)" >"$STATE" 2>/dev/null || true
 
+# Serialize the mixer transaction with radiod. Recheck ownership under lock.
+if [ -d /run/nuxel-radio ]; then
+    exec 9</run/nuxel-radio
+    flock -n 9 || exit 0
+fi
 # A live telephony call owns the amp gates + ABOX crossbar.  Defer multimedia
 # route application instead of clobbering an earpiece (receiver) route and
 # leaking private call audio onto the loudspeaker.  The call owner clears the
@@ -452,6 +486,8 @@ dsp_ready || fail_state 'CS35L41 DSP1 not booted/running on both amplifiers'
 
 route_controls_ready || fail_state 'route control readback mismatch'
 
+exec 9<&-
+call_active && exit 0
 # PipeWire owns hw:0,1.  This script only selects its static sink; playback is
 # done by pw-play.  The owner-approved ceiling is 100% (low-volume-only retired
 # 2026-10-30); the first route application after boot restores the 50% default.
@@ -465,7 +501,10 @@ if [ -e "$MEDIA_VOLUME_STATE" ]; then
 else
     skip_volume=false
 fi
+# Do not steal the default or apply speaker levels to headphones.
+external_media_sink && exit 0
 ensure_default_sink || fail_state 'PipeWire default sink not established'
+external_media_sink && exit 0
 sink_rate_ok || fail_state 'static PipeWire sink is not running at 48000 Hz'
 pipewire_connectable || fail_state 'PipeWire native socket is not accepting connections'
 current_volume=$(sink_volume)
@@ -569,6 +608,7 @@ while :; do
         say "3.5 mm headphones connected; deferring speaker route health repair"
         continue
     fi
+    external_media_sink && continue
     reason=
     calliope_ready || reason="calliope not MUB0"
     [ -z "$reason" ] && { dsp_ready || reason="DSP1 not running"; }
@@ -589,6 +629,7 @@ while :; do
         # the volume logic itself: the apply path is idempotent and restores the
         # floor/default.  Run the VOLUME portion directly when the route itself
         # is intact but the level collapsed, so no mixer rewrite is needed.
+        external_media_sink && continue
         case "$reason" in
         volume*)
             pw_env timeout 4 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
@@ -604,6 +645,7 @@ while :; do
         *) systemctl start nuxel-audio-route.service >/dev/null 2>&1 \
                || say "HEALTH repair (audio-route.service) failed" ;;
         esac
+        external_media_sink && continue
         if [ -S "$PW_RUNTIME/pipewire-0" ]; then
             pw_env timeout 5 wpctl set-mute @DEFAULT_AUDIO_SINK@ 0 >/dev/null 2>&1 || true
         fi

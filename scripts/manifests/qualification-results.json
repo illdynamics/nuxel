@@ -1,0 +1,254 @@
+{
+  "schema": "nuxel.qualification-results.v1",
+  "generated_at": "2026-12-31T16:27:29.667228+00:00",
+  "scope": "offline only; no handset execution",
+  "tests": [
+    {
+      "path": "scripts/audio/nuxel-audio-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/boot/image-tools/build-a33-boot.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/boot/startup/nuxel-bootmode-guard.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/bench.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/cpumeasure.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/dump.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/fivesensor.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/install-camera-provider.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/lifecycle.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/reconnect.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/ref2.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/ref3.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/ref4.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/refdemosaic.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/fingerprint_provider.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/launch-tzdaemon.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/launch-tzts.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/native_tee_backend.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/nuxel-start-fp-runtime-service.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/nuxel-start-fp-runtime.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/owner-storage-window.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/r9_monitor.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/gnss/nuxel-gnss-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/maintenance/nuxel-boot-stage-verbose.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/maintenance/nuxel-diag-pack.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/maintenance/nuxel-provision-services.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/networking/nuxel-bluetooth-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/networking/nuxel-wifi-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/nfc/nuxel-nfc-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/power/nuxel-power-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/sensors/nuxel-sensors-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/telephony/nuxel-modem-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "shell/nuxel-camera-native/nuxel_camera_caps.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": "",
+      "duplicate_source_path": "scripts/camera/nuxel_camera_caps.py",
+      "classification": "exact_duplicate_of_main_canonical"
+    },
+    {
+      "path": "shell/nuxel-camera-portal/nuxel_camera_prefs.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": "",
+      "duplicate_source_path": "scripts/camera/nuxel_camera_prefs.py",
+      "classification": "exact_duplicate_of_main_canonical"
+    },
+    {
+      "path": "shell/nuxel-camera-portal/nuxel_camera_switch.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": "",
+      "duplicate_source_path": "scripts/camera/nuxel_camera_switch.py",
+      "classification": "exact_duplicate_of_main_canonical"
+    },
+    {
+      "path": "scripts/boot/nuxel-cpbootd-manifest-check.sh",
+      "check": "bash syntax + safety review",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/networking/nuxel-zerotier-trust.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/audio/nuxel-cs35.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/gpu/nuxel-fb-snap.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": ""
+    }
+  ],
+  "summary": {
+    "total": 39,
+    "passed": 39,
+    "failed": 0,
+    "physical_qualification": false,
+    "scope": "offline only; no handset execution"
+  }
+}

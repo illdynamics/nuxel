@@ -1,0 +1,44 @@
+{
+  "errors": [],
+  "manifest": "optical/after/final-encoded/FIVE_EYES_MANIFEST.json",
+  "photos": 25,
+  "roles": {
+    "front_aux": {
+      "capture_logs": 5,
+      "count": 5,
+      "sensor": "S5K4HA",
+      "unique_jpeg": 5,
+      "unique_raw": 5
+    },
+    "front_main": {
+      "capture_logs": 5,
+      "count": 5,
+      "sensor": "S5K3J1",
+      "unique_jpeg": 5,
+      "unique_raw": 5
+    },
+    "rear_main": {
+      "capture_logs": 5,
+      "count": 5,
+      "sensor": "S5K2L4",
+      "unique_jpeg": 5,
+      "unique_raw": 5
+    },
+    "rear_tele": {
+      "capture_logs": 5,
+      "count": 5,
+      "sensor": "S5K3M3",
+      "unique_jpeg": 5,
+      "unique_raw": 5
+    },
+    "rear_wide": {
+      "capture_logs": 5,
+      "count": 5,
+      "sensor": "S5K3P9",
+      "unique_jpeg": 5,
+      "unique_raw": 5
+    }
+  },
+  "unique_jpeg": 25,
+  "unique_raw": 25
+}

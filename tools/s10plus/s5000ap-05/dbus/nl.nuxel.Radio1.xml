@@ -72,6 +72,22 @@
       <arg name="in0" type="s" direction="in" />
       <arg name="out0" type="b" direction="out" />
     </method>
+    <method name="DialWithId">
+      <arg name="in0" type="s" direction="in" />
+      <arg name="out0" type="u" direction="out" />
+    </method>
+    <method name="AnswerCallById">
+      <arg name="in0" type="u" direction="in" />
+      <arg name="out0" type="b" direction="out" />
+    </method>
+    <method name="HangupCallById">
+      <arg name="in0" type="u" direction="in" />
+      <arg name="out0" type="b" direction="out" />
+    </method>
+    <method name="SetCallVolume">
+      <arg name="in0" type="u" direction="in" />
+      <arg name="out0" type="b" direction="out" />
+    </method>
     <method name="GetCalls">
       <arg name="out0" type="a(ussb)" direction="out" />
     </method>
@@ -127,6 +143,33 @@
     </method>
     <method name="GetDiagnostics">
       <arg name="out0" type="a{st}" direction="out" />
+    </method>
+    <method name="ResolveSms">
+      <arg name="in0" type="u" direction="in" />
+      <arg name="in1" type="s" direction="in" />
+      <arg name="out0" type="b" direction="out" />
+    </method>
+    <method name="GetImsStatus">
+      <arg name="out0" type="a{ss}" direction="out" />
+    </method>
+    <method name="AcceptanceBegin">
+      <arg name="in0" type="u" direction="in" />
+      <arg name="in1" type="u" direction="in" />
+      <arg name="in2" type="s" direction="in" />
+      <arg name="in3" type="s" direction="in" />
+      <arg name="out0" type="b" direction="out" />
+    </method>
+    <method name="AcceptanceEnd">
+      <arg name="out0" type="b" direction="out" />
+    </method>
+    <method name="StartCallRecording">
+      <arg name="out0" type="b" direction="out" />
+    </method>
+    <method name="StopCallRecording">
+      <arg name="out0" type="s" direction="out" />
+    </method>
+    <method name="GetCallRecording">
+      <arg name="out0" type="b" direction="out" />
     </method>
     <signal name="StateChanged">
       <arg name="value0" type="s" />
