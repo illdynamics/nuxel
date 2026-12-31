@@ -65,7 +65,7 @@ change, no reboot needed.
 ## 3. Safe deployment of the candidate
 
 1. Rebase/verify `cs/daily-driver-boot-optimize` on current `main`; make sure
-   `kernel/s10plus/patches/0034-nuxel-s3nrn82-nci-duplicate-init-storm.patch`
+   `kernel/s10plus/patches/0037-nuxel-s3nrn82-nci-duplicate-init-storm.patch`
    is present and required (sidecar `.required`).
 2. Build the candidate kernel ARM64 (Linux 4.14.253 pinned tree, same config
    fragment as the running image) — record Image + Image.gz SHA-256.
@@ -177,7 +177,7 @@ Offline-built, gate-verified candidate (not flashed; **HANDSET_FLASHED=NO**):
 
 ```bash
 # R2 kernel: pristine Linux4/android_kernel_samsung_exynos9820 @ f7194c1d15ed,
-# entire kernel/s10plus/patches stack applied (0034 = corrected s3nrn82 patch),
+# entire kernel/s10plus/patches stack applied (0037 = corrected s3nrn82 patch after main 0034–0036),
 # exynos9820-beyond2lte_defconfig + nuxel-drm-kbase.fragment, GCC 15 arm64
 # -> Image sha256 55b55b63…; see ledger §13 for the exact commands.
 
@@ -236,7 +236,7 @@ If the owner wants all pending daily-driver kernel work in one BOOT flash:
 1. Rebase `cs/daily-driver-boot-optimize` on current `main` (`6929974e` at
    R2): take main's `0034-nuxel-bbd-nonsensor-rx-demux` and (fixed)
    `0035-nuxel-ssp-reset-peer-ownership`, and **renumber our patch to
-   `0036-nuxel-s3nrn82-nci-duplicate-init-storm.patch`** (numbering collision,
+   `0037-nuxel-s3nrn82-nci-duplicate-init-storm.patch`** (numbering collision,
    ledger §16.1).  Take main's `daemon.py` (equivalent NFC hardening already
    merged, `daac0198`).
 2. Rebuild the full ARM64 kernel from the combined stack (disposable-tree

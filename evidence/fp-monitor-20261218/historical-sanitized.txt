@@ -1,0 +1,20 @@
+2026-12-18T16:22:17+01:00 WIN-CLIENT kernel: SW> FINGERPRINT commandId : 1
+2026-12-18T16:22:17+01:00 WIN-CLIENT kernel: SW> Trustlet Fingerprint::Returning 0
+2026-12-18T16:22:18+01:00 WIN-CLIENT kernel: SW> [gatekeeper] TEEGRIS H/W Gatekeeper TA version : 3.500
+2026-12-18T16:22:43+01:00 WIN-CLIENT kernel: SW> FINGERPRINT commandId : 1
+2026-12-18T16:22:44+01:00 WIN-CLIENT kernel: SW> Trustlet Fingerprint::Returning 0
+2026-12-18T16:22:44+01:00 WIN-CLIENT kernel: SW> [gatekeeper] TEEGRIS H/W Gatekeeper TA version : 3.500
+2026-12-18T16:22:54+01:00 WIN-CLIENT kernel: SW> FINGERPRINT commandId : 1
+2026-12-18T16:22:55+01:00 WIN-CLIENT kernel: SW> Trustlet Fingerprint::Returning 0
+2026-12-18T16:22:55+01:00 WIN-CLIENT kernel: SW> [gatekeeper] TEEGRIS H/W Gatekeeper TA version : 3.500
+2026-12-18T16:22:55+01:00 WIN-CLIENT kernel: SW> FINGERPRINT commandId : 1
+2026-12-18T16:22:56+01:00 WIN-CLIENT kernel: SW> Trustlet Fingerprint::Returning 0
+2026-12-18T16:22:56+01:00 WIN-CLIENT kernel: SW> FINGERPRINT commandId : 12
+2026-12-18T16:22:56+01:00 WIN-CLIENT kernel: SW> Trustlet Fingerprint::Returning 0
+2026-12-18T16:22:56+01:00 WIN-CLIENT kernel: SW> [gatekeeper] TEEGRIS H/W Gatekeeper TA version : 3.500
+2026-12-18T16:23:21+01:00 WIN-CLIENT kernel: SW> FINGERPRINT commandId : 1
+2026-12-18T16:23:22+01:00 WIN-CLIENT kernel: SW> Trustlet Fingerprint::Returning 0
+2026-12-18T16:23:22+01:00 WIN-CLIENT kernel: SW> [gatekeeper] TEEGRIS H/W Gatekeeper TA version : 3.500
+2026-12-18T16:24:25+01:00 WIN-CLIENT kernel: SW> FINGERPRINT commandId : 1
+2026-12-18T16:24:26+01:00 WIN-CLIENT kernel: SW> Trustlet Fingerprint::Returning 0
+2026-12-18T16:24:26+01:00 WIN-CLIENT kernel: SW> [gatekeeper] TEEGRIS H/W Gatekeeper TA version : 3.500

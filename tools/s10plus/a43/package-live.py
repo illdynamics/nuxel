@@ -24,6 +24,10 @@ out = Path(sys.argv[1]).resolve() if len(sys.argv) > 1 else (
 items = set()
 for base in ('pwa/nuxel-home', 'pwa/nuxel-apps/settings',
              'pwa/nuxel-apps/clock', 'pwa/nuxel-apps/camera-gallery',
+             # Recorder is a first-party live app; without it a release deploy
+             # updates the bridge route but leaves the old cached JS on the
+             # handset.  Keep its full PWA tree in the live payload.
+             'pwa/nuxel-apps/recorder',
              'pwa/nuxel-apps/console', 'pwa/nuxel-apps/console-usb',
              'pwa/nuxel-apps/console-wifi', 'pwa/nuxel-apps/maps',
              'pwa/nuxel-apps/doom', 'pwa/nuxel-apps/firewall',
@@ -127,6 +131,8 @@ items.update({
     'services/nuxel-bridge/src/security_provider.py',
     'services/nuxel-bridge/src/display_lockd.py',
     'services/nuxel-bridge/src/fingerprint_provider.py',
+    'services/nuxel-bridge/src/fingerprint_events.py',
+    'services/nuxel-bridge/src/native_tee_backend.py',
     'services/nuxel-bridge/src/secret_service.py',
     'services/nuxel-bridge/src/keyring_api.py',
     'services/nuxel-zsh/nuxel-banner.sh',
@@ -149,6 +155,11 @@ items.update({
     'services/nuxel-orientation/nuxel_ssp_bridge.py',
     'services/nuxel-orientation/nuxel_mcu_owner.py',
     'services/nuxel-orientation/nuxel_mcu_supervisor.py',
+    'services/nuxel-orientation/nuxel_meif_framing.py',
+    # Native GNSS acquisition stack (zero Android userspace dependency).
+    'services/nuxel-gnss/src/nuxel_gnss_acquisition.py',
+    'services/nuxel-gnss/src/nuxel_gnss_transaction.py',
+    'services/nuxel-gnss/src/nuxel_gnss_runner.py',
     'services/nuxel-orientation/systemd/nuxel-orientationd.service',
     'services/nuxel-orientation/systemd/nuxel-ssp-bridge.service',
     'configs/nuxel/orientation/orientation.json',

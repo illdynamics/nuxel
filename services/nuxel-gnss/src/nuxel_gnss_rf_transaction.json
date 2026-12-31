@@ -1,0 +1,10 @@
+{
+ "provenance": "PikeEswRpcGcmEncImp::esw_gcm_rpc_rf_set_frequency_plan_multi_carr (0x4a0d74) executed under Unicorn against DTK9 gpsd 502447386fbf55b7174827d61bb8f5b32d53dcbddba860ab9c79b489e98133fd: rf_init from GlMeSrdRfInit4755::GetRfInit (0x4baffc, RF v3/4, 26MHz ref clock, subtype 1..2) 14 u32 + u16 0x21a1 + u8 3; rf_rccal from 26MHz ref clock; h=0 (no debug AR/DR poke regs), radio_mode=GetESWRadioMode(L1)=0, flag=[asic_config+553]=1. Resulting Add(0xA, 0x12, 88B) matches the vendor execution byte-exact.",
+ "method_id": 0,
+ "sub_id": 18,
+ "payload_len": 88,
+ "payload_sha256": "e5998d604eae9d403871a50d7ccc064e971ef806e136ad81b10ddec70bf73e7c",
+ "wire_len": 91,
+ "wire_sha256": "1f82073f81e991fc511d9e0108bcb1fc9ece369e37e53177e760086915ad3afd",
+ "wire_hex": "580012df3cc67e8457e9c1bc4fc4528bec2e90e77f5d04b30e0000eccbb12756c8ea88dc8f1577002b2d0022686300080107010200010030300000a12103001a0000000000000064d0000000000000000000000000000000000100"
+}

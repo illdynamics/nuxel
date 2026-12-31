@@ -52,10 +52,18 @@ ALLOWED_PREFIXES = (
     "/usr/share/doc/nuxel/",
     "/usr/share/applications/",
     "/usr/share/xdg-desktop-portal/",
+    # Declarative polkit policy/action files shipped with the camera portal;
+    # they grant only named org.nuxel DBus actions and contain no device path.
+    "/usr/share/polkit-1/",
+    "/etc/polkit-1/",
     "/usr/share/dbus-1/services/",
     "/etc/xdg-desktop-portal/",
     "/usr/lib/nuxel/",
     "/usr/libexec/nuxel/",
+    # Historical handset mirror kept beside the rootfs docroot.  Recorder
+    # is mirrored here by scripts/nuxel-deploy-live.py so both trees carry
+    # identical PWA bytes after a live update and after reboot.
+    "/nuxel/",
     "/usr/bin/nuxel-",
     "/etc/nuxel/",
     # Forwarding/rp_filter tunables shared by USB tethering and the hotspot.

@@ -1,0 +1,1 @@
+# Native camera config disables vendor FIMC-IS2; LED camera_class must remain defined.

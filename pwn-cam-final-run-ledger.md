@@ -3665,3 +3665,144 @@ PR #126 untouched.
 Overall M22 ~75%; M22A independently achievable offline work complete. Remaining: live kernel ABI
 retrieval/CRC comparison, physical qualification of 56 modes, gated hardware controls, recording
 profile measurement at new geometries. Hardware MFC DEFERRED_OUTSIDE_CAMAGEDDON (owner ruling R4).
+
+## FLASHBANG Mission 22B physical-entry checkpoint — 2026-12-27
+
+Entry checked tracked state on `cs/camageddon-m22b-final` at
+`679daeb3ff9a0e03689d1db96f1559c0c3961659`; `origin/main` and upstream equal
+HEAD after fetch (pre-existing unrelated local deletions/untracked files left intact). `./camageddon-modes.md` SHA-256 `a32f8575…` (4714 lines,
+570623 bytes), PRE24C §39 controls its source-authorization rows. No source or
+artifact implementation change was made in this entry.
+
+Read-only handover check found `ssh nuxel-s10` (10.11.12.99:22) timing out while
+USB SSH `root@10.100.10.1:2022` worked. USB readback: boot
+`62b9d790-a2e4-4f3c-81ef-e7caa723411e`, kernel `4.14.253-g73727632c863-dirty #18`,
+BEYOND2LTE EUR OPEN 26; active camera app service
+`nuxel-app-camera-1798379789076.service`, `owner.json` rear_main PID 74632,
+`nuxel-isp` PID 74640 holding `/dev/video0` and `/dev/v4l-subdev1`, CSIS
+`17030000.camera-csis` active. Socket probe of `nuxel-s10` remained unreachable.
+The prompt says FLASHBANG is the sole online agent, but the live camera lease and
+unowned app were not released, so exclusive handover was **not established**
+and no module, firmware, overlay, capture or service change was attempted.
+No reboot/flash/reboot-ID change during M22B; no rollback snapshot assembled;
+no candidate module loaded. Installed baseline modules CIS `55c3b031…` and CSIS
+`854db7db…`; ISP `1068098a…`, provider `3ab106cb…`. Source/runtime parity for
+the M22A candidate and live CRC/ABI remain unchecked.
+
+All §02–§19 M22B physical gates remain **BLOCKED / NOT RUN**; 0/56 new modes
+qualified. Status `MISSION_22_BLOCKED`; `HANDSET_RELEASED=NO`;
+`MISSION_23_READY=NO`; BAM-O-METER `0/10` (no new genuine BAM). Detail:
+`docs/camera/mission22b-physical-acceptance.md`. MFC/codecs/FIMG2D remain
+`DEFERRED_OUTSIDE_CAMAGEDDON`. Preexisting untracked local `mfc_fw.bin` left
+untouched/uncommitted.
+
+## FLASHBANG Mission 22B R5 re-entry — read-only ABI reconciliation (2026-12-27 17:10–17:20 CET)
+
+Remote re-verified: `origin/main` = `679daeb3ff9a0e03689d1db96f1559c0c3961659`
+(PR #140 merged, ancestor of `origin/main`, at that time equal to
+`origin/main`; later un-fetched remote `main` may have moved — see `git fetch`).
+Branch `cs/camageddon-m22b-final` tracked at `4c7ae289…`; `camageddon-modes.md`
+SHA-256 `a32f8575…` (4,714 lines) verbatim match. Tracked implementation
+unchanged since consolidation (worktree `drivers/s10-camera-v4l2/` and
+`pwn/s5k-firmware-out/` hash-identical to `306f4dd0…`/`main`).
+
+Handset via USB SSH (`root@10.100.10.1:2022`; `nuxel-s10` still unreachable):
+boot `62b9d790-a2e4-4f3c-81ef-e7caa723411e`, kernel
+`4.14.253-g73727632c863-dirty #18`, device tree
+`Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820`. Exclusive
+ownership still **NOT** established — `owner.json` rear_main owns PID 281300
+(`nuxel-camera-runtime --switch rear_main …`), `nuxel-isp` PID 281333 holds
+`/dev/video0` + `/dev/v4l-subdev1`, transient flatpak camera app unit
+`nuxel-app-camera-1798379789076.service` (PID 43201/43054) still runs. No
+process killed, no service restarted, no module/firmware/config touched, no
+capture attempted. Provider journal: previous generation ended 17:02:55 with
+`V4L2 QBUF failed errno=5 after 15873 frames, gaps=90, gpu_frames=0` and
+restarted 17:02:57 (new PID 281333) — baseline gap observation, not acted on.
+
+**Kernel ABI reconciliation done read-only (host side).** Copied the four
+installed modules, extracted `__versions`, and compared against the rerun
+candidate modules (`/Users/wicked/x/nuxel-cam-m22/kernel/s10plus/.build/out/drivers/media/platform/s10-camera-v4l2/`,
+`CONFIG_LOCALVERSION="-g73727632c863-dirty"`, AUTO=n, vermagic exact) and the
+pinned kernel `Module.symvers` (10,744 exports):
+
+| Module | Live sha256 | Candidate sha256 | Live/Shared imports | Shared CRC mismatch | Cand vs symvers |
+|---|---|---|---:|---:|---|
+| `s5k-cis.ko` | `55c3b031…` | `046f825a570b034906d092e1857b8df4651f8c603e39642eee3ced61684cf67d` | 82 / 81 | 0 | 81/81, 0 mismatch |
+| `exynos9820-csis.ko` | `854db7db…` | `6b8d9ce4591468777ec045c0ff3ca4ef6f7656d18856307c802f2ea930a39f17` | 128 / 32 | 0 | 32/32, 0 mismatch |
+| `ak7374.ko` | `f32f09bc…` | `31a163d81485c556675d5ea9a94f8198fd4d557046225461302e09de8e595025` | 37 / 37 | 0 | 37/37, 0 mismatch |
+| `s10-isppre-hold.ko` | `561e4a41…` | `b0fd98e8c331bff47d55f4edb5666d6e1a2a561d0004b6583f1146a08f10cf60` | 7 / 7 | 0 | 7/7, 0 mismatch |
+
+Verdict: no CRC or vermagic divergence; the loadable-module path is viable and
+no boot-image/TWRP contingency is indicated. This is a host-side artifact
+check, not a load or physical acceptance. Installed firmware observed: 2L4
+`b9a47b96…`, 3P9 `23632888…`, 3M3 `d7241d42…`, 3J1 `ef8decfa…`, 4HA
+`07cb8b88…`; new tracked containers 2L4 `4293e0b9…`, 3P9 `496c10f6…`, 3M3
+`a8185019…`, 3J1 `882507b7…`, 4HA `07cb8b88…` remain unapproved.
+
+Status remains **`MISSION_22_BLOCKED`**; physical qualification 0/56 new modes
+this R5; `HANDSET_RELEASED=NO`; `MISSION_23_READY=NO`; 0 reboots, 0 flashes, 0
+TWRP, 0 BAM. Owner action required: release/close the running camera app +
+rear_main lease (and confirm the accepted management endpoint); then guarded
+deployment + §04/§05 qualification can start. Full detail in
+`docs/camera/mission22b-physical-acceptance.md` §8 and
+`docs/camera/CAMAGEDDON-CURRENT-STATE.md`.
+
+## R3 — post-reboot physical execution (2026-12-27 17:51–18:40 CET, FLASHBANG)
+
+- Fresh boot `7e55a02b-a982-493d-a48b-a32976b4ed99`; kernel `4.14.253-g73727632c863-dirty #18`
+  Mon Dec 21 09:47:22 CET 2026; ZeroTier `nuxel-s10` reachable again (USB healthy too).
+- Exclusive ownership: no camera app after reboot; stopped the provider's idle
+  `rear_main` lease; rollback snapshot `/root/m22b-r3-rollback-20261227T175701/`
+  (hashes: CIS 55c3b031, CSIS 854db7db, ak7374 f32f09bc, isppre 561e4a41, fw 2L4
+  b9a47b96 / 3P9 23632888 / 3M3 d7241d42 / 3J1 ef8decfa / 4HA 07cb8b88).
+- R5 artifact was not deployable: `.build/out/.config` (`b6c0453b…`) had
+  FIMC_IS2=y / no OF_DYNAMIC vs live `/proc/config.gz` (`a68bd686…`); candidate
+  CSIS was a 9-function stub. Rebuilt from the pinned f7194 source with the live
+  config in `kernel/s10plus/.build-kout` (forced release, LOCALVERSION="" / AUTO=n):
+  s5k-cis `3cd77640…` (84 imports incl. 2 custom-ctrl symbols), csis `47e49760…`
+  (128 imports), ak7374 `04105091…` (37), isppre `561e4a41…` (loaded baseline);
+  0 CRC mismatches vs live; vermagic exact.
+- Physical defect fixed (commit `cb7bafc9`): `V4L2_CID_USER_BASE+16/17/18`
+  collided with V4L2_CID_GAMMA / V4L2_CID_EXPOSURE / V4L2_CID_AUTOGAIN →
+  CSIS PD_TAIL_H read the exposure (12139) instead of 378 → receiver errors.
+  New private CIDs `S10_CID_PD_TAIL_W/H` (0x982380/81) + `S10_CID_MODE_SELECT`
+  (0x982382), registered with `v4l2_ctrl_new_custom()`.
+- Physical results (rawcap3, ramp4 + 30 frames): baselines 2L4 2016×1512 31.0 fps,
+  3P9 2304×1728 62.2 fps, 3J1 1824×1368 31.3 fps, 3M3 2016×1512 31.1 fps
+  (shared-clock hand-off), 4HA 3104×2326 24.8 fps — all 0 gaps. Gated 3M3-A00
+  4032×3024 PASS 31.06 fps. New 2L4-A04 3024×3024 31.04 fps, A06 2016×1134
+  31.07 fps, A07 1504×1504 31.05 fps PASS. FAIL: 2L4-A01 60 (rx0=0x10 OVERFLOW),
+  A02/A08/A03 4032-wide 1027 MHz (rx0=0x12 OVERFLOW+CRC), 3P9-A00 4608×3456
+  (rx0=0x12) — CSIS ERR_OVERFLOW_VC, valid shadow_resolution.
+- Handset restored: baseline modules + firmware back (hashes above), candidate
+  params cleared, `nuxel-camera-provider.service` active with idle STREAMOFF
+  after 5 s, GPU ISP zero-copy active. Reboots this run 0; flashes 0; TWRP 0.
+- Status `MISSION_22_BLOCKED`; new physical passes: 3M3-A00 + 3 new 2L4 modes
+  (counted as mode passes, not promotion); multiple FAILs open (receiver
+  overflow for 4032/4608-wide and 60 fps). `HANDSET_RELEASED=YES`.
+
+## 2026-12-28 — M22B R5 live checkpoint
+
+USB SSH `ssh -p 2022 root@10.100.10.1`; boot `7e55a02b-a982-493d-a48b-a32976b4ed99`; kernel #18. Fresh rollback `/root/m22b-r5-rollback-20261228T1604/`. R4 candidate hashes: CIS `c329e07d…`, CSIS `29bd4fcd…`, installed and approved by candidate-specific runtime manifest. Five baseline `rawcap3 30 4 /dev/videoN 4 0` regressions: 30/30, zero gaps/errors each. R5 clean eight-buffer RAW 60 s: 3P9-A13 6720 frames 111.95 fps; 4HA-A06 7200 frames 120.13 fps; 3J1-A20 3600 frames 60.06 fps; zero gaps/errors each. Fixed `camera-rawcap.c` BA10 unpacking and sensor-subdevice exposure/gain readback; seven still tests pass; physical native 3J1-A12 and 2L4-A08 RAW16/DNG private files captured. Rear-main A01 600 s eight-buffer rerun in progress; §11 physical acceptance is authoritative. No reboot/flash. Handset owned by test session, not released at checkpoint.
+
+### R5 final checkpoint, 2026-12-28
+
+Physical acceptance §11.1–11.6 supersedes the partial paragraph above.
+2L4-A01 strict RAW 600 s passed 36,000 frames at 60.04 fps with zero gaps,
+drops or receiver/DMA errors. Five native RAW16/DNG/JPEG file subgates and
+exposure/gain physical response are recorded. The DNG writer's wrong CFA
+tag was corrected in tracked source; seven offline tests passed and the ARM
+diagnostic hash `a9a30755…` repeated 50/50 still capture and baseline return
+cycles. Isolated GPU/DMA-BUF 60 s subgates passed on 3P9-A13 and 2L4-A08.
+Video-only 2L4-A01→MemFd→OpenH264 encoded 1,927 1080p frames/64.737 s at
+29.77 fps, so 1080p60 recording remains unavailable. The legacy rollback
+CSIS-first reload lacked shared/front receiver nodes; CIS-before-CSIS R5
+candidate reload restored all four. Final candidate loaded with
+`rear_main_60=N maximum_modes=N`; five 30-frame baseline captures passed and
+normal provider logged five-second idle STREAMOFF. Exclusive test lease
+released. Boot ID unchanged, reboot 0, TWRP 0. M22 physical acceptance remains
+BLOCKED by the per-mode and cross-layer gates in the R5 delta ledger.
+
+## M22B R6 checkpoint — 2026-12-28
+
+See [R6 delta ledger](docs/camera/mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.

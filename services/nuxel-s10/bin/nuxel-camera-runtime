@@ -19,10 +19,10 @@ MODULE = Path('/sys/module')
 APPROVAL = Path('/etc/nuxel/camera/runtime-approved.json')
 MODEL = b'Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820\0'
 MODULES = ('s10-isppre-hold', 's10-dt-overlay', 'exynos9820-csis', 's5k-cis')
-SENSOR = 'b9a47b96c8068aebd0d386c942a53f63c78a17218edb08969374dad395a61239'
-SENSOR_3P9 = '23632888525d5cb24cf3a4fdb5cede3065eb7f445e291a9aa3f3bf7dde662a9c'
-SENSOR_3M3 = 'd7241d42d337511c98c7bc51a1d2f5aa3ba9fea4c21f04242f83cb2dc9dc5134'
-SENSOR_3J1 = 'ef8decfa6393ee9729d725e5fb2aa366391accde0d8bc24ac309041320c85c89'
+SENSOR = '4293e0b9f1f66833368e30739be468509e300882a74479f68aad354a94185f62'
+SENSOR_3P9 = '496c10f6e4c6b6e85c8b9f3a68212a3244a57d3aca3a8e4019c83b0a29fd9ec7'
+SENSOR_3M3 = 'a81850194e95b5e9f072f16d500a174ad305585af418e1bca00c26dd92422814'
+SENSOR_3J1 = '882507b778ab9361301e2a45b848c9aef515f0fd5e5db6c11f0560b099eac910'
 SENSOR_4HA = '07cb8b887dd8bef20594874d7e37b2ffd07869d5911694978b839536720ac48d'
 
 
@@ -36,6 +36,14 @@ def digest(path):
     require(st.st_uid == 0 and not st.st_mode & 0o022 and st.st_size > 0,
             f'untrusted file {path}')
     return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def verify_loaded_module_identity(name, path):
+    """The approved file must be the image actually loaded in this boot."""
+    note_path = MODULE / name.replace('-', '_') / 'notes/.note.gnu.build-id'
+    note = note_path.read_bytes()
+    require(len(note) == 36 and note[:16] == struct.pack('<III4s', 4, 20, 3, b'GNU\0')
+            and note in path.read_bytes(), f'{name} loaded build ID differs from installed module')
 
 
 def config_check(data):
@@ -70,7 +78,8 @@ def clean():
 def manifest():
     clean()
     kernel = os.uname()
-    require(kernel.release == '4.14.253-g73727632c863-dirty' and kernel.version == '#18 SMP PREEMPT Mon Dec 21 09:47:22 CET 2026',
+    require(kernel.release == '4.14.253-g73727632c863-dirty' and kernel.version ==
+            '#2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026',
             'unexpected kernel, requalify before changing baseline')
     with gzip.open('/proc/config.gz', 'rb') as f:
         config = f.read()
@@ -218,6 +227,7 @@ def verify_loaded():
         path = Path(subprocess.check_output(['modinfo', '-n', name], text=True).strip())
         require(path.is_file() and digest(path) == approval.get(name),
                 f'{name} does not match the approved artifact')
+        verify_loaded_module_identity(name, path)
     fw = Path('/lib/firmware')
     require(digest(fw / 'camera-runtime.dtbo') == approval.get('overlay'), 'overlay mismatch')
     require(digest(fw / 'samsung/s10/s5k2l4.s5k') == approval.get('2l4'), '2l4 firmware mismatch')

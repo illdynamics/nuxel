@@ -108,18 +108,18 @@ PREVIEW = (
     "t. ! queue leaky=downstream max-size-buffers=1 ! jpegenc quality=90 ! "
     "appsink name=frames max-buffers=1 drop=true sync=false wait-on-eos=false"
 )
-# Mission 15: H.264/AAC MP4 is the interoperable handset target.  The image
-# has openh264enc + fdkaacenc + mp4mux (no x264/AAC plugin); OpenH264 is a
-# software encoder and is not advertised as hardware acceleration.  The two
-# tee branches share the GStreamer pipeline clock, and mp4mux finalizes the
-# moov atom on an EOS before the bridge publishes the file.
+# Mission 15/22B: the installed GStreamer package provides realtime VP8 and
+# OpenH264, but OpenH264 cannot sustain the 1080p capture cadence on this
+# handset.  Keep the interoperable A/V recording shape and use the measured
+# realtime VP8 encoder for the camera clip; it remains a software encoder,
+# never a hardware codec.  The two tee branches share the GStreamer pipeline
+# clock and the muxer finalizes on EOS before the bridge publishes the file.
 RECORD = (
     " t. ! queue max-size-buffers=4 max-size-bytes=0 max-size-time=0 ! "
-    "openh264enc bitrate=2000000 complexity=0 rate-control=1 gop-size=30 ! "
-    "h264parse config-interval=-1 ! video/x-h264,stream-format=avc,alignment=au ! "
+    "vp8enc deadline=1 cpu-used=8 threads=4 target-bitrate=4000000 ! "
     "queue ! mux. pulsesrc name=mic ! queue max-size-buffers=5 ! audioconvert ! "
     "audioresample ! audio/x-raw,rate=48000,channels=2,format=S16LE ! "
-    "fdkaacenc bitrate=128000 ! queue ! mux. mp4mux name=mux fragment-duration=2000 ! "
+    "opusenc bitrate=128000 ! queue ! mux.audio_0 webmmux name=mux ! "
     "filesink name=clip"
 )
 

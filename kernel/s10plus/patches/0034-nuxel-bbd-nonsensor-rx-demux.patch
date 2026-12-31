@@ -1,0 +1,87 @@
+diff --git a/drivers/sensorhub/brcm/bbdpl/bcm_gps_spi.c b/drivers/sensorhub/brcm/bbdpl/bcm_gps_spi.c
+index ef1771c111dc..a8513e672c71 100644
+--- a/drivers/sensorhub/brcm/bbdpl/bcm_gps_spi.c
++++ b/drivers/sensorhub/brcm/bbdpl/bcm_gps_spi.c
+@@ -238,6 +238,9 @@ static int bcm_spi_open(struct inode *inode, struct file *filp)
+ 	priv->write_buf.head = priv->write_buf.tail = 0;
+ 
+ 	priv->packet_received = 0;
++	priv->nuxel_peer_rx_packets = 0;
++	priv->nuxel_peer_rx_bytes = 0;
++	priv->nuxel_peer_rx_dropped = 0;
+ 
+ 	/*
+ 	 * Nuxel: probe leaves the shared host-req IRQ at disable depth 1
+@@ -869,15 +872,25 @@ void bcm_on_packet_received(void *_priv, unsigned char *data, unsigned int size)
+ 	size_t written = 0, avail = size;
+ 
+ 	/*
+-	 * Nuxel PWNAGE-SSP: with a native BBD peer attached, the SSI reply is a
+-	 * direct AP<->MCU exchange.  Hand it to the SSP state machine right away
+-	 * instead of queueing it in ttyBCM's read buffer: the peer is waiting
+-	 * for it inside its own read, and both paths would otherwise consume
+-	 * (or stall) the same bytes.
++	 * Nuxel GNSS receive demultiplexing.
++	 *
++	 * bbd_rpc_lh.c has already decoded the TL layer and dispatched every
++	 * RPC-33 sensor response to bbd_sensor_write() (the kernel SSP state
++	 * machine).  Only non-sensor records (RPC-30/31 GNSS and firmware
++	 * RPC-3) and malformed/reliable-retry packets reach this callback.
++	 * They are ttyBCM traffic, not SSP state-machine input; sending them
++	 * through bbd_nuxel_peer_rx() feeds the SSP ssp_msg parser and drops
++	 * them before the sole ttyBCM owner can parse the TL stream.
++	 *
++	 * Keep the packet in the ttyBCM circular queue owned by the native
++	 * peer.  Do not classify by payload bytes: the RPC/TL parser in the
++	 * owner is the authority for record dispatch.
+ 	 */
+ 	if (bbd_nuxel_peer_active()) {
+-		bbd_nuxel_peer_rx(data, size);
+-		return;
++		priv->nuxel_peer_rx_packets++;
++		priv->nuxel_peer_rx_bytes += size;
++	} else {
++		priv->packet_received += size;
+ 	}
+ 
+ 	//pr_info("[SSPBBD]: %s ++\n", __func__);
+@@ -893,7 +906,11 @@ void bcm_on_packet_received(void *_priv, unsigned char *data, unsigned int size)
+ 		rd_circ->head = (rd_circ->head + copied) & (BCM_SPI_READ_BUF_SIZE - 1);
+ 	} while (avail > 0 && CIRC_SPACE(rd_circ->head, rd_circ->tail, BCM_SPI_READ_BUF_SIZE));
+ 
+-	priv->packet_received+=size;
++	if (bbd_nuxel_peer_active() && avail > 0) {
++		priv->nuxel_peer_rx_dropped++;
++		pr_err_ratelimited("[SSPBBD]: native peer ttyBCM RX overrun by %zd bytes\n",
++				   avail);
++	}
+ 	mutex_unlock(&priv->rlock);
+ 	wake_up(&priv->poll_wait);
+ 
+@@ -923,6 +940,11 @@ void nuxel_ssp_bcm_diag(void)
+ 	pr_info("[SSPBBD] nuxel diag: host_req=%d mcu_req=%d mcu_resp=%d irq_en=%d irq_cnt=%d tx=%lu rx=%lu\n",
+ 		pin_host, pin_req, pin_resp, irq_enabled, irq_count,
+ 		ssp_bcm_spi_tx, ssp_bcm_spi_rx);
++	if (g_bcm_gps)
++		pr_info("[SSPBBD] nuxel diag: peer_rx_packets=%lu peer_rx_bytes=%lu peer_rx_dropped=%lu\n",
++			g_bcm_gps->nuxel_peer_rx_packets,
++			g_bcm_gps->nuxel_peer_rx_bytes,
++			g_bcm_gps->nuxel_peer_rx_dropped);
+ }
+ EXPORT_SYMBOL_GPL(nuxel_ssp_bcm_diag);
+ 
+diff --git a/drivers/sensorhub/brcm/bbdpl/bcm_gps_spi.h b/drivers/sensorhub/brcm/bbdpl/bcm_gps_spi.h
+index a87c294ca8f1..ad07b97dcd37 100644
+--- a/drivers/sensorhub/brcm/bbdpl/bcm_gps_spi.h
++++ b/drivers/sensorhub/brcm/bbdpl/bcm_gps_spi.h
+@@ -194,6 +194,10 @@ struct bcm_spi_priv {
+ 
+ 	/* To make sure  that interface is detected on chip side !=0 */
+ 	unsigned long packet_received;
++	/* Nuxel: bounded free-running diagnostics for native-peer RX demux. */
++	unsigned long nuxel_peer_rx_packets;
++	unsigned long nuxel_peer_rx_bytes;
++	unsigned long nuxel_peer_rx_dropped;
+ };
+ 
+ /*

@@ -1,6 +1,7 @@
 """Offline negative-only tests: no test constitutes physical authentication."""
 import os
 import sys
+import pytest
 from pathlib import Path
 from unittest.mock import patch
 
@@ -8,6 +9,13 @@ SRC = Path(__file__).resolve().parents[2] / "services/nuxel-bridge/src"
 sys.path.insert(0, str(SRC))
 import fingerprint_provider as fp
 import security_provider as sec
+
+
+@pytest.fixture(autouse=True)
+def _isolate_durable_recognition_events(tmp_path, monkeypatch):
+    """Keep offline recognition tests off the device's real event stream."""
+    import fingerprint_events as events
+    monkeypatch.setattr(events, "PATH", str(tmp_path / "fingerprint-events.jsonl"))
 
 
 def test_probe_and_metadata_never_establish_readiness(tmp_path):
@@ -1142,7 +1150,7 @@ def test_recognition_is_non_unlocking_and_truthful(tmp_path):
     # A genuine MATCH_SUCCESS from the TA yields matched=True but NEVER authenticated
     with patch.dict(os.environ, env, clear=False), \
          patch.object(p, "status", return_value=dict(ready)), \
-         patch.object(p, "_native", return_value=_Native({"success": True, "matched": True, "code": 0, "detail": "bauth_identify_init result=0x00000000 origin=4 status2=0x00000000 out1=0x0 out2=0x0\nbauth_identify_do result=0x00000000 origin=4 status2=0x00000000\nbauth_identify_final result=0x00000000 origin=4 status2=0x00000000\nMATCH_SUCCESS"})):
+         patch.object(p, "_native", return_value=_Native({"success": True, "matched": True, "code": 0, "detail": "bauth_open result=0x00000000 origin=4\nbauth_identify_init result=0x00000000 origin=4 status2=0x00000000 out1=0x0 out2=0x0\nbauth_identify_do result=0x00000000 origin=4 status2=0x00000000\nbauth_identify_final result=0x00000000 origin=4 status2=0x00000000\nMATCH_SUCCESS"})):
         r = p.test(unlock=False, credential="1234")
     assert r["success"] is True and r["matched"] is True
     assert r["authenticated"] is False and r["non_unlocking"] is True

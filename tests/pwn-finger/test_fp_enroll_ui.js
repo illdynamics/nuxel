@@ -330,7 +330,12 @@ async function startEnrollment(sb) {
         assert.strictEqual(calls.filter(c => c.verb === 'verify').length, 1);
         assert.strictEqual(byId.get('sec-fp-verify-cred').value, '');
         assert.strictEqual(byId.get('sec-fp-verify-run').disabled, true);
-        resolveVerify({ success: false, error: 'authorization_failed' }); await settle();
+        resolveVerify({ success: false, error: 'secure_world_identify_failed',
+            diagnostic: { exit_code: 4, reply: { result: '0x00000000', origin: '0x00000004', status2: '0x0000002a', token: 'SECRET' } },
+            detail: 'SECRET' }); await settle();
+        assert.match(byId.get('sec-fp-result').textContent, /driver exit 4/);
+        assert.match(byId.get('sec-fp-result').textContent, /status2=0x0000002a/);
+        assert.ok(!byId.get('sec-fp-result').textContent.includes('SECRET'));
         runTimers(); await settle();
         byId.get('sec-fp-verify-cred').value = '1234';
         byId.get('sec-fp-verify-run').click();

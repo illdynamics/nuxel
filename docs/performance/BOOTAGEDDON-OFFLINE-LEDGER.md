@@ -98,7 +98,7 @@ No boot time is claimed as improved: the physical finisher measures it.
 
 | Change | File | What it does |
 | --- | --- | --- |
-| **0034** kernel patch (new, required) | `kernel/s10plus/patches/0034-nuxel-s3nrn82-nci-duplicate-init-storm.patch` + `.required` | see below |
+| **0037** kernel patch (new, required) | `kernel/s10plus/patches/0037-nuxel-s3nrn82-nci-duplicate-init-storm.patch` + `.required` (renumbered from 0034 after main took 0034/0035 and 0036 for camera) | see below |
 | `post_setup` single-owner takeover | `s3fwrn5/core.c` | no second power-cycle / second CORE_RESET pair when the open path already got a reply (`ndev->core_reset_rsp_ok`); bounded `S3FWRN5_CORE_RESET_RETRIES=2` for a cold part; final error propagated |
 | setup state machine | `s3fwrn5/core.c`, `s3fwrn5.h` | `IDLE/ACTIVE/READY/FAILED`, `S3FWRN5_SETUP_RETRY_MAX=3`, backoff 1.5 → 4 → 8 s, cooldown, per-device `setup_attempts/failures/next_setup_allowed` |
 | autostart gate | `s3fwrn5/core.c` | boot-time `dev_up` is opt-in: `autostart=0` default, `S3FWRN5_AUTOSTART_DEFAULT 0`; probe no longer opens the controller at boot |
@@ -366,7 +366,7 @@ Result of applying every `*.patch` to the pristine pinned tree:
   `0019-nuxel-sec-nfc-clk-hold-session`
 * `APPLIED`: **27** patches, including `0005-nuxel-udmabuf-kbase-buffers`,
   `0021`, `0023` (NFC sha1), `0023` (SSP native), `0030`–`0033` and the
-  corrected **`0034-nuxel-s3nrn82-nci-duplicate-init-storm.patch`**
+  corrected **`0037-nuxel-s3nrn82-nci-duplicate-init-storm.patch`** (formerly 0034; renumbered after main's 0034–0036)
 * `CONFLICT` (intentional, documented in `0027-...patch.README`): only
   `0027-nuxel-ssp-kernel-firmware-download.patch` — an experimental,
   superseded, non-required patch that deliberately overlaps 0023/0025/0026
@@ -495,17 +495,18 @@ Main has taken **0034 and 0035** for SSP:
 * `kernel/s10plus/patches/0035-nuxel-ssp-reset-peer-ownership.patch`
 
 Our branch's `0034-nuxel-s3nrn82-nci-duplicate-init-storm.patch` therefore
-**collides** with main's 0034 numbering.  On rebase it must be renumbered
-(e.g. **`0036-nuxel-s3nrn82-nci-duplicate-init-storm.patch`**), applied after
-main's 0034/0035.  (No other branch inspected declares a `0034`.)
+**collides** with main's 0034 numbering.  The merged tree renumbers it to
+**`0037-nuxel-s3nrn82-nci-duplicate-init-storm.patch`**, applied after main's
+0034–0036 (the R2 combined-validation scratch copy used 0036 before the
+camera patch took that number).  (No other branch inspected declares a `0034`.)
 
 ### 16.2 Combined stack validated in a disposable tree
 
 In a disposable copy of the pinned source (`/tmp` scratch, not merged):
-main's patch stack **+** our 0034 renamed `0036` applied cleanly:
+main's patch stack **+** our 0034 renamed `0036` applied cleanly in the R2 scratch tree (the merge now uses `0037` because main's SSP/MAX77705 patches occupy `0034–0035` and the camera patch occupies `0036`):
 
 * `0034-nuxel-bbd-nonsensor-rx-demux` → APPLIED
-* `0036-nuxel-s3nrn82-nci-duplicate-init-storm` → APPLIED (no overlap with 0034/0035: SSP vs NFC)
+* `0037-nuxel-s3nrn82-nci-duplicate-init-storm` → APPLIED in the merged stack (R2 scratch validation used 0036; no overlap with 0034/0035: SSP vs NFC)
 * `0027` → documented intentional conflict (as on main)
 * `0035-nuxel-ssp-reset-peer-ownership` → **MALFORMED on main** (`corrupt
   patch at line 49`; the first hunk's old-count is 7 but the body has 6
@@ -538,7 +539,7 @@ itself is **not** merged and main's malformed 0035 is still excluded.
 | `services/nuxel-nfc/systemd/nuxel-nfcd.service` | identical on main (bounded restart already merged). |
 | unit fixes (`nuxel-bridge`, `nuxel-notifications`, `nuxel-bootmode-oneshot`) | still additive vs main — no conflict. |
 | camera / usbc / ear / tel / smoothness branches | no kernel patch number conflict with our 0034 (they do not ship 0034); they share the common 0001–0033 series.  Camera work (cs/pwn-cam-*, cs/camageddon-m22b-final) adds DTBO/driver files, no ABI clash found. |
-| moving-branch dependency | 332 commits behind main; a rebase must take main's 0034/0035 and renumber ours to 0036; re-run the kernel gates after rebase. |
+| moving-branch dependency | 332 commits behind main at R2; the merge takes main's 0034–0036 and renumbers ours to 0037; re-run the kernel gates after re-merging. |
 
 ---
 
@@ -579,8 +580,8 @@ mission.  Known-good rollback: the base image above (or `.recovery`
 backup), readable on the host.
 
 **Combined-kernel flash plan (separate)**: if the owner later flashes the
-combined daily-driver kernel (main's 0034/0035 + our 0036), rebuild the
-candidate from the rebased stack and flash BOOT once; DTBO partition is
+combined daily-driver kernel (main's 0034–0036 + our 0037), rebuild the
+candidate from the merged stack and flash BOOT once; DTBO partition is
 never overwritten.
 
 ---
@@ -625,7 +626,7 @@ this host, not exercised by this branch's changes (baseline).
 | systemd validation | **PASS** | systemd 258, 21 units, 0 diagnostics (§15) |
 | boot image | **PASS** | build-candidate + verify-boot-image rc 0 (§17) |
 | checksums | **PASS** | image/dtbo/candidate sha256 recorded (§13.4, §17) |
-| integration conflicts | **RECORDED** | 0034 number collision (renumber→0036), daemon.py main-merged, main 0035 malformed (§16) |
+| integration conflicts | **RECORDED** | 0034–0036 now owned by main; NFC patch renumbered to 0037, daemon.py merged preserving both sides, main 0035 malformed (§16) |
 | physical finisher | **READY** (not run) | `docs/performance/BOOTAGEDDON-PHYSICAL-FINISHER.md` |
 | CI | **FIXED-FORWARD** | a84 flake fixed; main Release red for an unrelated tag reason |
 | remote parity | see §19 | |
@@ -672,10 +673,12 @@ this host, not exercised by this branch's changes (baseline).
   branch base (`679daeb3`) and took patch numbers 0034/0035; the pull_request
   workflow (Release preflight) does not run while the PR is conflicting.
   The conflicts and exact resolution plan are in §16 (renumber our 0034 →
-  0036, take main's daemon.py).  Per the mission, main/unrelated branches
+  0037, take main's daemon.py changes).  Per the mission, main/unrelated branches
   were NOT merged into this feature branch; standalone buildability is
   preserved (full kernel + candidate boot image built from this branch's own
   stack).
 * R2 commits on top of `b1774a43`:
   `bde75e0f` 0034 compile fixes · `5af9a0fa` storm tests + a84 de-flake ·
-  `2dc6e6bd` docs/evidence · `4c73d4bb` fail_closed de-flake.
+  `2dc6e6bd` docs/evidence · `4c73d4bb` fail_closed de-flake.  The integration
+  merge renames the NFC patch to `0037-nuxel-s3nrn82-nci-duplicate-init-storm.patch`
+  (without changing its contents).

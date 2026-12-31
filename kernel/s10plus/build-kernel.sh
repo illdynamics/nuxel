@@ -106,8 +106,8 @@ source "${NUXEL_ROOT}/tools/nuxel-device-select.sh"
     exit 1
 }
 
-KSRC="${NUXEL_ROOT}/kernel/s10plus/.build/src"
-KOUT="${NUXEL_ROOT}/kernel/s10plus/.build/out"
+KSRC="${NUXEL_KERNEL_SRC_DIR:-${NUXEL_ROOT}/kernel/s10plus/.build/src}"
+KOUT="${NUXEL_KERNEL_OUT_DIR:-${NUXEL_ROOT}/kernel/s10plus/.build/out}"
 
 # --- GNU host tools + macOS host-tool include fix (ported from kernel/build-kernel.sh)
 # The S10+ (Exynos 9820) downstream tree also builds *host* tools on macOS that
@@ -190,20 +190,6 @@ patch_targets_present() {
     [ "${added}" = 1 ]
 }
 
-# Patch order across the series is not strictly sequential: some patches touch
-# the same files as an earlier one (0007 nfc transport / 0007 class name).
-# "git apply --check --cached" sees the staged tree, which the full wrapper
-# keeps in the post-series state, so a patch whose content is already staged is
-# reported as applied instead of conflicting.
-patch_already_in_tree() {
-    local patch="$1"
-    git -C "${KSRC}" apply --check --cached "${patch}" >/dev/null 2>&1 || return 1
-    # A patch that creates files cannot be checked while the file exists on
-    # disk, and reverse-checking a modified file fails; the staged check
-    # above is the authority for the build tree.
-    ! git -C "${KSRC}" apply --check "${patch}" >/dev/null 2>&1 || return 0
-}
-
 apply_kernel_patches() {
     local patch_dir="${NUXEL_ROOT}/kernel/s10plus/patches"
     local patch log required
@@ -250,9 +236,6 @@ apply_kernel_patches() {
                 continue
             fi
             echo "[kernel-patches] ERROR: apply did not verify: $(basename "${patch}")" | tee -a "${log}"
-        elif patch_already_in_tree "${patch}"; then
-            echo "[kernel-patches] ALREADY_APPLIED (staged tree): $(basename "${patch}")" | tee -a "${log}"
-            continue
         else
             # Distinguish a malformed patch file from a real overlap: git says
             # "corrupt patch at <file>:<line>" for the former, which used to be
@@ -384,6 +367,12 @@ fi
 
 if [[ "$ENABLE_CAMERA" = 1 ]]; then
     cp "${KOUT}/.config" "${KOUT}/.config.pre-camera"
+    # The verified rev26 five-camera kernel uses the runtime DT overlay and
+    # leaves vendor FIMC-IS2 unbound.  Enabling both drivers makes them race
+    # for the same sensor clients and breaks the native camera handoff.
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --disable VIDEO_EXYNOS_FIMC_IS2
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --enable OF_OVERLAY
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --disable SND_EXYNOS_USB_AUDIO
     for pair in MEDIA_CONTROLLER=y VIDEO_V4L2_SUBDEV_API=y V4L2_FWNODE=m VIDEOBUF2_DMA_CONTIG=m VIDEO_S10_CAMERA=m MUX_GPIO=m; do
         # Preserve already built-in dependencies; the config delta gate rejects downgrades.
         if [[ "${pair#*=}" = m && "${pair%%=*}" != VIDEO_S10_CAMERA ]] && \
@@ -399,14 +388,25 @@ if [[ "$ENABLE_CAMERA" = 1 ]]; then
         --verify-config "${KOUT}/.config" --baseline "${KOUT}/.config.pre-camera"
 fi
 
+# --- isolated USB-C native transfer experiment (opt-in only) ---
+# Preserve the normal capability fragment and all existing parity gates.
+if [[ "${NUXEL_USBC_NATIVE:-0}" = "1" ]]; then
+    echo "[kernel] USB-C native UAC experiment: disabling Samsung offload"
+    "${KSRC}/scripts/config" --file "${KOUT}/.config" --enable SND_USB_AUDIO --disable SND_EXYNOS_USB_AUDIO
+    "${MAKE}" O="${KOUT}" ARCH=arm64 CROSS_COMPILE="${CROSS_COMPILE}" HOSTCFLAGS="${HOSTCFLAGS}" KCFLAGS="${KCFLAGS}" olddefconfig
+    grep -qx 'CONFIG_SND_USB_AUDIO=y' "${KOUT}/.config" || { echo '[kernel] native USB audio missing' >&2; exit 1; }
+    for feature in USB USB_XHCI_HCD USB_XHCI_PLATFORM USB_DWC3 USB_DWC3_DUAL_ROLE USB_GADGET; do
+        grep -qx "CONFIG_${feature}=y" "${KOUT}/.config" || {
+            echo "[kernel] missing required USB capability: $feature" >&2
+            exit 1
+        }
+    done
+    if grep -Eq '^CONFIG_SND_EXYNOS_USB_AUDIO=[ym]$' "${KOUT}/.config"; then
+        echo '[kernel] Samsung USB audio offload remains enabled' >&2; exit 1
+    fi
+fi
+
 # --- optional forced kernel release suffix (M22B handset ABI matching) ---
-# The pinned tree derives its release from CONFIG_LOCALVERSION_AUTO=y plus the
-# git state, yielding 4.14.253-gf7194c1d15ed-dirty.  The rev26 handset runs
-# 4.14.253-g73727632c863-dirty #17, whose commit is absent from every retained
-# object store.  NUXEL_LOCALVERSION forces the exact release string so module
-# vermagic matches the running kernel for loadable-module delivery:
-#   NUXEL_DEVICE=s10plus NUXEL_LOCALVERSION=-g73727632c863-dirty \
-#       bash kernel/s10plus/build-kernel.sh --camera
 if [[ -n "${NUXEL_LOCALVERSION:-}" ]]; then
     sed -i.bak "s/^CONFIG_LOCALVERSION=\".*\"/CONFIG_LOCALVERSION=\"${NUXEL_LOCALVERSION}\"/" "${KOUT}/.config"
     sed -i.bak 's/^CONFIG_LOCALVERSION_AUTO=y/# CONFIG_LOCALVERSION_AUTO is not set/' "${KOUT}/.config"
@@ -415,12 +415,6 @@ if [[ -n "${NUXEL_LOCALVERSION:-}" ]]; then
         HOSTCFLAGS="${HOSTCFLAGS}" KCFLAGS="${KCFLAGS}" olddefconfig >/dev/null
     grep -q "^CONFIG_LOCALVERSION=\"${NUXEL_LOCALVERSION}\"" "${KOUT}/.config" || {
         echo "[kernel] ERROR: forced LOCALVERSION did not stick" >&2; exit 1; }
-    # setlocalversion appends "+" when AUTO=n, the LOCALVERSION env var is unset
-    # and the tree is a git checkout not at an annotated tag (src/.git exists).
-    # The handset kernel was built with CONFIG_LOCALVERSION_AUTO=y, whose release
-    # string carries no "+".  Export an empty LOCALVERSION so ${LOCALVERSION+set}
-    # is "set" and the "+" branch is skipped; CONFIG_LOCALVERSION then applies
-    # verbatim and utsrelease.h matches the running kernel exactly.
     export LOCALVERSION=""
     rm -f "${KOUT}/include/config/kernel.release"
     echo "[kernel] forced release suffix: ${NUXEL_LOCALVERSION} (LOCALVERSION= exported, no trailing +)"

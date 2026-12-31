@@ -31,7 +31,7 @@ registers = source[source.index('#define CSIS_CMN_CTRL'):source.index('/* ---- C
 callbacks = '\n'.join(function(n) for n in (
     'rmw', 'csis_runtime_resume', 'csis_runtime_suspend', 'csis_csi_enable',
     'csis_quiesce_irqs', 'csis_sync_irqs', 'csis_fail_stream',
-    'csis_dma_irq', 'csis_csi_irq'))
+    'csis_dma_frame_end', 'csis_dma_irq', 'csis_csi_irq'))
 shim = r'''
 #include <assert.h>
 #include <stdbool.h>
@@ -55,8 +55,15 @@ typedef int irqreturn_t;
 #define VB2_BUF_STATE_DONE 1
 #define VB2_BUF_STATE_ERROR 2
 #define CSIS_BUS_HZ 400000000UL
+#define CSIS_BUS_HZ_WIDE 533000000UL
+#define CSIS_WIDE_LINE_PX 3024
 #define CAL_ISPPRE_BUS_DIV 0x05000033
 #define CAL_ISPPRE_BUS_USER 0x040100ce
+#define CAL_ISPPRE_BUS_PARENT 0x0400001c
+static unsigned int bus_hz;
+static unsigned long csis_bus_hz_for_width(u32 width) {
+    return width > CSIS_WIDE_LINE_PX ? CSIS_BUS_HZ_WIDE : CSIS_BUS_HZ;
+}
 enum { C_CSIS, C_DMA, C_TOP_DMA, C_MMU, C_BUS, C_NUM };
 enum csis_sensor { CSIS_SENSOR_NONE = 0, CSIS_SENSOR_2L4,
     CSIS_SENSOR_3P9, CSIS_SENSOR_3M3, CSIS_SENSOR_3J1, CSIS_SENSOR_4HA };
@@ -78,11 +85,13 @@ struct clk { unsigned long rate; int enables, fail; };
 struct device { void *data; };
 struct csis {
     struct device *dev;
-    unsigned long old_div_rate, old_mux_rate;
+    unsigned long old_div_rate, old_mux_rate, old_parent_rate;
+    unsigned long bus_want;
     void *regs, *dma;
     struct clk *clk[C_NUM];
     unsigned long old_bus_rate;
     bool rate_set, running, fatal_error, irqs_quiesced;
+    u32 fail_reason;
     unsigned int sensor; bool pd_tail; u32 tail_w, tail_h;
     unsigned lanes;
     int irq_csis, irq_dma, qlock, queue;
@@ -93,6 +102,7 @@ struct csis {
     u64 frame_ts;
     unsigned long n_done, n_dropped, n_errors, n_csis_errors, n_rx_frames;
     u32 last_dma, last_dma_error, last_rx0, last_rx1;
+    u32 dma_log[16], dma_log_idx;
 };
 static struct clk clocks[C_NUM];
 static struct csis *active;
@@ -125,8 +135,10 @@ static u64 ktime_get_ns(void) { return 1000000000; }
 static void udelay(int us) { (void)us; }
 static void *dev_get_drvdata(struct device *d) { return d->data; }
 static unsigned long ra_mux_rate = 26000000;
+static unsigned long ra_parent_rate = 26000000;
 static unsigned long clk_get_rate(struct clk *c) {
-    if (c == clocks + C_BUS && ra_mux_rate != 26000000) return ra_mux_rate;
+    /* Every ISPPRE ACLK is gated from UMUX_CLKCMU_ISPPRE_BUS. */
+    if (ra_mux_rate != 26000000) return ra_mux_rate;
     return c->rate;
 }
 static int clk_prepare_enable(struct clk *c) {
@@ -136,11 +148,13 @@ static int clk_prepare_enable(struct clk *c) {
 static void clk_disable_unprepare(struct clk *c) { assert(c->enables > 0); c->enables--; }
 static unsigned ra_recalc_rate(unsigned id) {
     if (id == CAL_ISPPRE_BUS_DIV) return 26000000;
-    if (id == CAL_ISPPRE_BUS_USER) return ccf_noop ? 26000000 : CSIS_BUS_HZ;
+    if (id == CAL_ISPPRE_BUS_USER) return ccf_noop ? 26000000 : (ra_mux_rate == 26000000 ? CSIS_BUS_HZ : ra_mux_rate);
+    if (id == CAL_ISPPRE_BUS_PARENT) return ra_parent_rate;
     return 26000000;
 }
 static int ra_set_rate(unsigned id, unsigned hz) {
     if (id == CAL_ISPPRE_BUS_USER && !ccf_noop) ra_mux_rate = hz;
+    if (id == CAL_ISPPRE_BUS_PARENT && !ccf_noop) ra_parent_rate = hz;
     return 0;
 }
 static int clk_set_rate(struct clk *c, unsigned long hz) {
@@ -163,7 +177,7 @@ static void reset(void) {
     for (int i=0; i<3; i++) buffers[i].dma=0x12000000+i*0x2000000;
     c.slot[0]=&buffers[0]; c.slot[1]=&buffers[1];
     for (int i=0; i<C_NUM; i++) { c.clk[i]=&clocks[i]; clocks[i].rate=CSIS_BUS_HZ; }
-    ccf_noop=false; ra_mux_rate=26000000; done_count=mmio_reads=snapshot_count=0;
+    ccf_noop=false; ra_mux_rate=26000000; ra_parent_rate=400000000; done_count=mmio_reads=snapshot_count=0;
 }
 static void dma_event(u32 bits, unsigned slot) {
     dma[DMA_INT_SRC/4] |= bits;
@@ -197,9 +211,22 @@ int main(void) {
     assert(buffers[1].vb.vb2_buf.timestamp==1000000000 && buffers[1].vb.sequence==1);
     assert(c.slot[1]==&buffers[2] && dma[DMA_ADDR(1)/4]==buffers[2].dma);
     reset(); dma_event(DMA_INT_FRM_END,0); assert(c.fatal_error && !done_count);
+    /* Coalesced status: FRM_START and FRM_END of the same frame in one
+       DMA_INT_SRC read must be applied start-then-end, not fail. */
+    reset(); enqueue(&c.queued, &buffers[2].list);
+    dma_event(DMA_INT_FRM_START | DMA_INT_FRM_END, 0);
+    assert(!c.fatal_error && done_count==1 && c.sequence==1);
+    reset(); enqueue(&c.queued, &buffers[2].list);
+    dma_event(DMA_INT_FRM_START | DMA_INT_FRM_END, 0);
+    dma_event(DMA_INT_FRM_START | DMA_INT_FRM_END, 1);
+    assert(!c.fatal_error && done_count==1 && c.sequence==2);
     reset(); dma_event(DMA_INT_FRM_START,31); assert(c.fatal_error && !done_count);
+    /* A FRM_END lost from status coalescing: the next FRM_START completes
+       the in-flight frame (dropped, no replacement queued) and starts the
+       new one instead of aborting the stream. */
     reset(); dma_event(DMA_INT_FRM_START,0); dma_event(DMA_INT_FRM_START,1);
-    assert(c.fatal_error && !done_count);
+    assert(!c.fatal_error && !done_count && c.n_dropped==1 && c.sequence==1);
+    assert(c.frame_active && c.cur_slot==1);
 
     reset();
     /* Three hardware slots: after slot 0 completes, the fifth queued buffer
@@ -277,7 +304,20 @@ int main(void) {
     assert(csis_runtime_resume(&dev)==0);
     assert(csis_runtime_suspend(&dev)==0 && clocks[C_BUS].rate==26000000);
     for (int i=0;i<C_NUM;i++) assert(clocks[i].enables==0);
-    puts("PASS: IRQ storm bounds, W1C ownership, starvation, timestamps, 2l4/3p9/3m3/3j1(PD+nonPD)/4ha contracts, clock unwind");
+
+    /* Wide lines need the next ISPPRE parent (533 MHz); <=3024 stays at the
+     * qualified 400 MHz parent. */
+    assert(csis_bus_hz_for_width(3024)==CSIS_BUS_HZ);
+    assert(csis_bus_hz_for_width(4032)==CSIS_BUS_HZ_WIDE);
+    assert(csis_bus_hz_for_width(4608)==CSIS_BUS_HZ_WIDE);
+    reset(); clocks[C_BUS].rate=26000000; c.bus_want=csis_bus_hz_for_width(4032);
+    assert(csis_runtime_resume(&dev)==0);
+    assert(ra_mux_rate==CSIS_BUS_HZ_WIDE && ra_parent_rate==CSIS_BUS_HZ_WIDE);
+    assert(csis_runtime_suspend(&dev)==0 && ra_mux_rate==CSIS_BUS_HZ);
+    reset(); clocks[C_BUS].rate=26000000; c.bus_want=csis_bus_hz_for_width(3024);
+    assert(csis_runtime_resume(&dev)==0 && ra_mux_rate==CSIS_BUS_HZ);
+    assert(csis_runtime_suspend(&dev)==0);
+    puts("PASS: IRQ storm bounds, W1C ownership, starvation, timestamps, 2l4/3p9/3m3/3j1(PD+nonPD)/4ha contracts, clock unwind, wide-line bus rate");
 }
 '''
 

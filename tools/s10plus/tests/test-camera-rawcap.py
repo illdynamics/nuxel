@@ -7,8 +7,8 @@ runs --synthesize mode (no device), and validates:
   * RAW16 blob + JSON sidecar: LE u16 codes == formula; sidecar metadata honest
     (source=synthetic, exposure/gain null — never fabricated device values).
   * DNG output: handcrafted TIFF/IFD parsed independently (sorted entries,
-    ColorLinearRAW 32803, BitsPerSample 16, SamplesPerPixel 1, DNGVersion
-    {1,4,0,0} type=1 inline, CFAPattern 0x8172 type=2 count=4 = {0,1,2,1} GRBG),
+    ColorLinearRAW 32803, BitsPerSample 16, WhiteLevel 1023, SamplesPerPixel 1, DNGVersion
+    {1,4,0,0} type=1 inline, CFAPattern 0x828E type=1 count=4 = {1,0,2,1} GRBG),
     strip data == formula; exiftool cross-validation when available.
 Synthetic fixtures are algorithm/file-format evidence only — never physical
 camera evidence (Mission 22A §09).
@@ -109,7 +109,7 @@ class RawcapSynthTests(unittest.TestCase):
         ifd_off = struct.unpack("<I", d[4:8])[0]
         self.assertEqual(ifd_off, 8)
         ntags = struct.unpack("<H", d[8:10])[0]
-        self.assertEqual(ntags, 13)
+        self.assertEqual(ntags, 15)
         entries = {}
         for i in range(ntags):
             en = d[10 + i * 12: 10 + (i + 1) * 12]
@@ -126,9 +126,11 @@ class RawcapSynthTests(unittest.TestCase):
         self.assertEqual(entries[0x0106][:3], (3, 1, 32803))                        # ColorLinearRAW/CFA
         self.assertEqual(entries[0x0115][:3], (3, 1, 1))                            # SamplesPerPixel
         self.assertEqual(entries[0x0117][2], W * H * 2)                             # StripByteCounts
-        # CFAPattern: tag 0x8172 type=2 count=4 inline {0,1,2,1} (GRBG: G R / B G)
-        self.assertEqual(entries[0x8172][:2], (2, 4))
-        self.assertEqual(entries[0x8172][3], bytes([0, 1, 2, 1]))
+        # CFAPattern: TIFF tag 0x828E, R=0/G=1/B=2 (GRBG: G R / B G)
+        self.assertEqual(entries[0x828E][:2], (1, 4))
+        self.assertEqual(entries[0x828E][3], bytes([1, 0, 2, 1]))
+        self.assertEqual(entries[0x828D], (3, 2, 0x00020002, bytes([2, 0, 2, 0])))
+        self.assertEqual(entries[0xC61D][:3], (4, 1, 1023))
         # DNGVersion / Backward: type=1(BYTE) count=4 inline {1,4,0,0} / {1,1,0,0}
         self.assertEqual(entries[0xC612][:2], (1, 4))
         self.assertEqual(entries[0xC612][3], bytes([1, 4, 0, 0]))
@@ -159,6 +161,8 @@ class RawcapSynthTests(unittest.TestCase):
         self.assertEqual(meta["DNGVersion"], "1.4.0.0")
         self.assertEqual(meta["DNGBackwardVersion"], "1.1.0.0")
         self.assertEqual(meta["UniqueCameraModel"], "NuxelS5K2L4-A01")
+        self.assertEqual(meta["WhiteLevel"], 1023)
+        self.assertEqual(meta["CFAPattern"], "[Green,Red][Blue,Green]")
 
     def test_device_mode_fail_closed(self):
         r = subprocess.run([self.bin, "3", "4", "/dev/nonexistent-m22a"],

@@ -81,6 +81,12 @@ def targets_for(source: str):
         base = name.rsplit('/',1)[-1]
         if base in ("gpu-manifest.json", "SHA256SUMS"):
             return [("/usr/share/nuxel/" + base, 0o644)]
+        # The GPU release tree carries a static nuxel-session.sh snapshot
+        # beside the current tools/s10plus/a45/nuxel-session.sh.  They differ
+        # after later camera/portal fixes; map the GPU copy to provenance only
+        # so a live deploy does not fail with a conflicting-source error.
+        if name == "nuxel-session.sh":
+            return [("/usr/share/doc/nuxel/gpu-nuxel-session.sh", 0o644)]
         manifest = load_gpu_manifest()
         for entry in manifest['files']:
             # Accept both flat sources and nested webkit/ sources.
@@ -107,6 +113,13 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-bridge/mic_provider.py", 0o644)]
     if source.startswith("pwa/"):
         out = [("/usr/share/nuxel/" + source, 0o644)]
+        # The handset has two historical docroots: the rootfs tree served by
+        # nuxel-web (/usr/share/nuxel) and an older /nuxel mirror.  A stale
+        # Recorder JS in that mirror caused the live double-/api/v1 404 even
+        # after the first fix.  Keep both copies in lockstep so the live
+        # bridge and the app bytes cannot drift.
+        if source.startswith("pwa/nuxel-apps/recorder/"):
+            out.append(("/nuxel/" + source, 0o644))
         if source == "pwa/nuxel-common/app-registry.json":
             out.append(("/etc/nuxel/app-registry/app_registry.json", 0o644))
         if source == "pwa/nuxel-common/bridge-version.json":
@@ -188,6 +201,10 @@ def targets_for(source: str):
     if source.startswith("services/nuxel-bridge/src/"):
         rel = source[len("services/nuxel-bridge/src/"):]
         return [("/usr/lib/nuxel/nuxel-bridge/" + rel, 0o644)]
+    if source == "services/nuxel-bridge/bin/nuxel-geoclue-source-config":
+        # Root-owned GeoClue source reconciliation entry point.  It is invoked
+        # by the systemd path/service units, never by the unprivileged bridge.
+        return [("/usr/lib/nuxel/nuxel-bridge/nuxel-geoclue-source-config", 0o755)]
     if source.startswith("services/nuxel-gnss/src/"):
         rel = source[len("services/nuxel-gnss/src/"):]
         return [("/usr/lib/nuxel/nuxel-gnss/" + rel, 0o755)]
@@ -415,6 +432,8 @@ def targets_for(source: str):
         return [("/usr/libexec/nuxel/nuxel-ssp-bridge", 0o755)]
     if source == "services/nuxel-orientation/nuxel_mcu_owner.py":
         return [("/usr/libexec/nuxel/nuxel_mcu_owner.py", 0o644)]
+    if source == "services/nuxel-orientation/nuxel_meif_framing.py":
+        return [("/usr/libexec/nuxel/nuxel_meif_framing.py", 0o644)]
     if source == "services/nuxel-orientation/nuxel_mcu_supervisor.py":
         return [("/usr/libexec/nuxel/nuxel-mcu-supervisor", 0o755)]
     if source.startswith("services/nuxel-orientation/systemd/"):
@@ -770,13 +789,16 @@ def main(argv=None) -> int:
         'test -x /usr/bin/nuxel-firewall; '
         'test -x /usr/libexec/nuxel/nuxel-display-ctl; '
         'test -f /usr/lib/nuxel/nuxel-display/nuxel-wl-fb-ext.c; '
+        'grep -q "/recorder/file?path=" /usr/share/nuxel/pwa/nuxel-apps/recorder/js/recorder.js; '
+        '! grep -q "/api/v1/api/v1/" /usr/share/nuxel/pwa/nuxel-apps/recorder/js/recorder.js; '
         'test -f /etc/systemd/system/nuxel-displayd.service; '
         'grep -q "ExecStartPre=+/bin/sh" /etc/systemd/system/nuxel-bridge.service; '
         'grep -q "Location control" /usr/share/nuxel/pwa/nuxel-apps/settings/apps-permissions-settings.js; '
         'test -x /usr/bin/nuxel-permd.py; '
         'systemctl is-active nuxel-permd; '
-        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_lhd.py; '
-        'test -f /etc/systemd/system/nuxel-gnss-lhd.service; '
+        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_runner.py; '
+        'test -f /usr/lib/nuxel/nuxel-gnss/nuxel_gnss_lifecycle.py; '
+        'systemctl is-active nuxel-ssp-bridge; '
         'systemctl is-active nuxel-bridge nuxel-http-bridge nuxel-web nuxel-soundd nuxel-clockd; '
         'echo DEVICE_VERIFY_OK'
     )

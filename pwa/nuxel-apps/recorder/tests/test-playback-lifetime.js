@@ -28,6 +28,8 @@ const context = vm.createContext({
   localStorage: { getItem: key => key.endsWith(':local') ? 'AAAA' : null },
   REC_KEY: 'rec', drawWave() {}, wavDuration: () => 10, fmtClock: String,
   mediaUrl: rec => '/'+rec.id, recordingFormat: () => 'wav', toast: text => toasts.push(text),
+  resolveMediaUrl: rec => new Promise((resolve, reject) => requests.push({ resolve: b => resolve(b || new Blob(['wav'], {type:'audio/wav'})), reject })),
+  Blob: class { constructor(parts, opts) { this.parts = parts; this.type = (opts && opts.type) || ''; this.size = 100; } },
   URL: { createObjectURL() { const id = 'blob:' + (++next); live.add(id); return id; },
          revokeObjectURL(id) { assert(live.delete(id), 'URL must be released exactly once'); } },
   requestAnimationFrame(fn) { const id = ++next; frames.set(id, fn); return id; },
@@ -51,18 +53,20 @@ const flush = () => new Promise(resolve => setImmediate(resolve));
     assert.equal(audios.at(-1).count('error'), 0); assert.equal(frames.size, 0);
   }
   assert(!('__sessionUrl' in a.rec));
-  play(b); const first = audios.at(-1); first.error = {code: 2}; first.emit('error');
-  play(a); assert(requests[0].opts.signal.aborted);
-  requests[0].resolve({ok: true, blob: async () => new Blob(['wav'], {type:'audio/wav'})});
-  await flush(); assert.equal(live.size, 1); assert.equal(context.playing.rec, a.rec);
-  stop(); play(b); const second = audios.at(-1); second.error = {code: 2}; second.emit('error');
-  requests[1].resolve({ok: true, blob: async () => new Blob(['wav'], {type:'audio/wav'})});
+  play(b); assert.equal(requests.length, 1); requests[0].resolve(new Blob(['wav'], {type:'audio/wav'}));
+  await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve)); assert.equal(live.size, 1); assert.equal(context.playing.rec, b.rec);
+  const first = audios.at(-1); first.error = {code: 2}; first.emit('error');
+  stop(); play(a); assert.equal(requests.length, 2);
+  requests[1].resolve(new Blob(['wav'], {type:'audio/wav'}));
+  await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve)); assert.equal(live.size, 1); assert.equal(context.playing.rec, a.rec);
+  stop(); const oldCount = requests.length; play(b); assert.equal(requests.length, oldCount + 1); requests[oldCount].resolve(new Blob(['wav'], {type:'audio/wav'})); await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve)); assert.equal(live.size, 1); const second = audios.at(-1); second.error = {code: 2}; second.emit('error');
   await flush(); assert.equal(live.size, 1); assert(!('__retriedBlob' in b.rec));
   second.paused = true; second.ended = true; second.emit('ended');
   assert.equal(frames.size, 0);
   window.emit('pagehide'); assert.equal(live.size, 0); assert.equal(b.wave.count('click'), 0);
-  play(b); audios.at(-1).error = {code: 2}; audios.at(-1).emit('error');
-  play(a); requests[2].reject(new Error('late failure')); await flush();
+  play(b); const idx = requests.length - 1; requests[idx].resolve(new Blob(['wav'], {type:'audio/wav'})); await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve));
+  audios.at(-1).error = {code: 2}; audios.at(-1).emit('error');
+  stop(); play(a); await new Promise(resolve => setImmediate(resolve)); await new Promise(resolve => setImmediate(resolve));
   assert.equal(context.playing.rec, a.rec); assert.equal(toasts.length, 0);
   stop(); assert.equal(live.size, 0); assert.equal(frames.size, 0);
   console.log('PASS Recorder session URL, listener, seek, RAF, recovery and pagehide lifetime');
