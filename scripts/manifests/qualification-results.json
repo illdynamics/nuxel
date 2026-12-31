@@ -1,0 +1,205 @@
+{
+  "schema": "nuxel.qualification-results.v1",
+  "generated_at": "2026-12-31T15:16:51.661667+00:00",
+  "scope": "offline only; no handset execution",
+  "tests": [
+    {
+      "path": "scripts/audio/nuxel-audio-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/boot/image-tools/build-a33-boot.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/boot/startup/nuxel-bootmode-guard.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/bench.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/cpumeasure.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/dump.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/fivesensor.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/install-camera-provider.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/lifecycle.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/reconnect.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/ref2.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/ref3.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/ref4.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/refdemosaic.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/fingerprint_provider.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/launch-tzdaemon.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/launch-tzts.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/native_tee_backend.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/nuxel-start-fp-runtime-service.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/nuxel-start-fp-runtime.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/owner-storage-window.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/fingerprint/r9_monitor.py",
+      "check": "python3 syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/gnss/nuxel-gnss-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/maintenance/nuxel-boot-stage-verbose.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/maintenance/nuxel-diag-pack.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/maintenance/nuxel-provision-services.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/networking/nuxel-bluetooth-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/networking/nuxel-wifi-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/nfc/nuxel-nfc-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/power/nuxel-power-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/sensors/nuxel-sensors-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/telephony/nuxel-modem-diag.sh",
+      "check": "bash syntax",
+      "passed": true,
+      "stderr": ""
+    }
+  ],
+  "summary": {
+    "total": 32,
+    "passed": 32,
+    "failed": 0,
+    "physical_qualification": false
+  }
+}

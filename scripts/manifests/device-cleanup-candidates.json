@@ -1,0 +1,45 @@
+{
+  "schema": "nuxel.device-cleanup-candidates.v1",
+  "executed": false,
+  "candidate_directories": [
+    {
+      "path": "/root/nuxel-fingerprint-candidate-20261214-final",
+      "estimated_action": "inventory only; bounded collection",
+      "unique_tooling_rescued": true,
+      "local_preservation": "~/x/nuxel-scavenge-vault/device-originals/root/...",
+      "sensitive_contents": "possible device-specific source/fixtures; inspect before cleanup",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    },
+    {
+      "path": "/root/fp-ree-shim",
+      "unique_tooling_rescued": true,
+      "sensitive_contents": "runtime mount/EFS mountpoint; never delete based on script copy",
+      "cleanup_eligibility": "PROTECTED_DO_NOT_DELETE"
+    },
+    {
+      "path": "/root/fp-non-efs-store",
+      "unique_tooling_rescued": false,
+      "sensitive_contents": "protected storage; not traversed/copied",
+      "cleanup_eligibility": "PROTECTED_DO_NOT_DELETE"
+    },
+    {
+      "path": "/root/m23b-r9",
+      "unique_tooling_rescued": true,
+      "sensitive_contents": "camera runtime/profile logs possible",
+      "cleanup_eligibility": "REQUIRES_DEPENDENCY_VERIFICATION"
+    },
+    {
+      "path": "/root/m23b-r11",
+      "unique_tooling_rescued": true,
+      "sensitive_contents": "browser profile/config possible",
+      "cleanup_eligibility": "REQUIRES_ADDITIONAL_RESCUE"
+    },
+    {
+      "path": "/root/m21-isp-build",
+      "unique_tooling_rescued": true,
+      "sensitive_contents": "build binaries/logs; raw captures may contain image data",
+      "cleanup_eligibility": "REQUIRES_ADDITIONAL_RESCUE"
+    }
+  ],
+  "note": "No cleanup command executed or recommended without separate authorization."
+}

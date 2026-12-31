@@ -42,3 +42,30 @@ Fedora-side tooling recovered by **SCOOPAGEDDON R3 / FEDORAGEDDON**.
   model weight or personal data was committed.
 - Files that modify a device are explicitly classified `UNSAFE_DEVICE_MUTATION`.
 - Automated agent launchers are classified `REVIEW_REQUIRED`.
+
+
+## R1 handset rescue addition
+
+
+This tree consolidates recovered Nuxel source tooling. The authoritative originals are preserved outside Git in `~/x/nuxel-scavenge-vault/`; copied tools here are reviewable, sanitized-at-import entries with provenance in `scripts/manifests/tooling-provenance.json`.
+
+## Safety
+The physical handset is read-only during rescue. Recovered tools are not auto-trusted: inspect, select an explicit target, and use dry-run/preflight before live hardware actions. No cleanup or rollback is performed by this collection.
+
+## Categories
+- `boot/`: boot-chain inspection, startup guards, image/build helpers, and manifests.
+- `camera/`: ISP, sensor, capture, and preview diagnostics/build helpers.
+- `fingerprint/`: TEEGris/Gatekeeper diagnostics, native backend, authorization-window tooling, and regression helpers.
+- `gnss/`, `nfc/`, `audio/`, `telephony/`, `gpu/`, `sensors/`, `networking/`, `power/`: subsystem diagnostics and qualification helpers.
+- `recovery/`, `deploy/`, `monitoring/`, `diagnostics/`, `qualification/`, `maintenance/`: operational wrappers and manifests.
+- `archive/`: preserved historical variants not selected as the active implementation.
+- `manifests/`: machine-readable inventory, provenance, boot chain, cleanup candidates, and qualification results.
+
+## Verification levels
+`source-preserved`: byte-for-byte copied and syntax checked. `source-reviewed`: reviewed for obvious secrets and destructive behavior. `offline-validated`: passed local syntax/tests. `physically-qualified`: not claimed by this rescue mission.
+
+## Device support
+Primary: Galaxy S10+ (`beyond2lte`, SM-G975F). Secondary source-backed: Galaxy S10 (`beyond1lte`/`beyond1ltexx`), not physically verified here.
+
+## Provenance and limitations
+Each tool's original device path, collection timestamp, SHA-256, and classification is in `scripts/manifests/`. Large binaries, raw partition images, EFS/RPMB/secure-storage contents, credentials, and vendor-opaque bootloader stages are intentionally kept out of Git. Collection was bounded and staged; universal handset completeness is not claimed.
