@@ -277,3 +277,21 @@ Measured warm reboots (same kernel, new boot IDs; `systemd-analyze`):
   lock-frame colour/duration. Candidate kernel not flashed.
 
 Artifacts: `evidence/bootageddon/physical/r5-run/` (warm timeline, gates).
+
+### Black/white gap root cause (confirmed timelines, boot 0 = `50789f33…`)
+
+* The initramfs MP4 animation player stops at 10.16 s (`ANIMATION_STOPPED`);
+  closing `/dev/fb0` puts the panel to `PANEL_IOC_SLEEP_IN` and power OFF at
+  10.05 s. DECON's backend wake/unblank happens immediately (10.34 s,
+  `PANEL_IOC_SLEEP_OUT`, `decon-0 UNBLANK`), so the panel is on but has no
+  launcher content yet.
+* The launcher window/surface appears only at ~21.7 s (boots -1/-2) or
+  29.6 s (boot 0) — a ~11–19 s blank interval. The surface itself then
+  renders cleanly (83–639 dmabuf commits, 0 failures, 12–17 ms fence p50).
+* So the owner's black/white screen is the DECON backend taking the panel
+  when it starts (10 s) while `nuxel-pwa-host`'s GTK/WebKit first commit
+  lands much later. The DECON `boot_panel_handoff()` writes `anim-stop`
+  as soon as the backend is created (wlroots `start()`), not when a launcher
+  frame is ready; fixing that needs the wlroots/Phoc native-DECON source
+  rebuild (device tree `/work/perf18q/wlroots` differs from branch HEAD) and
+  is left to the next session with a verified build.
