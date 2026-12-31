@@ -927,6 +927,7 @@ done
 install -m 0755 "$B/nuxel-navdock"            "$STAGE/usr/lib/nuxel/nuxel-navdock"
 install -m 0755 "$B/nuxel-osd"                "$STAGE/usr/lib/nuxel/nuxel-osd"
 install -m 0755 "$B/nuxel-statusbar"          "$STAGE/usr/lib/nuxel/nuxel-statusbar"
+install -m 0755 /nuxel/tools/performance/nuxel-smooth-sample.py "$STAGE/usr/lib/nuxel/nuxel-smooth-sample.py"
 install -m 0755 "$B/nuxel-foreign-toplevel"   "$STAGE/usr/lib/nuxel/nuxel-foreign-toplevel"
 install -m 0755 /nuxel/tools/s10plus/a45/nuxel-shell-chrome.sh "$STAGE/usr/lib/nuxel/nuxel-shell-chrome.sh"
 install -m 0755 /nuxel/tools/s10plus/a45/nuxel-security-lock-rpc "$STAGE/usr/lib/nuxel/nuxel-security-lock-rpc"

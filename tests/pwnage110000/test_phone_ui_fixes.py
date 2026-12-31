@@ -198,8 +198,14 @@ def test_navdock_gesture_reveal_survives_reconciliation_tick():
     seg = seg[:seg.index("cmd_read_pending();")]
     assert "int revealed = dock_visible && !strip_mode && !dock_desired;" in seg
     assert "if (!revealed && (!surface || dock_desired))" in seg
-    # Auto-retract after a tap over an app still collapses the revealed dock.
-    assert "reveal_deadline > 0" in seg and "NAV_DOCK_REVEAL_RETRACT" in seg
+    # Tap-auto-retract was intentionally removed: the deliberate reveal now
+    # survives reconciliation and taps, and only a downward gesture or a new
+    # foreground/lock transition retracts it over an app.
+    assert "reveal_deadline" not in seg and "NAV_DOCK_REVEAL_RETRACT" not in seg
+    touch = src[src.index("static void touch_up_cb("):]
+    touch = touch[:touch.index("static void touch_motion_cb(")]
+    assert "dy >= NAV_REVEAL_DISTANCE && dy > abs(dx)" in touch
+    assert "else if (!dock_desired && !home_foreground()) dock_hide();" in touch
 
 
 def test_audio_health_consumer_never_rewrites_the_route_receipt():

@@ -306,6 +306,17 @@ def main() -> int:
         check(opened.get("success") is True, "open returns the capture")
         check(base64.b64decode(opened["capture"]["data_b64"]) == jpeg, "open returns original bytes")
 
+        # The inline-open path must bound memory from metadata before reading a
+        # large file (HTTP Gallery playback streams separately with Range).
+        os.makedirs(svc.media.photo_dir, exist_ok=True)
+        big_path = os.path.join(svc.media.photo_dir, "oversized-inline.jpg")
+        with open(big_path, "wb") as fh:
+            fh.truncate(bridge.media_store.MAX_PHOTO_BYTES * 2 + 1)
+        big = bridge.json.loads(svc.CameraOpen("org.nuxel.Camera", "oversized-inline.jpg"))
+        check(big.get("error_code") == "PAYLOAD_TOO_LARGE",
+              "CameraOpen rejects oversized capture from metadata before reading")
+        os.unlink(big_path)
+
         deleted = bridge.json.loads(svc.CameraDelete("org.nuxel.Camera", cid))
         check(deleted.get("success") is True, "delete succeeds")
         check(bridge.json.loads(svc.CameraListCaptures("org.nuxel.Camera", "photo")).get("count") == 0,

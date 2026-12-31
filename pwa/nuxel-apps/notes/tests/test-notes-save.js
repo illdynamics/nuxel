@@ -25,6 +25,7 @@ function makeSandbox(bridgeCall) {
       dataset: {}, style: {}, selectionStart: 0, selectionEnd: 0,
       addEventListener() {}, appendChild() {}, replaceChildren() {},
       querySelectorAll() { return []; }, focus() {}, setRangeText() {},
+      setAttribute(name, value) { this[name] = String(value); },
     };
   }
   ['note-title', 'note-body', 'note-meta', 'notes-list', 'note-editor', 'new-note-btn',
@@ -60,12 +61,12 @@ function makeSandbox(bridgeCall) {
   const writes = [];
   let failNext = false;
   const s = makeSandbox(async (ns, verb, params) => {
-    if (verb === 'write') {
-      writes.push(JSON.parse(JSON.stringify(params.data)));
+    if (ns === 'notes' && verb === 'save') {
+      writes.push(JSON.parse(JSON.stringify(params.note)));
       if (failNext) return { success: false, error: 'disk full' };
-      return { success: true, saved: true };
+      return { success: true, note: params.note };
     }
-    if (verb === 'read') return { success: true, data: [] };
+    if (ns === 'notes' && verb === 'list') return { success: true, notes: [] };
     return { success: true };
   });
   const app = s.nuxelNotes.app();
@@ -76,7 +77,7 @@ function makeSandbox(bridgeCall) {
 
   const r1 = await app.save();
   check('bridge save succeeds', r1.ok === true);
-  check('bridge received the new content', writes.length === 1 && writes[0][0].body === 'new body');
+  check('bridge received the new content', writes.length === 1 && writes[0].body === 'new body');
   check('dirty flag clears after confirmed save', app.dirty === false);
   check('local cache has the saved document', JSON.parse(s.__store['nuxel-notes'])[0].body === 'new body');
 
@@ -95,10 +96,10 @@ function makeSandbox(bridgeCall) {
   const firstGate = new Promise(res => { releaseFirst = res; });
   let call = 0;
   const s2 = makeSandbox(async (ns, verb, params) => {
-    if (verb !== 'write') return { success: true, data: [] };
+    if (ns !== 'notes' || verb !== 'save') return { success: true, notes: [] };
     call++;
-    if (call === 1) { await firstGate; return { success: true }; }
-    return { success: true };
+    if (call === 1) { await firstGate; return { success: true, note: params.note }; }
+    return { success: true, note: params.note };
   });
   const app2 = s2.nuxelNotes.app();
   app2.notes = [{ id: 'n1', title: 'T', body: 'first', updatedAt: new Date().toISOString() }];
@@ -117,4 +118,5 @@ function makeSandbox(bridgeCall) {
   check('newest local cache is the second body', JSON.parse(s2.__store['nuxel-notes'])[0].body === 'second');
 
   process.exit(failures ? 1 : 0);
+
 })().catch(e => { console.error(e); process.exit(1); });

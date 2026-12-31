@@ -21,7 +21,8 @@ function load(indicators) {
     document: {
       getElementById(id) { return els[id] || (els[id] = el(id)); },
       querySelectorAll() { return []; }, addEventListener() {}, dispatchEvent() {},
-      body: { appendChild() {} }, createElement() { return el('x'); },
+      body: { appendChild() {}, classList: { contains() { return false; }, add() {}, remove() {}, toggle() {} } },
+      createElement() { return el('x'); },
     },
     CustomEvent: function (t, o) { this.type = t; Object.assign(this, o || {}); },
     setTimeout, clearTimeout, setInterval, clearInterval, navigator: {},
@@ -70,22 +71,23 @@ const base = {
   // Directional pull contract: closed -> compact -> expanded, while an
   // upward pull closes only the compact panel.
   const { QS } = load(base);
-  const pullOutcome = (isOpen, expanded, direction) => {
+  const pullOutcome = (level, direction) => {
     const q = Object.create(QS.prototype);
-    q.isOpen = isOpen; q.expanded = expanded;
+    q.level = level; q.isOpen = level >= 2; q.expanded = level >= 2;
     const calls = [];
-    q.open = () => { calls.push('open'); q.isOpen = true; q.expanded = false; };
-    q.expand = () => { calls.push('expand'); q.expanded = true; };
-    q.close = () => { calls.push('close'); q.isOpen = false; q.expanded = false; };
+    q._setLevel = (next, reason) => { calls.push('set:' + next + ':' + reason); return true; };
+    q.advance = (reason) => { calls.push('advance:' + reason); return true; };
+    q.closeAll = (reason) => { if (q.level > 0 || q.isOpen) calls.push('close:' + reason); return true; };
     q.pull(direction);
     return calls[0] || 'noop';
   };
-  check('closed + pull-down opens compact', pullOutcome(false, false, 'down') === 'open');
-  check('closed + pull-up is inert', pullOutcome(false, false, 'up') === 'noop');
-  check('compact + pull-down expands', pullOutcome(true, false, 'down') === 'expand');
-  check('compact + pull-up closes', pullOutcome(true, false, 'up') === 'close');
-  check('expanded + pull-down closes', pullOutcome(true, true, 'down') === 'close');
-  check('expanded + pull-up is inert', pullOutcome(true, true, 'up') === 'noop');
+  check('hidden + pull-down opens expanded immediately',
+        pullOutcome(0, 'down') === 'set:2:desktop-first-pull');
+  check('hidden + pull-up is inert', pullOutcome(0, 'up') === 'noop');
+  check('standard + pull-down advances one level', pullOutcome(1, 'down') === 'advance:down');
+  check('standard + pull-up closes atomically', pullOutcome(1, 'up') === 'close:up');
+  check('expanded + pull-down stays expanded', pullOutcome(2, 'down') === 'noop');
+  check('expanded + pull-up closes atomically', pullOutcome(2, 'up') === 'close:up');
   check('Quick Settings panel owns its own pointer/touch pull',
         /_bindPullGesture\(\)/.test(src) && /\.addEventListener\('touchstart'/.test(src) &&
         /\.addEventListener\('pointerup'/.test(src));

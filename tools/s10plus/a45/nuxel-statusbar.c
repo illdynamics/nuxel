@@ -47,15 +47,35 @@
 #define PANEL_EXPANDED_LANDSCAPE 180
 #define PANEL_EXTENDED_PORTRAIT 470
 #define PANEL_EXTENDED_LANDSCAPE 300
+/* Paths are overridable at compile time so offline tests can exercise the
+ * production parser/signature against a fixture root without touching /run. */
+#ifndef MODEL_FILE
 #define MODEL_FILE "/run/nuxel/statusbar-model.json"
+#endif
+#ifndef CMD_FIFO
 #define CMD_FIFO "/run/nuxel-statusbar.cmd"
+#endif
+#ifndef STATE_FILE
 #define STATE_FILE "/run/nuxel-statusbar.state"
+#endif
+#ifndef LOG_FILE
 #define LOG_FILE "/run/nuxel-statusbar.log"
+#endif
+#ifndef FG_STATE
 #define FG_STATE "/run/nuxel/foreground.state"
+#endif
+#ifndef LOCK_STATE
 #define LOCK_STATE "/run/nuxel/security/lock-state.json"
+#endif
+#ifndef LOCATION_POLICY
 #define LOCATION_POLICY "/var/lib/nuxel/permissions/location-policy.json"
+#endif
+#ifndef FT_BIN
 #define FT_BIN "/usr/lib/nuxel/nuxel-foreign-toplevel"
+#endif
+#ifndef HOST_FIFO
 #define HOST_FIFO "/run/nuxel-pwa-host.cmd"
+#endif
 
 static struct wl_display *display;
 static struct wl_registry *registry;
@@ -76,6 +96,17 @@ static int touch_down = 0;
 static int32_t down_y = 0, last_y = 0;
 static int cmd_fd = -1;
 static int32_t out_w = 720, out_h = 1520;
+/* SMOOTHAGEDDON: skip a full shm-pool realloc + cairo repaint + wl_surface
+ * commit when nothing the bar draws has changed.  The old 10 s refresh and
+ * every bar_set_level() re-allocated a wl_shm buffer and re-uploaded/
+ * recomposited a STATIC bar even when the model was identical. */
+static char last_render_sig[4096];
+static int last_render_ok = 0;
+
+static void invalidate_render_cache(void) {
+  last_render_ok = 0;
+  last_render_sig[0] = 0;
+}
 
 static void audit(const char *fmt, ...) {
   FILE *f = fopen(LOG_FILE, "a");
@@ -702,8 +733,49 @@ static int create_shm(size_t size) {
   return fd;
 }
 
+/* Compact signature of every input the painted bar depends on.  The raw
+ * model doc is tiny and fixed-shape; including it covers every icon/label
+ * field without enumerating them.  The battery/location/wifi sysfs fallbacks
+ * and the HH:MM minute are included so a minute rollover still repaints. */
+static void render_signature(char *out, size_t n) {
+  /* Geometry, bar level and every fallback source are included explicitly.
+   * The raw canonical model covers all model-delivered state (including any
+   * future theme/state field); the palette/fonts themselves are compile-time
+   * constants, so there is no separate runtime theme file to sample. */
+  char model[2048] = "";
+  FILE *f = fopen(MODEL_FILE, "r");
+  if (f) {
+    size_t got = fread(model, 1, sizeof model - 1, f);
+    fclose(f);
+    model[got] = 0;
+  }
+  char timebuf[32] = "";
+  if (!model_get("time", timebuf, sizeof timebuf)) {
+    time_t t = time(NULL); struct tm tm; localtime_r(&t, &tm);
+    strftime(timebuf, sizeof timebuf, "%H:%M", &tm);
+  }
+  /* Avoid spawning `iw` on every idle check when the canonical model already
+   * carries the quality value the bar draws.  If it does not, the RSSI
+   * fallback remains part of the signature. */
+  char model_wq[32] = "";
+  int fallback_wq = model_get("wifi_quality", model_wq, sizeof model_wq)
+                      ? -1 : wifi_link_quality();
+  snprintf(out, n,
+    "sig=2 L%d W%d H%d S%d land%d t=%s b=%d c=%d loc=%d w=%d wq=%d model=%s",
+    bar_level, width, height, scale, is_landscape(), timebuf,
+    battery_level(), battery_charging(), location_enabled(),
+    wifi_up(), fallback_wq, model);
+}
+
 static void render(void) {
   if (!configured || !surface || !shm) return;
+  { /* Skip the shm alloc + cairo repaint + commit when nothing changed. */
+    char sig[4096];
+    render_signature(sig, sizeof sig);
+    if (last_render_ok && strcmp(sig, last_render_sig) == 0) return;
+    last_render_ok = 0;  /* only a completed paint marks the signature live */
+    snprintf(last_render_sig, sizeof last_render_sig, "%s", sig);
+  }
   int bw = width * scale, bh = height * scale;
   size_t stride = (size_t)bw * 4, size = stride * (size_t)bh;
   int fd = create_shm(size);
@@ -970,11 +1042,13 @@ static void render(void) {
   munmap(px, size);
   wl_buffer_destroy(buf);
   close(fd);
+  last_render_ok = 1;
 }
 
 static const struct zwlr_layer_surface_v1_listener layer_listener;
 
 static void bar_hide(void) {
+  invalidate_render_cache();
   if (!layer_surface) return;
   zwlr_layer_surface_v1_destroy(layer_surface);
   layer_surface = NULL;
@@ -999,6 +1073,9 @@ static void bar_create(void) {
   int32_t h = bar_height_for_level(bar_level);
   layer_surface = zwlr_layer_shell_v1_get_layer_surface(
       layer_shell, surface, output, ZWLR_LAYER_SHELL_V1_LAYER_OVERLAY, "nuxel-statusbar");
+  /* A freshly-created layer surface has no committed buffer yet, even if the
+   * global draw state happens to match the previous surface. */
+  invalidate_render_cache();
   zwlr_layer_surface_v1_set_anchor(layer_surface,
       ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT |
       ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
@@ -1090,6 +1167,8 @@ static void layer_closed(void *d, struct zwlr_layer_surface_v1 *ls) {
     layer_surface = NULL;
     configured = 0;
     if (surface) { wl_surface_destroy(surface); surface = NULL; }
+    /* The new surface created during recovery must paint at least once. */
+    invalidate_render_cache();
   }
   audit("LAYER_CLOSED");
   publish_state(0, "layer-closed", "", session_locked(), "layer-closed");
@@ -1154,10 +1233,10 @@ static const struct wl_seat_listener seat_listener = {
 static void output_mode(void *d, struct wl_output *o, uint32_t flags,
                         int32_t w, int32_t h, int32_t refresh) {
   (void)d; (void)o; (void)flags; (void)refresh;
-  if (w > 0 && h > 0) { out_w = w; out_h = h; }
+  if (w > 0 && h > 0) { out_w = w; out_h = h; render(); }
 }
 static void output_scale(void *d, struct wl_output *o, int32_t s) {
-  (void)d; (void)o; if (s > 0) scale = s;
+  (void)d; (void)o; if (s > 0) scale = s; render();
 }
 static void output_geometry(void *d, struct wl_output *o, int32_t x, int32_t y,
                             int32_t pw, int32_t ph, int32_t sub, const char *make,
