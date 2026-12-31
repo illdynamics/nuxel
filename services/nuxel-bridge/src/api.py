@@ -1621,6 +1621,18 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         return {"role": role, "mode_id": mode_id, "native_fps": row.get("native_sensor_fps"),
                 "processed_fps": row.get("native_sensor_fps")}
 
+    def _camera_record_flip(self, app_id, role):
+        prefs = self._call_bridge("CameraGetPreferences", app_id)
+        if not isinstance(prefs, dict) or prefs.get("success") is not True:
+            raise ValueError("camera preferences unavailable")
+        cameras = prefs.get("cameras")
+        row = cameras.get(role) if isinstance(cameras, dict) else None
+        wanted = row.get("mirror_video") if isinstance(row, dict) else None
+        if not isinstance(wanted, bool):
+            raise ValueError("missing video mirror setting")
+        # Both front roles arrive mirrored in upright output coordinates.
+        return wanted != (role in ("front_main", "front_aux"))
+
     def _camera_rec_source(self, app_id):
         # Per-app camera consent: a revoked/denied camera grant must refuse a
         # new recording too, not just the global privacy switch.
@@ -1664,6 +1676,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         # another consumer alter the mode while recording is active.
         try:
             spec = self._get_camera_rec_spec(status.get("role"))
+            flip_record = self._camera_record_flip(app_id, spec["role"])
         except (OSError, ValueError, TypeError) as exc:
             self._send_json({"success": False, "error": "camera_configuration_invalid",
                              "detail": str(exc)[:160]}, 409)
@@ -1722,7 +1735,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             proc = subprocess.Popen(
                 [sys.executable, helper, "--node", node, "--record-path", part,
                  "--mic-device", device, "--max-seconds", "300",
-                 "--control-fifo", fifo, "--stream-path", stream_path],
+                 "--control-fifo", fifo, "--stream-path", stream_path]
+                + (["--flip-record"] if flip_record else []),
                 stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
                 start_new_session=True, text=False)
         except OSError as exc:

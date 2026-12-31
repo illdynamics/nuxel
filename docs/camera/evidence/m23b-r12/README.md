@@ -105,3 +105,39 @@ Changed role, reloaded and allowed, recovered above. Stop ended at 09:49:26,
 STREAMOFF :32, zero links and all CSIS suspended :33. Quit Firefox confirmed
 via UI. Process gone but transient r12-firefox.service timed out in stop-sigterm
 at 09:49:59. Clean shutdown remains under investigation.
+
+## Camera Web recording branch
+
+Boot above, f120071e ISP, f8da3bca UI. Both front roles returned preview
+mirror true, photo and video false. In the live preview the asymmetric
+orange emblem faced left, chest print on screen left, blue frame behind
+the subject on the left. Both saved JPEGs showed the opposite arrangement
+upright. The old recording tee fed pre-mirrored frames straight to VP8.
+S5K4HA WebM 5ed2037ca938720b07b12b72291abcb5d267b5c9ab568dc778ca30c87e8a6f6c
+at 09:51:11 decoded upright but still mirrored like preview.
+
+Read CameraGetPreferences for the authorized role, require boolean mirror_video
+and flip only the video encoder branch when it differs from input parity.
+No audio or preview changes. Host test-camera-native.py 4/4 including 40
+preference combinations, test-mission24a-pwa.py 15/15. Applied just the
+api.py Git diff to the R9 merged runtime cd383ecc… via patch -p1.
+Installed /usr/lib/nuxel/nuxel-bridge/api.py
+4ece8a10ceb09b366104493632946a42e3a1c2c9bf2780c2aa1eb0b58c047410 and
+/usr/libexec/nuxel/nuxel-camera-preview-stream.py
+acf6d2c0360b52b86d886f0d7dbe0376443e0ac65586b54f4b3275f2d38a090b
+from camera_preview_stream.py. Backups /root/m23b-r12/api.r11 and
+preview.r11 respectively. Restore both together at idle then restart
+nuxel-http-bridge. Fresh launch and both post-change GUI recordings showed
+upright decoded video matching the corresponding upright JPEG handedness,
+while preview remained independently reflected. Physical left/right reference
+confirmation pending. Media retained only in handset Gallery.
+
+| Sensor / owner / serial | GUI JPEG 1080×1920 SHA256 | GUI WebM 1080×1920 VP8 SHA256 and FFprobe counts |
+|---|---|---|
+| S5K3J1 75860 / 6726 | 09:52:52 d29d1cc056650ec5792fc75c80308a856c962d9e96e6c90d4f71d47a90e9d8bd | 09:54:15 a5c36299784305814cd913487bc81ffe6f39ed0a90278e720fa447da6c9c2240 49 video, 114 stereo Opus 48 kHz |
+| S5K4HA 68454 / 5950 then 79926 / 7211 | 09:50:50 9fd09a2c36f54b45114e342ebee4b0b3b7fc02a88241bad3270dafeeb2ef13a2 | 09:54:44 8b4c7335c5cc6d66fec72c40bab8c1143aff4dc18e2ae0952def62ff49e7fa4f 43 video, 111 stereo Opus 48 kHz |
+
+At 09:51:23 switching mode and Next lens ~0.6 s apart gave a no-frames
+error and rollback. Retry restored auxiliary, picker switched to main.
+After recording fix Next lens with a two-second gap succeeded twice.
+Investigate the overlapping requests separately.
