@@ -199,6 +199,12 @@ for rel in $REL_FILES; do cmp "$STAGE/files/$rel" "$rel"; done
 trap - EXIT INT TERM HUP
 ```
 
+The HTTP launcher runs api.py and the D-Bus service runs bridge.py. Record
+both process states. If bridge.py changes, verify the loaded D-Bus revision
+separately. Defer activation to M18B if an isolated restart is unavailable.
+The M23B R12 manifest matches main's provider and camera.json, which differ
+from this branch. Prior camera results cannot qualify those deltas.
+
 Save BK and a verified off-device copy before restarting anything. Restart
 only nuxel-http-bridge.service and send TERM to the verified old statusbar
 child if changed. Allow shell-chrome to respawn it. Verify the new process

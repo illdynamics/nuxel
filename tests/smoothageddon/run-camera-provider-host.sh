@@ -91,11 +91,12 @@ if [ "$rc" -ne 0 ]; then
   exit "$rc"
 fi
 if grep -Eq 'skipped|FAILED|ERROR' "$LOG"; then
-  echo "ERROR: camera-provider tests skipped or failed; this gate requires all 14 to execute" >&2
+  echo "ERROR: camera-provider tests skipped or failed; this gate requires all tests to execute" >&2
   exit 1
 fi
-if ! grep -q 'Ran 14 tests' "$LOG" || ! grep -q '^OK$' "$LOG"; then
-  echo "ERROR: expected 14 executed camera-provider tests with OK result" >&2
+count=$(awk '/^Ran [0-9]+ tests in / {print $2}' "$LOG")
+if [ "${count:-0}" -lt 16 ] || ! grep -q '^OK$' "$LOG"; then
+  echo "ERROR: expected at least 16 executed camera-provider tests with OK result" >&2
   exit 1
 fi
-echo "PASS camera-provider host suite: 14 executed, 0 skipped, 0 failed"
+echo "PASS camera-provider host suite: $count executed, 0 skipped, 0 failed"
