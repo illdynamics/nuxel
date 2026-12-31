@@ -29,7 +29,17 @@ reboot and final persistence. No calls, shared audio restarts or boot changes.
   failures. R7 camera bridge, media store, Edge contract, still thumbnails
   and 353 rootfs input checks passed. The thumbnail test now resolves the
   macOS temporary directory alias. The ISP test checks the 16 PipeWire slots
-  separately from the reserved MemFd slot. See PR #146 for final Linux CI.
+  separately from the reserved MemFd slot. Linux CI on `82f48c990e266d286686a79eea4de423f78d8230`
+  passed [Release preflight](https://github.com/illdynamics/nuxel/actions/runs/53031167795)
+  and [Camera offline gates](https://github.com/illdynamics/nuxel/actions/runs/53031167800).
+  The logs confirm run-all PASS, 16 provider tests executed with no skips
+  or failures, and 881 live payload files verified. These runs cover the
+  committed tree only. Local sanitizer edits and host fixtures are excluded.
+* Resume audit confirmed the R6 Git snapshot matches the statusbar C file,
+  both protocol XMLs and the build script. Direct archive inspection verified
+  seven sizes, modes, digests and byte comparisons against the R6 ELF and
+  six checkout files. The R5 smoke script is unchanged. No native rerun,
+  new physical BAM or change to the historical offline score.
 * Rollback rehearsal PASS in a disposable tree with GNU tools, including
   failure after one replacement, prior mode 0711 and a missing sampler.
   Live rollback and persistence installation BLOCKED.

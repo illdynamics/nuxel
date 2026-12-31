@@ -66,6 +66,26 @@ launcher script cache key, provider sink property support and session hash
 separately. These are outside this archive. Retain the current camera stack.
 If already installed, record baseline unavailable unless matched evidence exists.
 
+### Separate integration checks for M18B
+
+Compare these source SHA-256 values with the corresponding installed files
+and record any packaging transforms. Keep mismatches out of the transaction.
+Do not infer the running provider revision from a matching bridge hash.
+
+| Source outside the seven files | SHA-256 |
+|---|---|
+| `configs/nuxel/camera/camera.json` | `11122e78f505e3d24f012b79534ad64323fa1075c4acff10fe93fd140a44bdda` |
+| `shell/nuxel-camera-portal/nuxel_camera_provider.py` | `ebca04da2c8b2ba2674dbe2837ebcc5ea6501f41fe0a6295e6a3b335b08b7df6` |
+| `pwa/nuxel-home/index.html` | `27f30b5b1793926a7bc2f4ec8bf878e1258dd764f2fc3d67286ec78c150bb63f` |
+| `pwa/nuxel-home/manifest.json` | `d91117d840c6553a9772b25311c1a087295bc5e4f26e51ff29c0298435acf150` |
+| `tools/s10plus/a45/nuxel-session.sh` | `9bcb25726edef3984d53d55e4f5926c6a79a309a912693d790a47affe3a667ab` |
+
+The branch also differs from main in the compiled button FSM header
+(`tools/s10plus/a33/nuxel-button-fsm.h`). Its reboot limits are 10 seconds
+and 10 per hour versus main's 1800 seconds and 1 per hour. Review with BOOT
+before integrating a rebuilt input daemon. Leave it untouched for R7 and
+exercise only menu open and dismiss.
+
 ## 1. Baseline measurements (BEFORE deploying the candidate)
 
 Use the toolkit (copy `tools/performance/nuxel-smooth-sample.py` to the device
