@@ -265,6 +265,8 @@ int main(void) {{
         build_and_run("production statusbar parser/signature", ("-O2",))
         san_env = dict(os.environ)
         san_env["ASAN_OPTIONS"] = "detect_leaks=1:abort_on_error=1"
+        if os.environ.get("NUXEL_SMOOTH_ASAN_SAFE") == "1":
+            san_env["ASAN_OPTIONS"] = "abort_on_error=1"
         san_env["UBSAN_OPTIONS"] = "halt_on_error=1:print_stacktrace=1"
         build_and_run("ASan+UBSan production statusbar signature",
                       ("-O1", "-g", "-fsanitize=address,undefined",

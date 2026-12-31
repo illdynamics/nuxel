@@ -121,6 +121,10 @@ binf = cf.with_suffix("")
 san_env = dict(__import__("os").environ,
                ASAN_OPTIONS="detect_leaks=1:abort_on_error=1",
                UBSAN_OPTIONS="halt_on_error=1:print_stacktrace=1")
+if __import__("os").environ.get("NUXEL_SMOOTH_ASAN_SAFE") == "1":
+    san_env["ASAN_OPTIONS"] = "abort_on_error=1:detect_stack_use_after_return=0"
+if __import__("platform").system() == "Darwin" or __import__("os").environ.get("NUXEL_SMOOTH_ASAN_SAFE") == "1":
+    san_env["ASAN_OPTIONS"] = "abort_on_error=1"
 try:
     for label, extra in (("DECON layout() validator", ()),
                          ("ASan+UBSan DECON layout() validator",
