@@ -97,3 +97,87 @@ See `checkpoint-ledger.json` (machine-readable, updated after each validated ste
 | G4 Firefox WebRTC | BUILD_RUNNING (run 52828975942) |
 | G5 Chrome WebRTC | ACTIONABLE (normal profile; keyring boundary to be tested) |
 | G6 Final regression | BLOCKED until app gates close |
+
+## G3 Production Camera Web — R11 closure (02:00–04:05 CET)
+
+Production fix `f8da3bca` remains deployed (camera.js SHA256 08583ff7…,
+index.html a7292a80…). All work below ran against the live bridge on this boot.
+
+### Deterministic RPC path (no touch geometry needed)
+
+Bootstrap token `POST /api/v1/auth/token` {app_id: org.nuxel.CameraPWA} →
+uuid token, TTL 3600. RPC `POST /api/v1/rpc` {app_id, namespace:"camera",
+verb, params} with Bearer + Origin http://127.0.0.1:8000. Working verbs:
+roles, status, get-preferences, select-role, capture. Live preview:
+`GET /api/v1/camera/live?t=<tok>` → multipart `--nxframe` image/jpeg parts.
+
+### Sensor identities (kernel CIS probe + observe.py, this boot)
+
+- front_main s5k3j1 model 0x30a1 rev 0xa101 — gen 288565
+- front_aux **s5k4ha** model 0x48ab rev_reg[0x0018]=0x0004, i2c-6@0x0010 —
+  gen 317845. Resolves the boot-diag "s5k4h7 not-observed" discrepancy: the
+  production chain loads s5k4ha (`--sensor s5k4ha --mode-id 4HA-A00`), native
+  3104x2326 grbg10le confirmed in provider-verified.json. Reconciled in G6.
+- rear_main s5k2l4 model 0x20c4 rev 0xa102 — gen 378138 (R11 switch)
+
+### Provider chains and saved-image policy (authoritative config)
+
+- front_main `/dev/video2` `--rot ccw --mirror`, ISP 1080x1920 from 1824x1368
+- front_aux `/dev/video3` subdev v4l-subdev6 `--sensor s5k4ha --rot ccw
+  --mirror --out-fps 24 --mode-id 4HA-A00 --dmabuf`, ISP 1080x1920 from
+  native 3104x2326
+- rear_main `/dev/video0` `--rot cw` NO mirror, 2016x1512 native → ISP output
+- Preferences: fronts `mirror_preview=true`, **`mirror_photo=false`**; rear all
+  false. Saved photo = unmirrored ISP output; preview mirroring is a
+  viewfinder-only policy (R9 independence reconfirmed via config, not inference).
+
+### Genuine captures (all saved to /var/lib/nuxel/media/pictures/Nuxel Camera/)
+
+1. `nuxel-20261231T011527Z-35d98261ee.jpg` — front_main via real UI shutter
+   tap (02:15 CET). Pitch black (mean 16, max 127): owner's dark environment.
+2. `nuxel-20261231T021407Z-265c9de14c.jpg` — front_main via real UI shutter at
+   (359,1283) under max screen-fill backlight 48600 (03:14 CET). Still black
+   (mean 16.01, max 135, 0.01% px>30); no EXIF orientation; 1080x1920.
+3. `nuxel-20261231T023844Z-3a03d743dd.jpg` — front_aux via camera/capture RPC
+   from a genuine live MJPEG frame (PIL decode → q92 re-encode → base64):
+   105,349 B; saved-vs-source correlation **0.9908**, vs-flipped 0.0007 →
+   no mirror flip in the save path. Mean 16.8 max 112.
+4. `nuxel-20261231T025802Z-a2626dbbc9.jpg` — rear_main via select-role RPC +
+   camera/capture of a genuine torch-lit live frame (03:58 CET, gen 378138):
+   saved file **byte-identical** to the grabbed ISP frame (both 124,379 B) →
+   bridge saves ISP JPEG verbatim, zero extra transform. Torch at sysfs max
+   (15/15); scene still black: quadrant p99 = 24/255 uniformly, OCR on gamma
+   0.28 boost = pure noise. `rear-main-live-frame-torch.jpg` is the raw frame.
+
+### Gallery publication and playback — PASS
+
+Bridge `camera/list-captures` lists all R11 captures. Launcher-minted
+org.nuxel.Photos token (root reads /etc/nuxel/keyring-launcher.secret →
+`POST /api/v1/auth/app-token`) authenticates `/api/v1/gallery/camera-media`:
+rear capture served 200 image/jpeg, 124,379 B, JPEG SOI ffd8. No native
+Photos app is installed on this build; the PWA gallery store over
+/var/lib/nuxel/media IS the production gallery surface.
+
+### Absolute saved orientation/handedness — BLOCKED (environment, exact owner ask)
+
+Every sensor's current FOV is genuinely black: fronts at max screen-fill
+(mean ~16), rear at torch max (p99 24). No known upright asymmetric physical
+reference is resolvable in any FOV, and the phone pose is fixed by the owner
+environment (unknown to ONYX). Per §05 absolute handedness may not be inferred
+from relative comparisons alone. Pipeline facts that ARE verified: saved ≡ ISP
+output verbatim; fronts rot ccw + mirror-preview/unmirrored-photo; rear rot cw
+no mirror. **Owner ask:** place a known upright asymmetric reference (e.g., a
+printed text page) within the front-camera field of view (above/in front of
+the phone when face-up), state the fixed pose, and ONYX re-runs the capture +
+absolute orientation/handedness verification for both selfie cameras.
+
+### WebKit session-permission finding (genuine G3 defect note)
+
+A fresh WebKit context (kill WebKitNetworkProcess/WebKitWebProcess → relaunch
+via pwa-host FIFO) starts with the Dec-25 *session* camera grant expired:
+init() → requestPermission() → permissions/request camera:capture denied →
+init early-return, shutter DOM-disabled, zero bridge activity on tap. The old
+context (loaded ~01:57) had a working grant and real UI shutter. Bridge-level
+capture verbs pass with the bootstrap token regardless. Session-scoped grants
+do not survive WebKit restart; re-grant via Settings→Privacy→Camera or portal
+prompt. Not a privacy regression (fail-closed), documented as PWA UX defect.

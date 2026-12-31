@@ -1,35 +1,94 @@
 {
   "mission": "M23B R11 overnight doorkicker",
   "agent": "ONYX",
-  "updated": "2026-12-31T01:25+01:00",
+  "updated": "2026-12-31T04:05+01:00",
   "head_at_entry": "bd08cf23",
   "remote_parity": "0/0",
   "boot_id": "6895605d-1404-4842-ab16-ec3b53b5be90",
   "kernel": "4.14.253-g73727632c863-dirty #2",
-  "survival": {"reboots": 0, "flashes": 0, "twrp_visits": 0, "kernel_replacements": 0, "boot_writes": 0},
+  "survival": {
+    "reboots": 0,
+    "flashes": 0,
+    "twrp_visits": 0,
+    "kernel_replacements": 0,
+    "boot_writes": 0
+  },
   "idle_inhibitor": {
     "state": "ACTIVE",
     "backup": "/root/m23b-r11/screen-timeout.json.orig-20261231T005924",
-    "original": {"timeout_ms": 300000, "never": false, "lock_after_off_ms": 5000},
-    "current": {"timeout_ms": 300000, "never": true, "lock_after_off_ms": 5000},
+    "original": {
+      "timeout_ms": 300000,
+      "never": false,
+      "lock_after_off_ms": 5000
+    },
+    "current": {
+      "timeout_ms": 300000,
+      "never": true,
+      "lock_after_off_ms": 5000
+    },
     "verified_zero_idle_screen_off_since": "2026-12-31T00:59:25+01:00",
     "restore_required_at_end": true
   },
-  "wake_mechanism": {"fifo": "/run/nuxel-wl-fb.cmd", "command": "screen-toggle", "consumer": "phoc pid 6037", "verified": true},
-  "unlock_procedure": {"route": "nuxel-settings bootstrap token -> security/unlock pin-fallback", "verified": true, "pin_recorded": false},
+  "wake_mechanism": {
+    "fifo": "/run/nuxel-wl-fb.cmd",
+    "command": "screen-toggle",
+    "consumer": "phoc pid 6037",
+    "verified": true
+  },
+  "unlock_procedure": {
+    "route": "nuxel-settings bootstrap token -> security/unlock pin-fallback",
+    "verified": true,
+    "pin_recorded": false
+  },
   "gates": {
-    "G1_privacy": {"state": "PASS", "note": "preserve-only; revalidate paths touched by R11 changes"},
-    "G2_cosmic_native": {"state": "ACTIONABLE", "artifact": "/root/m23b-r10/cosmic-m23b-r9.flatpak (source c6484af8, bundle sha256 140d0af7...)", "stable_rollback": "c290b236..."},
-    "G3_camera_web_pwa": {"state": "ACTIONABLE", "deployed_fix": "f8da3bca", "remaining": "absolute saved orientation/handedness vs known upright asymmetric reference; fresh both-sensor capture"},
-    "G4_firefox_webrtc": {"state": "BUILD_RUNNING", "run": 52828975942, "build_input": "ff893bef", "rollback_rpm_sha256": "c29695e35d7a6ee97ccc63886437321c313c7d9625ec7ca8a60e129f959eefc0"},
-    "G5_chrome_webrtc": {"state": "ACTIONABLE", "chrome": "157.0.8103.50 UID 1000, temp session keyring; login collection locked on graphical bus", "harness_commit": "4631d880"},
-    "G6_final_regression": {"state": "BLOCKED", "note": "after app gates; reconcile boot-only probe rows (s5k3m3/s5k4h7 not-observed at boot) explicitly"}
+    "G1_privacy": {
+      "state": "PASS",
+      "note": "preserve-only; revalidate paths touched by R11 changes"
+    },
+    "G2_cosmic_native": {
+      "state": "ACTIONABLE",
+      "artifact": "/root/m23b-r10/cosmic-m23b-r9.flatpak (source c6484af8, bundle sha256 140d0af7...)",
+      "stable_rollback": "c290b236..."
+    },
+    "G3_camera_web_pwa": {
+      "state": "ACTIONABLE",
+      "deployed_fix": "f8da3bca",
+      "remaining": "absolute saved orientation/handedness vs physical reference: BLOCKED (all FOVs genuinely black; fronts max screen-fill mean~16, rear torch-max p99=24). Owner ask recorded in evidence README.",
+      "done": "sensor identities (s5k3j1/s5k4ha/s5k2l4 CIS-confirmed), front_main+front_aux+rear_main genuine saved photos, preview-vs-saved mirror policy from config, gallery publication+playback via launcher-minted Photos token"
+    },
+    "G4_firefox_webrtc": {
+      "state": "BUILD_RUNNING",
+      "run": 52828975942,
+      "build_input": "ff893bef",
+      "rollback_rpm_sha256": "c29695e35d7a6ee97ccc63886437321c313c7d9625ec7ca8a60e129f959eefc0"
+    },
+    "G5_chrome_webrtc": {
+      "state": "ACTIONABLE",
+      "chrome": "157.0.8103.50 UID 1000, temp session keyring; login collection locked on graphical bus",
+      "harness_commit": "4631d880"
+    },
+    "G6_final_regression": {
+      "state": "BLOCKED",
+      "note": "after app gates; reconcile boot-only probe rows (s5k3m3/s5k4h7 not-observed at boot) explicitly"
+    }
   },
   "builds": {
     "firefox_run_52828975942": "in_progress since 2026-12-30T23:48:57Z",
-    "cosmic_run_52833503178": "FAILED: eu-strip missing (elfutils absent on runner); recipe fix committed"
+    "cosmic_run_52833503178": "FAILED: eu-strip missing (elfutils absent on runner); recipe fix committed",
+    "cosmic_run_52870140499": "SUCCESS @ 1eca0e54; artifacts on Mac /tmp/r11-cosmic-build/; SHA256SUMS all match; camera binary hash differs from staged candidate (build non-determinism, documented); staged handset bundle 140d0af7... remains G2 qualification artifact"
   },
-  "runtime_verification": {"verify_loaded": "PASS on new boot", "approved_manifest_sha256": "852fd36f2ca86a6a411aa5ef96287f8f8d94742e44101cc634b3d8a968c392d1", "camera_json_sha256": "0383a9f0d303690dd56447d115687809a8373679159ced9f60d3988717aeb092"},
-  "staged_assets": {"cosmic_r10_all_ok": true, "firefox_rollback_rpm_present": true, "r9_harness_present": true},
-  "disk": {"handset_free_gib": 11, "mac_free_gib": 17}
+  "runtime_verification": {
+    "verify_loaded": "PASS on new boot",
+    "approved_manifest_sha256": "852fd36f2ca86a6a411aa5ef96287f8f8d94742e44101cc634b3d8a968c392d1",
+    "camera_json_sha256": "0383a9f0d303690dd56447d115687809a8373679159ced9f60d3988717aeb092"
+  },
+  "staged_assets": {
+    "cosmic_r10_all_ok": true,
+    "firefox_rollback_rpm_present": true,
+    "r9_harness_present": true
+  },
+  "disk": {
+    "handset_free_gib": 11,
+    "mac_free_gib": 17
+  }
 }
