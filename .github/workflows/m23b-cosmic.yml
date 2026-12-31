@@ -29,7 +29,7 @@ jobs:
           set -o pipefail
           df -h /
           sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends flatpak-builder flatpak dbus-x11
+          sudo apt-get install -y --no-install-recommends flatpak-builder flatpak dbus-x11 elfutils
           mkdir out
           dbus-run-session -- bash docs/camera/evidence/m23b-r9/cosmic-build.sh 2>&1 | tee out/build.log
           test -s out/SHA256SUMS
