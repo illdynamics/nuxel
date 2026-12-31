@@ -1,0 +1,37 @@
+{
+  "kind": "efs-standalone-userspace",
+  "source_commit": null,
+  "targets": {
+    "helper": "/usr/libexec/nuxel/nuxel-efs-readonly",
+    "service": "/etc/systemd/system/nuxel-efs-readonly.service",
+    "dropin": "/etc/systemd/system/nuxel-fp-ree-runtime.service.d/20-efs-ordering.conf"
+  },
+  "proposed": [
+    {
+      "target": "/usr/libexec/nuxel/nuxel-efs-readonly",
+      "mode": "0o755",
+      "sha256": "0512800c3ee1c1d4af2911ad4c98f975a714f012755369ef2090a06a503a59af"
+    },
+    {
+      "target": "/etc/systemd/system/nuxel-efs-readonly.service",
+      "mode": "0o644",
+      "sha256": "b421ae6730da52a7a87b8190d967e97bd92486b0c0da3962c6f7de78b068f1db"
+    },
+    {
+      "target": "/etc/systemd/system/nuxel-fp-ree-runtime.service.d/20-efs-ordering.conf",
+      "mode": "0o644",
+      "sha256": "0f7dd9d051e36f281dc4d7b9f39f41b91ff53b235fc6f5f02140a7d7ffc63df4"
+    }
+  ],
+  "legacy_mount_retirement": {
+    "unit": "/etc/systemd/system/mnt-vendor-efs.mount",
+    "wants_link": "/etc/systemd/system/local-fs.target.wants/mnt-vendor-efs.mount",
+    "action": "systemctl disable mnt-vendor-efs.mount (never stop); archive unit outside unit search path; daemon-reload"
+  },
+  "prerequisites": [
+    "current BOOT kernel stays unchanged (userspace-only)",
+    "recovery snapshot + rollback payload verified",
+    "read-only EFS device /dev/sda3 already present in devtmpfs",
+    "no live deployment in R4"
+  ]
+}

@@ -8,6 +8,10 @@ userspace. No R4 reboot, deployment or flash. PR #147 stays draft.
 · [Deployment inventory](../../evidence/bootageddon/physical/r4-preflight/stage.json)
 · [Resumption procedure](BOOTAGEDDON-PHYSICAL-FINISHER.md)
 
+**R4 offline handover:** ordered R5 sequence, EFS userspace payload, graphical
+handover analysis and camera requalification are in
+[BOOTAGEDDON-R5-HANDOVER](BOOTAGEDDON-R5-HANDOVER.md). R4 changed no handset.
+
 ## Timing comparison
 
 Seconds from the device kernel clock. The kernel phase includes initramfs.

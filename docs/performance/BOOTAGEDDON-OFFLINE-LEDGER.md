@@ -716,3 +716,26 @@ persistence and boot profiling (30 tests across the final files). No new
 kernel build. The battery exceeded the test band and USB remained attached.
 The next observations are baseline cold boots. No candidate deployment,
 physical savings, acceptance, merge or release.
+
+## 22. R4 offline engineering (2026-12-31)
+
+**R4 accessed no handset.** Source, captured evidence and offline artifacts
+only; no SSH/ADB, deployment, live restart, reboot, flash or VM. R5 owns all
+physical operations and is not started automatically.
+
+* Reconciled `origin/main` `a1d343b6` (13 tooling/docs commits, no
+  boot-critical drift; `.gitignore` conflict only). No merge of PR #147.
+* **EFS standalone userspace payload** (existing kernel, no partition/EFS
+  write): `evidence/bootageddon/payloads/r4-efs/` —
+  `efs-standalone.tgz`, `efs-rollback.tgz` (restores the captured live legacy
+  drop-in `b519dd3b…`), `MANIFEST.json`, `README.md`, `SHA256SUMS`.
+  Built by `tools/bootageddon/r4/build-efs-payload.py` (deterministic gzip).
+  Captured live legacy state: `evidence/bootageddon/r4/efs/`.
+  Temp-root install + rollback via `scripts/nuxel-live-install.py --root`
+  passed (`tests/pwnage_bootageddon/test_efs_payload_dryrun.py`).
+* R4 tests: `pytest -q tests/pwnage_bootageddon tests/pwnage37000/test_wifi_owner_controlled.py`
+  → **65 passed** (R4). systemd 258.11 unit verification from R3 (24 units, 0
+  diagnostics) still applies — the EFS oneshot is unchanged.
+* Graphical handover, NFC candidate verification and camera requalification
+  procedure are in [the R5 handover](BOOTAGEDDON-R5-HANDOVER.md).
+* No savings measured; no candidate deployed; physical qualification pending.

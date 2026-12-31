@@ -5,6 +5,12 @@ actual readbacks. The archived [R2 procedure](https://github.com/illdynamics/nux
 is historical. Its monolithic image and fallback kernel do not meet the
 current camera requirements.
 
+> **R4 offline handover (2026-12-31):** see
+> [BOOTAGEDDON-R5-HANDOVER](BOOTAGEDDON-R5-HANDOVER.md) for the ordered R5
+> sequence, the EFS standalone userspace payload
+> (`evidence/bootageddon/payloads/r4-efs/`), graphical handover analysis and
+> the legitimate camera requalification procedure. R4 made no handset change.
+
 ## Before the first power cycle
 
 1. Confirm the owner is present. Use the pinned SSH host key for nuxel-s10.
