@@ -1,4 +1,14 @@
 <!-- AUTHORITATIVE POINTER (2026-12-27, FLASHBANG consolidation): this historical record is
+
+## 2026-12-31 · M18B blocked before power qualification
+
+M23A complete, M23B 6/6 non-power merged in #171. M18A integrated at
+33fdfbba. [M18B physical checkpoint](docs/camera/mission18-persistence-acceptance.md) records d8017bb3,
+199 focused tests, 10/10 selected files verified and healthy current idle.
+Restore verified recovery access, finish launcher, lifecycle and media checks,
+then qualify three reboots and one physical cold boot (0/4 so far).
+Release held. M24B unstarted, M12 deferred, hardware codecs outside scope.
+
      superseded for current-status questions by docs/camera/CAMAGEDDON-CURRENT-STATE.md and
      docs/camera/CAMAGEDDON-CONSOLIDATION-LEDGER.md. Content below is preserved unchanged. -->
 
@@ -2198,6 +2208,23 @@ Handset connections 0, reboots 0, TWRP flashes 0. Overall Mission 22 estimate ~7
 ## M22B R5 continuation — 2026-12-28
 
 On the same #18 boot as R4, SOL deployed the byte-identical R4 candidate after fresh rollback, passed 30-frame regressions on all five sensors, and closed three 60 s RAW buffer-starvation rows with eight buffers. Corrected the physical BA10 still writer and captured native 3J1-A12 and 2L4-A08 RAW16/DNG privately. Rear-main A01 eight-buffer 600 s run is active at this checkpoint. The remaining M22 gates, especially telephoto A06, full stills, controls, GPU, recording and application integration, remain open. See `docs/camera/mission22b-physical-acceptance.md` §11. No reboot or flash; handset not released at this checkpoint.
+
+
+## 2026-12-29 — Mission 18A offline checkpoint (camera-only R4)
+
+Offline implementation and fixture qualification completed on `cs/pwn-cam-m18a`
+from M24A baseline `f39d6821610ba5afdbd22244ed8a23d204abc345`. Handset actions:
+0 (no SSH/ADB/USB/network probe/deploy/restart/reboot/TWRP/Heimdall/flash).
+Added the tracked `nuxel-camera-boot.service` recovery gate, startup checker,
+provider/unit ordering and bounded retry state, staged-root installer lifecycle,
+FIFO launcher bounded deferred/refusal reporting, and packaging mappings.
+Offline tests: 276 passed across `tools/s10plus/tests/test-*.py`; focused new
+`test-camera-boot.py` 12 passed; bridge/A52 contract suites passed. Source
+payload `2cbff469416f0f7a8d7589bb91e23bedfa6dbd857189912783b6452470807207`
+(851 files, v0.9.90-beta) passed source-only verification. Physical startup,
+installed parity, real media, reboots, cold boot and hardware recovery remain
+NOT RUN pending M18B handover/M23B merge. Codec capability remains
+`DEFERRED_OUTSIDE_CAMAGEDDON`. See `docs/camera/mission18a-offline-handover.md`.
 
 ## M23A offline checkpoint — 2026-12-29
 

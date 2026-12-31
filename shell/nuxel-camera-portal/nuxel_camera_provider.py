@@ -1268,6 +1268,40 @@ def ensure_camera_staging_dir(path=None):
         return None
 
 
+def _validate_role_startup(role, calibration):
+    """Fail-closed startup validation for one provider generation.
+
+    No ioctl, module load, sysfs write or frame is touched here.  This only
+    proves that the installed role, calibration, capture path, privacy policy
+    and approved runtime manifest are mutually consistent before the engine is
+    spawned.  The root runtime keeps the authoritative loaded-stack check; this
+    provider-side check catches stale packaging and gives systemd a bounded,
+    diagnosable failure instead of an engine restart loop.
+    """
+    if role not in SENSOR_ROLES:
+        raise ProviderError("unknown camera role %r" % role)
+    profile_name, expected_sensor = SENSOR_ROLES[role][:2]
+    cal = calibration or {}
+    if str(cal.get("role", "")).strip() != role:
+        raise ProviderError("role %s calibration identity mismatch" % role)
+    if str(cal.get("sensor", "")).strip().upper() != expected_sensor:
+        raise ProviderError("role %s sensor identity mismatch" % role)
+    capture = str(cal.get("capture", "")).strip()
+    if not capture or not os.path.exists(capture):
+        raise ProviderError("role %s capture node %r is unavailable" % (role, capture))
+    if privacy_blocked():
+        raise ProviderError("camera privacy policy blocks capture (%s)" % PRIVACY_POLICY)
+    manifest_path = os.environ.get("NUXEL_CAMERA_RUNTIME_APPROVAL") or "/etc/nuxel/camera/runtime-approved.json"
+    manifest = _read_json(manifest_path, None)
+    if not isinstance(manifest, dict) or not manifest:
+        raise ProviderError("runtime-approved.json is missing or malformed")
+    key_map = {"s5k2l4": "2l4", "s5k3p9": "3p9", "s5k3m3": "3m3",
+               "s5k3j1": "3j1", "s5k4ha": "4ha"}
+    key = profile_name.split("-", 1)[0]
+    if key in key_map and not manifest.get(key_map[key]):
+        raise ProviderError("runtime-approved.json does not approve %s" % key_map[key])
+
+
 def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
                  frames=0, out=None, output_format="NV12",
                  scale_width=WIDTH, scale_height=HEIGHT,
@@ -1297,6 +1331,12 @@ def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
     calibration["stream"] = _role_formats(mode)
     calibration["sensor_fps"] = float(mode["native_sensor_fps"])
     orientation = orientation or calibration["orientation"]
+    # Entry readiness is deliberately side-effect free: run_provider() is
+    # called by systemd on every start, and the engine itself will open the
+    # capture node only after a consumer links.  Validate the local files and
+    # approved manifest before importing GStreamer or touching any device so a
+    # stale or mismatched artifact fails closed immediately (and cheaply).
+    _validate_role_startup(role, calibration)
     # Prefer the calibration's output scale so the sustained preview matches
     # the qualified target (rear: 1920x1080, front roles: portrait 1080x1920),
     # unless the caller passed an explicit narrower resolution.

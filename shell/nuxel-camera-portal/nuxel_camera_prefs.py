@@ -13,6 +13,7 @@ persistence remains pending M24B/M18.
 """
 import json
 import os
+import threading
 import pathlib
 import time
 
@@ -118,8 +119,26 @@ def migrate(data, model=None):
             for sub in MIRROR_KEYS:
                 if sub in legacy_mirrors and isinstance(legacy_mirrors[sub], bool):
                     merged['mirror_' + sub] = legacy_mirrors[sub]
+        # R3 (§06): a persisted mode id that is unknown to the shared model or
+        # not selectable under the unarmed production gates is recovered to
+        # None so an upgrade can never resurrect a blocked configuration.
+        if model is not None:
+            for key in ('preview_mode', 'photo_mode', 'video_mode'):
+                val = merged.get(key)
+                if val is None:
+                    continue
+                try:
+                    model.mode(val)
+                    exposed = model.is_exposed(val, {})
+                except Exception:
+                    exposed = False
+                if not exposed:
+                    merged[key] = None
         out_cameras[role] = merged
     return {'schema': SCHEMA_VERSION, 'cameras': out_cameras}
+
+
+_STORE_LOCK = threading.RLock()
 
 
 class PreferenceStore:
@@ -166,7 +185,11 @@ class PreferenceStore:
     def _write(self, data):
         validate(data)
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = self.path.with_suffix('.tmp-%d' % os.getpid())
+        # R3 (§08): a unique temp name per write (pid + thread + monotonic
+        # ns) so concurrent writers never clobber each other's temp file and
+        # the atomic os.replace never raises FileNotFoundError.
+        tmp = self.path.with_suffix(
+            '.tmp-%d-%d-%d' % (os.getpid(), threading.get_ident(), time.monotonic_ns()))
         with open(tmp, 'w') as fh:
             json.dump(data, fh, indent=1)
             fh.write('\n')
@@ -183,21 +206,48 @@ class PreferenceStore:
     def all(self):
         return self.load()['cameras']
 
-    def set_role(self, role, patch):
+    def _mode_selectable(self, role, mode_id, gates=None):
+        """A mode preference may only reference a selectable capability row.
+
+        R3 (§06): blocked / gated-without-arming / enumeration-only / unknown
+        mode ids are never persisted as a selectable preference; callers get
+        None (the resolver then falls back to the profile pin).  No private
+        inventory: the shared capability model is authoritative.
+        """
+        if self.model is None:
+            return True  # no model available: validated structurally only
+        try:
+            self.model.mode(mode_id)
+        except Exception:
+            return False
+        try:
+            return bool(self.model.is_exposed(mode_id, gates or {}))
+        except Exception:
+            return False
+
+    def set_role(self, role, patch, gates=None):
         """Merge an explicit patch; unknown keys and invalid values fail closed."""
         if role not in ROLES:
             raise PreferenceError('unknown camera role %r' % role)
-        data = self.load()
-        entry = dict(data['cameras'][role])
-        allowed = set(role_defaults(role).keys())
-        for key, val in patch.items():
-            if key not in allowed:
-                raise PreferenceError('%s: unknown preference key %r' % (role, key))
-            entry[key] = val
-        _validate_role_entry(role, entry)
-        data['cameras'][role] = entry
-        self._write(data)
-        return dict(entry)
+        # R3 (§08): serialize the read-modify-write so concurrent writers do
+        # not lose each other's updates.
+        with _STORE_LOCK:
+            data = self.load()
+            entry = dict(data['cameras'][role])
+            allowed = set(role_defaults(role).keys())
+            for key, val in patch.items():
+                if key not in allowed:
+                    raise PreferenceError('%s: unknown preference key %r' % (role, key))
+                if key in ('preview_mode', 'photo_mode', 'video_mode') \
+                        and val is not None and not self._mode_selectable(role, val, gates):
+                    # Fail safe: drop an unauthorized mode id instead of persisting
+                    # an unselectable mode that a later load would try to apply.
+                    val = None
+                entry[key] = val
+            _validate_role_entry(role, entry)
+            data['cameras'][role] = entry
+            self._write(data)
+            return dict(entry)
 
     def reset(self, role=None):
         """Reset one role or everything to model-derived defaults."""

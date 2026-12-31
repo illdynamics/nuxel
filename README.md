@@ -2,9 +2,9 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
-**v0.9.92-beta — Galaxy S10 and S10+ release.** Both phones share a native
+**v1.0.0 — Galaxy S10 and S10+ release.** Both phones share a native
 ARM64 build of the PenGuru workers. One publisher verifies both archives and
-produces a combined checksum list. See the [release and recovery guide](docs/release/0.9.92-dual.md).
+produces a combined checksum list. See the [release and recovery guide](docs/release/1.0.0.md).
 
 
 **SCOOPAGEDDON — 100% complete for the bounded three-host rescue.** The R1

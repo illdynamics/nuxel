@@ -993,6 +993,17 @@ install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-mtp-server "$STAGE/usr/lib/n
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-vlc-fallback "$STAGE/usr/lib/nuxel/nuxel-vlc-fallback"
 install -Dm0755 /nuxel/shell/nuxel-camera-native/nuxel_camera_native.py \
     "$STAGE/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py"
+# Mission 24A: shared capability model + preference/switch contract modules.
+install -Dm0644 /nuxel/shell/nuxel-camera-native/nuxel_camera_caps.py \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/nuxel_camera_prefs.py \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-portal/nuxel_camera_prefs.py"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/nuxel_camera_switch.py \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-portal/nuxel_camera_switch.py"
+install -Dm0644 /nuxel/configs/nuxel/camera/capability-model.json \
+    "$STAGE/usr/share/nuxel/camera/capability-model.json"
+install -Dm0644 /nuxel/configs/nuxel/camera/capability-model.json \
+    "$STAGE/etc/nuxel/camera/capability-model.json"
 install -Dm0644 /nuxel/shell/nuxel-camera-native/org.nuxel.CameraNative.desktop \
     "$STAGE/usr/share/applications/org.nuxel.CameraNative.desktop"
 install -Dm0644 /nuxel/assets/app-icons/128/nuxel-camera-appicon.png \
@@ -1002,9 +1013,42 @@ install -Dm0644 /nuxel/shell/config/google-chrome.desktop "$STAGE/usr/local/shar
 install -Dm0644 /nuxel/shell/config/org.gnome.Calls.desktop "$STAGE/usr/share/applications/org.gnome.Calls.desktop"
 # Disabled unless an exact, locally tested rev26 probe has been approved.
 install -Dm0755 /nuxel/services/nuxel-s10/bin/nuxel-camera-runtime "$STAGE/usr/lib/nuxel/nuxel-camera-runtime"
-for unit in nuxel-camera-runtime.service nuxel-camera-runtime.timer; do
+for unit in nuxel-camera-runtime.service nuxel-camera-runtime.timer nuxel-camera-boot.service; do
   install -Dm0644 "/nuxel/services/nuxel-s10/systemd/$unit" "$STAGE/usr/lib/systemd/system/$unit"
 done
+install -Dm0755 /nuxel/shell/nuxel-camera-portal/nuxel-camera-startup \
+    "$STAGE/usr/libexec/nuxel/nuxel-camera-startup"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/systemd/nuxel-camera-provider.service \
+    "$STAGE/usr/lib/systemd/system/nuxel-camera-provider.service"
+install -Dm0755 /nuxel/shell/nuxel-camera-portal/nuxel_camera_provider.py \
+    "$STAGE/usr/libexec/nuxel/nuxel_camera_provider.py"
+install -Dm0644 /nuxel/configs/nuxel/camera/runtime-approved.json \
+    "$STAGE/etc/nuxel/camera/runtime-approved.json"
+install -Dm0644 /nuxel/configs/nuxel/privacy/camera.json \
+    "$STAGE/etc/nuxel/privacy/camera.json"
+install -Dm0755 /nuxel/shell/nuxel-camera-portal/nuxel_camera_portal_impl.py \
+    "$STAGE/usr/libexec/nuxel/nuxel-camera-portal-impl"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/xdg-desktop-portal/nuxel-camera.portal \
+    "$STAGE/usr/share/xdg-desktop-portal/portals/nuxel-camera.portal"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/dbus/org.freedesktop.impl.portal.desktop.nuxel-camera.service \
+    "$STAGE/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.nuxel-camera.service"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/systemd/nuxel-camera-portal-impl.service \
+    "$STAGE/etc/systemd/user/nuxel-camera-portal-impl.service"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/polkit/50-nuxel-camera-provider.rules \
+    "$STAGE/etc/polkit-1/rules.d/50-nuxel-camera-provider.rules"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/polkit/50-nuxel-camera-switch.rules \
+    "$STAGE/etc/polkit-1/rules.d/50-nuxel-camera-switch.rules"
+install -Dm0755 /nuxel/shell/nuxel-camera-portal/nuxel-camera-set-role \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-set-role"
+install -Dm0755 /nuxel/shell/nuxel-camera-portal/nuxel-camera-switch-role \
+    "$STAGE/usr/lib/nuxel/nuxel-camera-switch-role"
+install -Dm0644 /nuxel/shell/nuxel-camera-portal/systemd/nuxel-camera-switch@.service \
+    "$STAGE/usr/lib/systemd/system/nuxel-camera-switch@.service"
+for _prof in /nuxel/shell/nuxel-camera-portal/calibration/*.json; do
+  install -Dm0600 "$_prof" "$STAGE/etc/nuxel/camera/calibration/$(basename "$_prof")"
+done
+install -d -m 0755 "$STAGE/etc/systemd/system/multi-user.target.wants"
+ln -sfn /usr/lib/systemd/system/nuxel-camera-provider.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-camera-provider.service"
 install -m 0755 /nuxel/services/nuxel-software/nuxel-software "$STAGE/usr/lib/nuxel/nuxel-software"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-gps-status "$STAGE/usr/local/bin/nuxel-gps-status"
 install -m 0755 /nuxel/services/nuxel-s10/bin/nuxel-audio-status "$STAGE/usr/local/bin/nuxel-audio-status"

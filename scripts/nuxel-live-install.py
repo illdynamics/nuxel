@@ -750,6 +750,12 @@ def main(argv=None) -> int:
         systemctl("daemon-reload", check=True)
         if args.files_only:
             (backup_root / "COMMITTED").write_text(args.stamp + "\n")
+            # Camera unit activation is explicit and staged-safe: file-only
+            # installs never start hardware, but the enabled boot gate is made
+            # visible to the next normal boot without touching the live unit.
+            camera_unit = os.path.join(root, "etc/systemd/system/nuxel-camera-provider.service")
+            if os.path.exists(camera_unit):
+                systemctl("enable", "nuxel-camera-provider.service")
             print("DEPLOY_COMPLETE stamp=%s targets=%d activation=deferred" % (args.stamp, len(changed)))
             return 0
         # Reload system policy without dropping existing bus connections.

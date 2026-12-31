@@ -215,7 +215,10 @@
         "camera.delete",
         "camera.status",
         "camera.roles",
-        "camera.select-role"
+        "camera.select-role",
+        "camera.capabilities",
+        "camera.get-preferences",
+        "camera.set-preferences"
       ]
     },
     "gallery_app": {
@@ -229,7 +232,10 @@
       "camera.delete",
       "camera.status",
       "camera.roles",
-      "camera.select-role"
+      "camera.select-role",
+      "camera.capabilities",
+      "camera.get-preferences",
+      "camera.set-preferences"
     ],
     "bridge_comment": "The shared bridge (services/nuxel-bridge) already exposes CameraCapture/CameraListCaptures; this file only asserts the contract the app declares.",
     "offline_first": true,

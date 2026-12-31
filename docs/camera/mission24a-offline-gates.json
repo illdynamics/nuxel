@@ -1,313 +1,322 @@
 {
- "mission": "M24A ONYX R2",
- "branch": "cs/pwn-cam-m24",
- "pinned_base": "0d54e03c",
- "generated": "batch6-docs-packaging-fix",
- "gates": [
-  {
-   "identifier": "A01",
-   "status": "PASS",
-   "implementation_revision": "c2db1f14",
-   "source_files": [
-    "camageddon-modes.md"
-   ],
-   "test_command": "sha256sum camageddon-modes.md",
-   "evidence": "SHA-256 a32f85753c9d8824e8121071ba6ecb16e162f3e977c8fe0b0b7a13765018087c verified; \u00a739 PRE24C matrix (123 rows) is controlling; model source_authorization binds this hash. R2 spec doc 24-camageddon-camera-freedom-final.md absent from worktree \u2014 prompt \u00a706\u2013\u00a721 controls.",
-   "remaining_dependency": "none",
-   "exact_next_action": "none"
-  },
-  {
-   "identifier": "A02",
-   "status": "PASS",
-   "implementation_revision": "c2db1f14",
-   "source_files": [
-    "configs/nuxel/camera/capability-model.json",
-    "docs/camera/mission24-authoritative-mode-coverage.md"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-capability.py",
-   "evidence": "71-mode disposition matrix committed: EXISTING_QUALIFIED=5, EXISTING_PENDING_REQUALIFICATION=45, IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION=21; per-role 18/14/10/22/7.",
-   "remaining_dependency": "none",
-   "exact_next_action": "none"
-  },
-  {
-   "identifier": "A03",
-   "status": "PASS",
-   "implementation_revision": "c2db1f14",
-   "source_files": [
-    "configs/nuxel/camera/capability-model.json",
-    "shell/nuxel-camera-portal/nuxel_camera_provider.py"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-capability.py && python3 tools/s10plus/tests/test-mission22-mode.py",
-   "evidence": "Five PHYSICALLY_VERIFIED_HISTORICAL slots preserved and production-exposed (2L4-A05, 3P9-A10 owner-pinned 2304x1728 native 60.04fps, 3M3-A05, 3J1-A14, 4HA-A00); all 61 M22A slots intact; provider untouched by M24A runtime changes.",
-   "remaining_dependency": "none",
-   "exact_next_action": "none"
-  },
-  {
-   "identifier": "A04",
-   "status": "PASS",
-   "implementation_revision": "c2db1f14",
-   "source_files": [
-    "kernel/s10plus/.build/src drivers/media/platform/s10-camera-v4l2/s5k-cis.c",
-    "docs/camera/mission24a-kernel-compile.log"
-   ],
-   "test_command": "bash docs/camera/mission24a-kernel-build-script.sh (evidence persisted)",
-   "evidence": "Ten \u00a739 MODE_ENUM entries with exact pllinfo/setfile + PD tails; all four camera driver objects CC cleanly with aarch64-linux-gnu-gcc 15.2.0 on Linux 4.14.253 @ f7194c1d15ed.",
-   "remaining_dependency": "M24B Linux CI completes genksyms/modpost .ko packaging (macOS host toolgen absent); kernel redeploy + physical qualification of new rows",
-   "exact_next_action": "Rebuild modules on Linux, deploy s5k-cis.ko etc., qualify 2L4-A00/A12-A17 and 3J1-A09/A10/A11"
-  },
-  {
-   "identifier": "A05",
-   "status": "PASS",
-   "implementation_revision": "fc127f3a",
-   "source_files": [
-    "configs/nuxel/camera/capability-model.json",
-    "shell/nuxel-camera-native/nuxel_camera_caps.py",
-    "pwa/nuxel-apps/camera-gallery/js/capability-model.js",
-    "services/nuxel-bridge/src/bridge.py"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-capability.py && python3 tools/s10plus/tests/test-mission24a-pwa.py",
-   "evidence": "One schema v2 document serves native provider, GTK, PWA and bridge; byte-identical PWA bundle copy; node-harness resolver parity both gate states; no contradictory hardcoded inventories.",
-   "remaining_dependency": "none",
-   "exact_next_action": "none"
-  },
-  {
-   "identifier": "A06",
-   "status": "PASS",
-   "implementation_revision": "2e7efcb1",
-   "source_files": [
-    "shell/nuxel-camera-portal/nuxel_camera_switch.py"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-switching.py",
-   "evidence": "17-boundary transactional sequence in \u00a710 order; fault injection at EVERY boundary with deterministic rollback verified; FROZEN_OUTPUT rejection; recording-state refusal; buffer drain/orphan release.",
-   "remaining_dependency": "physical transition timing on device",
-   "exact_next_action": "M24B: 20 resolution/FPS transitions per sensor"
-  },
-  {
-   "identifier": "A07",
-   "status": "PASS",
-   "implementation_revision": "fc127f3a",
-   "source_files": [
-    "shell/nuxel-camera-native/nuxel_camera_caps.py",
-    "pwa/nuxel-apps/camera-gallery/js/capability-model.js"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-capability.py",
-   "evidence": "Seven profiles resolve deterministically from the model with fallback chains, ProfileUnavailable reasons, slow-motion >=60fps native floor; per-camera independence tested.",
-   "remaining_dependency": "none",
-   "exact_next_action": "none"
-  },
-  {
-   "identifier": "A08",
-   "status": "PASS",
-   "implementation_revision": "2e7efcb1",
-   "source_files": [
-    "shell/nuxel-camera-portal/nuxel_camera_switch.py",
-    "shell/nuxel-camera-native/nuxel_camera_native.py"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-switching.py && python3 tools/s10plus/tests/test-mission24a-gtk.py",
-   "evidence": "capture_max_still transitions to max-res photo mode and restores previous preview even on mid-capture failure; independent preview/photo/video prefs + GTK advanced controls + PWA selects.",
-   "remaining_dependency": "physical restoration cycles",
-   "exact_next_action": "M24B: 10 max-resolution photo/preview restoration cycles per applicable sensor"
-  },
-  {
-   "identifier": "A09",
-   "status": "PASS",
-   "implementation_revision": "2e7efcb1",
-   "source_files": [
-    "shell/nuxel-camera-portal/nuxel_camera_prefs.py",
-    "shell/nuxel-camera-native/nuxel_camera_native.py",
-    "pwa/nuxel-apps/camera-gallery/js/camera.js"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-switching.py && python3 tools/s10plus/tests/test-mission24a-gtk.py && python3 tools/s10plus/tests/test-mission24a-pwa.py",
-   "evidence": "Three independent mirrors x five cameras; all eight combinations tested; canonical mounting correction separated from user mirroring (front default ON/OFF/OFF, rear OFF/OFF/OFF); no double mirroring on PWA front path.",
-   "remaining_dependency": "physical rendered mirror verification",
-   "exact_next_action": "M24B: all eight mirroring combinations per sensor"
-  },
-  {
-   "identifier": "A10",
-   "status": "PASS",
-   "implementation_revision": "2e7efcb1",
-   "source_files": [
-    "shell/nuxel-camera-portal/nuxel_camera_prefs.py"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-switching.py (prefs section)",
-   "evidence": "Schema v1: profile/preview/photo/video/mirror x3/controls; model-derived defaults; migration from legacy shapes; atomic tmp+fsync+replace; corrupt/invalid quarantine recovery; obsolete-mode recovery; reset; fail-closed unknown keys.",
-   "remaining_dependency": "physical reboot persistence",
-   "exact_next_action": "M24B/M18: verify persistence across physical reboot"
-  },
-  {
-   "identifier": "A11",
-   "status": "PASS",
-   "implementation_revision": "406174b0",
-   "source_files": [
-    "shell/nuxel-camera-native/nuxel_camera_native.py"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-gtk.py && python3 tools/s10plus/tests/test-camera-native.py",
-   "evidence": "Five-camera selection, profiles w/ availability labels, independent preview/photo/video config, three mirrors, reset, active-mode indication, transition feedback, recording-state handling, portrait/landscape orientation swap; gi stubbed on host.",
-   "remaining_dependency": "rendered GTK verification",
-   "exact_next_action": "M24B: rendered interface + control responsiveness under async transitions"
-  },
-  {
-   "identifier": "A12",
-   "status": "PASS",
-   "implementation_revision": "48f3a996",
-   "source_files": [
-    "pwa/nuxel-apps/camera-gallery/index.html",
-    "pwa/nuxel-apps/camera-gallery/js/camera.js"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-pwa.py",
-   "evidence": "Same capability model, mode ids, profiles, preference schema, validation, error semantics, recording-state restrictions and permission boundaries as GTK; no separate JS hardware inventory.",
-   "remaining_dependency": "rendered PWA verification",
-   "exact_next_action": "M24B: rendered interface verification"
-  },
-  {
-   "identifier": "A13",
-   "status": "PASS",
-   "implementation_revision": "48f3a996",
-   "source_files": [
-    "pwa/nuxel-apps/camera-gallery/js/capability-model.js",
-    "tools/s10plus/mission24a-parity-harness.js"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-capability.py && python3 tools/s10plus/tests/test-mission24a-pwa.py",
-   "evidence": "Node harness resolver parity vs Python loader across all roles/profiles/gate states; bundled model byte-identical; identical error semantics (ProfileUnavailable/PERMISSION_DENIED/PREFERENCE_REJECTED).",
-   "remaining_dependency": "rendered GTK/PWA side-by-side",
-   "exact_next_action": "M24B: rendered parity verification"
-  },
-  {
-   "identifier": "A14",
-   "status": "PASS",
-   "implementation_revision": "48f3a996",
-   "source_files": [
-    "pwa/nuxel-apps/camera-gallery/index.html",
-    "shell/nuxel-camera-native/nuxel_camera_native.py",
-    "docs/camera/mission24-gallery-ux-consistency.md"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-pwa.py && python3 tools/s10plus/tests/test-mission24a-gtk.py",
-   "evidence": "Open Gallery user-facing everywhere; obsolete strings removed from GTK/PWA/docs; trusted nuxel-gallery-launch / openApp('org.nuxel.Photos') navigation preserved (never browser launch); internal ids/paths kept.",
-   "remaining_dependency": "rendered interface verification",
-   "exact_next_action": "M24B: rendered Gallery button + navigation check"
-  },
-  {
-   "identifier": "A15",
-   "status": "PASS",
-   "implementation_revision": "406174b0",
-   "source_files": [
-    "shell/nuxel-camera-native/nuxel_camera_native.py"
-   ],
-   "test_command": "python3 tools/s10plus/tests/test-mission24a-gtk.py (pipeline topology)",
-   "evidence": "M21 acceleration preserved: pipewiresrc NV12 -> videoconvert -> I420 -> tee GPU path with CPU fallback; mirror via conditional videoflip on both branches; no unconditional CPU replacement; known copy boundaries documented in mission21-buffer-copy-ledger.md; universal zero-copy NOT claimed.",
-   "remaining_dependency": "physical throughput/thermal measurements",
-   "exact_next_action": "M24B: DMA-BUF/GPU vs CPU fallback measurements per sensor"
-  },
-  {
-   "identifier": "A16",
-   "status": "PASS",
-   "implementation_revision": "48f3a996",
-   "source_files": [
-    "services/nuxel-bridge/src/api.py",
-    "shell/nuxel-camera-portal/install-camera-provider.sh"
-   ],
-   "test_command": "python3 services/nuxel-bridge/test-camera-bridge.py && python3 services/nuxel-bridge/test-media-store.py && bash tools/s10plus/tests/test-camera-dt-gate.sh",
-   "evidence": "V4L2/PipeWire/WirePlumber/XDG portal contracts untouched; bridge verbs additive and app-id gated; media store + security G0 + grant store suites pass; dt-gate synthetic offline regressions pass.",
-   "remaining_dependency": "physical third-party consumer qualification",
-   "exact_next_action": "M24B: standard portal consumer verification on device"
-  },
-  {
-   "identifier": "A17",
-   "status": "PASS",
-   "implementation_revision": "48f3a996",
-   "source_files": [
-    "services/nuxel-bridge/src/bridge.py"
-   ],
-   "test_command": "python3 services/nuxel-bridge/test-camera-bridge.py",
-   "evidence": "Pinned-base M22B software recording corrections preserved (no regression to recording verbs); VP8+Opus software path only, no MFC; prefs additions do not touch frame progression/timestamps/finalization.",
-   "remaining_dependency": "physical endurance/thermal qualification",
-   "exact_next_action": "M24B: 10 recording start/stop cycles per sensor + duration/thermal"
-  },
-  {
-   "identifier": "A18",
-   "status": "PASS",
-   "implementation_revision": "48f3a996",
-   "source_files": [
-    "services/nuxel-bridge/src/bridge.py",
-    "shell/nuxel-camera-portal/nuxel_camera_switch.py"
-   ],
-   "test_command": "python3 services/nuxel-bridge/test-camera-bridge.py (section 6) && python3 services/nuxel-bridge/test-security-g0.py",
-   "evidence": "All new camera verbs gated to CAMERA_APP_IDS + camera:capture; PERMISSION_DENIED/PREFERENCES_UNAVAILABLE/PREFERENCE_REJECTED fail-closed; privacy-state boundary refuses switching; PWA permission flow unchanged.",
-   "remaining_dependency": "none",
-   "exact_next_action": "none"
-  },
-  {
-   "identifier": "A19",
-   "status": "PASS",
-   "implementation_revision": "batch6-docs-packaging-fix",
-   "source_files": [
-    "tools/s10plus/tests/"
-   ],
-   "test_command": "python3 sweep of tools/s10plus/tests/*.py + services/nuxel-bridge suites + tests/a52/test-camera-frontend.py",
-   "evidence": "15/16 python suites pass (isp-counters is device CLI); M24A suites: pwa 14, gtk 9, native 3, capability 11, switching 32, mission22-mode 10; bridge/media-store/security-g0/grant-store/a52-frontend 0 failures; dt-gate synthetic PASS; fixtures regenerate deterministically. Device harnesses NOT RUN (physical).",
-   "remaining_dependency": "none",
-   "exact_next_action": "none"
-  },
-  {
-   "identifier": "A20",
-   "status": "PASS",
-   "implementation_revision": "batch6-docs-packaging-fix",
-   "source_files": [
-    "shell/nuxel-camera-portal/install-camera-provider.sh",
-    "configs/nuxel/camera/capability-model.json"
-   ],
-   "test_command": "sh -n install script; git ls-files audit",
-   "evidence": "All essential changes tracked and pushed; model SHA-256 b7c3218ffb76af53dd30b692db7e3fb2990360a966bb2e433c69010fb1b7e908 recorded; packaging gap fixed (install deploys model to /usr/share/nuxel/camera, loader+bridge accept /etc/nuxel live-deploy location); kernel evidence persisted in docs/camera.",
-   "remaining_dependency": "M24B Linux CI .ko packaging",
-   "exact_next_action": "Deploy via install-camera-provider.sh + nuxel-deploy-live.py on M24B"
-  },
-  {
-   "identifier": "A21",
-   "status": "PASS",
-   "implementation_revision": "batch6-docs-packaging-fix",
-   "source_files": [
-    "docs/camera/mission24a-offline-checkpoint.md"
-   ],
-   "test_command": "git log/ancestry audit",
-   "evidence": "Branch cs/pwn-cam-m24 descends from pinned 0d54e03c with no merges; M22B/M23 unfinished work isolated behind shared interface; reconciliation requirements recorded for M24B.",
-   "remaining_dependency": "final M22B/M23 revisions",
-   "exact_next_action": "M24B reconciles completed M22B/M23 then re-runs this suite"
-  },
-  {
-   "identifier": "A22",
-   "status": "PASS",
-   "implementation_revision": "batch6-docs-packaging-fix",
-   "source_files": [
-    "docs/camera/mission24b-physical-handover.md"
-   ],
-   "test_command": "document review",
-   "evidence": "Complete handover: pinned base, commit identities, reconciliation items, artifact hashes, deployment actions, rollback, all pending physical qualification cycles.",
-   "remaining_dependency": "none",
-   "exact_next_action": "none"
-  },
-  {
-   "identifier": "A23",
-   "status": "PASS",
-   "implementation_revision": "batch6-docs-packaging-fix",
-   "source_files": [
-    "docs/camera/mission24a-offline-checkpoint.md"
-   ],
-   "test_command": "second-pass source review + targeted greps",
-   "evidence": "Findings: packaging omission (fixed), 60.0 vs 60.04 fps test truthfulness (fixed); no placeholders/TODOs in M24A code; no hardcoded capability contradictions; no untracked essentials beyond preserved m24a.md; affected suites re-run green.",
-   "remaining_dependency": "none",
-   "exact_next_action": "none"
-  },
-  {
-   "identifier": "A24",
-   "status": "PASS",
-   "implementation_revision": "batch6-docs-packaging-fix",
-   "source_files": [
-    "origin/cs/pwn-cam-m24"
-   ],
-   "test_command": "git push + rev-parse audit",
-   "evidence": "All batches pushed through batch 6 commit; remote HEAD verified after push; no main merges, no PR #126/#148 merge, no force push, no releases.",
-   "remaining_dependency": "none",
-   "exact_next_action": "verify remote HEAD at mission close"
+  "mission": "M24A ONYX R3",
+  "branch": "cs/pwn-cam-m24",
+  "pinned_base": "0d54e03c",
+  "generated": "r3-certification-batches-1-6",
+  "gates": [
+    {
+      "identifier": "A01",
+      "status": "PASS",
+      "implementation_revision": "c2db1f14",
+      "source_files": [
+        "camageddon-modes.md"
+      ],
+      "test_command": "sha256sum camageddon-modes.md",
+      "evidence": "SHA-256 a32f85753c9d8824e8121071ba6ecb16e162f3e977c8fe0b0b7a13765018087c verified; \u00a739 PRE24C matrix (123 rows) is controlling; model source_authorization binds this hash. R2 spec doc 24-camageddon-camera-freedom-final.md absent from worktree \u2014 prompt \u00a706\u2013\u00a721 controls.",
+      "remaining_dependency": "none",
+      "exact_next_action": "none"
+    },
+    {
+      "identifier": "A02",
+      "status": "PASS",
+      "implementation_revision": "c2db1f14",
+      "source_files": [
+        "configs/nuxel/camera/capability-model.json",
+        "docs/camera/mission24-authoritative-mode-coverage.md"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-capability.py",
+      "evidence": "71-mode disposition matrix committed: EXISTING_QUALIFIED=5, EXISTING_PENDING_REQUALIFICATION=45, IMPLEMENTED_PENDING_PHYSICAL_QUALIFICATION=21; per-role 18/14/10/22/7.",
+      "remaining_dependency": "none",
+      "exact_next_action": "none"
+    },
+    {
+      "identifier": "A03",
+      "status": "PASS",
+      "implementation_revision": "c2db1f14",
+      "source_files": [
+        "configs/nuxel/camera/capability-model.json",
+        "shell/nuxel-camera-portal/nuxel_camera_provider.py"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-capability.py && python3 tools/s10plus/tests/test-mission22-mode.py",
+      "evidence": "Five PHYSICALLY_VERIFIED_HISTORICAL slots preserved and production-exposed (2L4-A05, 3P9-A10 owner-pinned 2304x1728 native 60.04fps, 3M3-A05, 3J1-A14, 4HA-A00); all 61 M22A slots intact; provider untouched by M24A runtime changes.",
+      "remaining_dependency": "none",
+      "exact_next_action": "none"
+    },
+    {
+      "identifier": "A04",
+      "status": "PASS",
+      "implementation_revision": "c2db1f14",
+      "source_files": [
+        "kernel/s10plus/.build/src drivers/media/platform/s10-camera-v4l2/s5k-cis.c",
+        "docs/camera/mission24a-kernel-compile.log"
+      ],
+      "test_command": "bash docs/camera/mission24a-kernel-build-script.sh (evidence persisted)",
+      "evidence": "Ten \u00a739 MODE_ENUM entries with exact pllinfo/setfile + PD tails; all four camera driver objects compile; R3 completes full packaging: genksyms + modpost host tools, full vmlinux link (9983-symbol Module.symvers), mux-core exports, 4 camera .ko MODPOST with real MODVERSIONS CRCs, vermagic 4.14.253-gf7194c1d15ed-dirty modversions, s5k-cis depends=mux-core; ELF64 AArch64 REL verified (159 CRCs, 0 mismatches).",
+      "remaining_dependency": "physical module load/deploy (M24B)",
+      "exact_next_action": "M24B: insmod/load on handset after boot"
+    },
+    {
+      "identifier": "A05",
+      "status": "PASS",
+      "implementation_revision": "fc127f3a",
+      "source_files": [
+        "configs/nuxel/camera/capability-model.json",
+        "shell/nuxel-camera-native/nuxel_camera_caps.py",
+        "pwa/nuxel-apps/camera-gallery/js/capability-model.js",
+        "services/nuxel-bridge/src/bridge.py"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-capability.py && python3 tools/s10plus/tests/test-mission24a-pwa.py",
+      "evidence": "One schema v2 document serves native provider, GTK, PWA and bridge; byte-identical PWA bundle copy; node-harness resolver parity both gate states; no contradictory hardcoded inventories.",
+      "remaining_dependency": "none",
+      "exact_next_action": "none"
+    },
+    {
+      "identifier": "A06",
+      "status": "PASS",
+      "implementation_revision": "2e7efcb1",
+      "source_files": [
+        "shell/nuxel-camera-portal/nuxel_camera_switch.py"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-switching.py",
+      "evidence": "17-boundary transactional sequence in \u00a710 order; fault injection at EVERY boundary with deterministic rollback verified; FROZEN_OUTPUT rejection; recording-state refusal; buffer drain/orphan release.",
+      "remaining_dependency": "physical transition timing on device",
+      "exact_next_action": "M24B: 20 resolution/FPS transitions per sensor"
+    },
+    {
+      "identifier": "A07",
+      "status": "PASS",
+      "implementation_revision": "fc127f3a",
+      "source_files": [
+        "shell/nuxel-camera-native/nuxel_camera_caps.py",
+        "pwa/nuxel-apps/camera-gallery/js/capability-model.js"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-capability.py",
+      "evidence": "Seven profiles resolve deterministically from the model with fallback chains, ProfileUnavailable reasons, slow-motion >=60fps native floor; per-camera independence tested.",
+      "remaining_dependency": "none",
+      "exact_next_action": "none"
+    },
+    {
+      "identifier": "A08",
+      "status": "PASS",
+      "implementation_revision": "2e7efcb1",
+      "source_files": [
+        "shell/nuxel-camera-portal/nuxel_camera_switch.py",
+        "shell/nuxel-camera-native/nuxel_camera_native.py"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-switching.py && python3 tools/s10plus/tests/test-mission24a-gtk.py",
+      "evidence": "capture_max_still transitions to max-res photo mode and restores previous preview even on mid-capture failure; independent preview/photo/video prefs + GTK advanced controls + PWA selects.",
+      "remaining_dependency": "physical restoration cycles",
+      "exact_next_action": "M24B: 10 max-resolution photo/preview restoration cycles per applicable sensor"
+    },
+    {
+      "identifier": "A09",
+      "status": "PASS",
+      "implementation_revision": "2e7efcb1",
+      "source_files": [
+        "shell/nuxel-camera-portal/nuxel_camera_prefs.py",
+        "shell/nuxel-camera-native/nuxel_camera_native.py",
+        "pwa/nuxel-apps/camera-gallery/js/camera.js"
+      ],
+      "test_command": "python3 tools/s10plus/tests/mission24a-r3-mirror-media.py --json docs/camera/mission24a-r3-mirror-matrix.json",
+      "evidence": "R3 actual-media certification: 40/40 (5 roles x 8 mirror combos) \u2014 decoded JPEG stills (preview+photo branches) and decoded VP8/WebM video frames, pixel-position verified, temporal progression + 8/1 cadence + no double mirror. Evidence mission24a-r3-mirror-matrix.json / -mirror-media.md; production pipeline builders exercised with hardware source swapped.",
+      "remaining_dependency": "physical rendered mirror verification",
+      "exact_next_action": "M24B: all eight mirroring combinations per sensor"
+    },
+    {
+      "identifier": "A10",
+      "status": "PASS",
+      "implementation_revision": "2e7efcb1",
+      "source_files": [
+        "shell/nuxel-camera-portal/nuxel_camera_prefs.py"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-switching.py (prefs section)",
+      "evidence": "Schema v1: profile/preview/photo/video/mirror x3/controls; model-derived defaults; migration from legacy shapes; atomic tmp+fsync+replace; corrupt/invalid quarantine recovery; obsolete-mode recovery; reset; fail-closed unknown keys.",
+      "remaining_dependency": "physical reboot persistence",
+      "exact_next_action": "M24B/M18: verify persistence across physical reboot"
+    },
+    {
+      "identifier": "A11",
+      "status": "PASS",
+      "implementation_revision": "406174b0",
+      "source_files": [
+        "shell/nuxel-camera-native/nuxel_camera_native.py"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-gtk.py && python3 tools/s10plus/tests/test-camera-native.py",
+      "evidence": "Five-camera selection, profiles w/ availability labels, independent preview/photo/video config, three mirrors, reset, active-mode indication, transition feedback, recording-state handling, portrait/landscape orientation swap; gi stubbed on host.",
+      "remaining_dependency": "rendered GTK verification",
+      "exact_next_action": "M24B: rendered interface + control responsiveness under async transitions"
+    },
+    {
+      "identifier": "A12",
+      "status": "PASS",
+      "implementation_revision": "48f3a996",
+      "source_files": [
+        "pwa/nuxel-apps/camera-gallery/index.html",
+        "pwa/nuxel-apps/camera-gallery/js/camera.js"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-pwa.py",
+      "evidence": "Same capability model, mode ids, profiles, preference schema, validation, error semantics, recording-state restrictions and permission boundaries as GTK; no separate JS hardware inventory.",
+      "remaining_dependency": "rendered PWA verification",
+      "exact_next_action": "M24B: rendered interface verification"
+    },
+    {
+      "identifier": "A13",
+      "status": "PASS",
+      "implementation_revision": "48f3a996",
+      "source_files": [
+        "pwa/nuxel-apps/camera-gallery/js/capability-model.js",
+        "tools/s10plus/mission24a-parity-harness.js"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-capability.py && python3 tools/s10plus/tests/test-mission24a-pwa.py",
+      "evidence": "Node harness resolver parity vs Python loader across all roles/profiles/gate states; bundled model byte-identical; identical error semantics (ProfileUnavailable/PERMISSION_DENIED/PREFERENCE_REJECTED).",
+      "remaining_dependency": "rendered GTK/PWA side-by-side",
+      "exact_next_action": "M24B: rendered parity verification"
+    },
+    {
+      "identifier": "A14",
+      "status": "PASS",
+      "implementation_revision": "48f3a996",
+      "source_files": [
+        "pwa/nuxel-apps/camera-gallery/index.html",
+        "shell/nuxel-camera-native/nuxel_camera_native.py",
+        "docs/camera/mission24-gallery-ux-consistency.md"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-pwa.py && python3 tools/s10plus/tests/test-mission24a-gtk.py",
+      "evidence": "Open Gallery user-facing everywhere; obsolete strings removed from GTK/PWA/docs; trusted nuxel-gallery-launch / openApp('org.nuxel.Photos') navigation preserved (never browser launch); internal ids/paths kept.",
+      "remaining_dependency": "rendered interface verification",
+      "exact_next_action": "M24B: rendered Gallery button + navigation check"
+    },
+    {
+      "identifier": "A15",
+      "status": "PASS",
+      "implementation_revision": "406174b0",
+      "source_files": [
+        "shell/nuxel-camera-native/nuxel_camera_native.py"
+      ],
+      "test_command": "python3 tools/s10plus/tests/test-mission24a-gtk.py (pipeline topology)",
+      "evidence": "M21 acceleration preserved: pipewiresrc NV12 -> videoconvert -> I420 -> tee GPU path with CPU fallback; mirror via conditional videoflip on both branches; no unconditional CPU replacement; known copy boundaries documented in mission21-buffer-copy-ledger.md; universal zero-copy NOT claimed.",
+      "remaining_dependency": "physical throughput/thermal measurements",
+      "exact_next_action": "M24B: DMA-BUF/GPU vs CPU fallback measurements per sensor"
+    },
+    {
+      "identifier": "A16",
+      "status": "PASS",
+      "implementation_revision": "48f3a996",
+      "source_files": [
+        "services/nuxel-bridge/src/api.py",
+        "shell/nuxel-camera-portal/install-camera-provider.sh"
+      ],
+      "test_command": "python3 services/nuxel-bridge/test-camera-bridge.py && python3 services/nuxel-bridge/test-media-store.py && bash tools/s10plus/tests/test-camera-dt-gate.sh",
+      "evidence": "V4L2/PipeWire/WirePlumber/XDG portal contracts untouched; bridge verbs additive and app-id gated; media store + security G0 + grant store suites pass; dt-gate synthetic offline regressions pass.",
+      "remaining_dependency": "physical third-party consumer qualification",
+      "exact_next_action": "M24B: standard portal consumer verification on device"
+    },
+    {
+      "identifier": "A17",
+      "status": "PASS",
+      "implementation_revision": "48f3a996",
+      "source_files": [
+        "services/nuxel-bridge/src/bridge.py"
+      ],
+      "test_command": "python3 services/nuxel-bridge/test-camera-bridge.py",
+      "evidence": "Pinned-base M22B software recording corrections preserved (no regression to recording verbs); VP8+Opus software path only, no MFC; prefs additions do not touch frame progression/timestamps/finalization.",
+      "remaining_dependency": "physical endurance/thermal qualification",
+      "exact_next_action": "M24B: 10 recording start/stop cycles per sensor + duration/thermal"
+    },
+    {
+      "identifier": "A18",
+      "status": "PASS",
+      "implementation_revision": "48f3a996",
+      "source_files": [
+        "services/nuxel-bridge/src/bridge.py",
+        "shell/nuxel-camera-portal/nuxel_camera_switch.py"
+      ],
+      "test_command": "python3 services/nuxel-bridge/test-camera-bridge.py (section 6) && python3 services/nuxel-bridge/test-security-g0.py",
+      "evidence": "All new camera verbs gated to CAMERA_APP_IDS + camera:capture; PERMISSION_DENIED/PREFERENCES_UNAVAILABLE/PREFERENCE_REJECTED fail-closed; privacy-state boundary refuses switching; PWA permission flow unchanged.",
+      "remaining_dependency": "none",
+      "exact_next_action": "none"
+    },
+    {
+      "identifier": "A19",
+      "status": "PASS",
+      "implementation_revision": "batch6-docs-packaging-fix",
+      "source_files": [
+        "tools/s10plus/tests/"
+      ],
+      "test_command": "cd tools/s10plus/tests && python3 -m pytest -q test-*.py; bash tests/a52/run-all.sh",
+      "evidence": "R3 test accounting from actual execution: 264 pytest pass in tools/s10plus/tests (capability 11, switching 32, gtk 17, pwa 17, r3-exposure 13, r3-transactional 16, r3-parity 6, r3-packaging 8, mirror-media 7, kernel-module-verify 6, camera-native 3, mission22-mode 10, offline-gates 52, etc.); bridge custom runners (media-store 21, camera-bridge 34, security-g0 67, grant-store 13) 0 failures; tests/a52/run-all.sh ALL PASS (frontend 17, inventory 7, portal-impl 11, portal-contract 9); dt-gate synthetic PASS; fixtures zero drift. Device harnesses NOT RUN (physical). R2 \"89\" total corrected to 79.",
+      "remaining_dependency": "none",
+      "exact_next_action": "none"
+    },
+    {
+      "identifier": "A20",
+      "status": "PASS",
+      "implementation_revision": "batch6-docs-packaging-fix",
+      "source_files": [
+        "shell/nuxel-camera-portal/install-camera-provider.sh",
+        "configs/nuxel/camera/capability-model.json"
+      ],
+      "test_command": "sh -n install script; git ls-files audit",
+      "evidence": "All essential changes tracked and pushed; model SHA-256 b7c3218ffb76af53dd30b692db7e3fb2990360a966bb2e433c69010fb1b7e908; R3 kernel packaging evidence persisted (mission24a-r3-kernel-packaging.log); M24A modules + model added to package-live, deploy-live, rootfs builder, install-camera-provider.sh, and bridge device-layout lookup.",
+      "remaining_dependency": "none (offline)",
+      "exact_next_action": "none"
+    },
+    {
+      "identifier": "A21",
+      "status": "PASS",
+      "implementation_revision": "batch6-docs-packaging-fix",
+      "source_files": [
+        "docs/camera/mission24a-offline-checkpoint.md"
+      ],
+      "test_command": "git log/ancestry audit",
+      "evidence": "Branch cs/pwn-cam-m24 descends from pinned 0d54e03c with no merges; M22B/M23 unfinished work isolated behind shared interface; reconciliation requirements recorded for M24B.",
+      "remaining_dependency": "final M22B/M23 revisions",
+      "exact_next_action": "M24B reconciles completed M22B/M23 then re-runs this suite"
+    },
+    {
+      "identifier": "A22",
+      "status": "PASS",
+      "implementation_revision": "batch6-docs-packaging-fix",
+      "source_files": [
+        "docs/camera/mission24b-physical-handover.md"
+      ],
+      "test_command": "document review",
+      "evidence": "Complete handover: pinned base, commit identities, reconciliation items, artifact hashes, deployment actions, rollback, all pending physical qualification cycles.",
+      "remaining_dependency": "none",
+      "exact_next_action": "none"
+    },
+    {
+      "identifier": "A23",
+      "status": "PASS",
+      "implementation_revision": "batch6-docs-packaging-fix",
+      "source_files": [
+        "docs/camera/mission24a-offline-checkpoint.md"
+      ],
+      "test_command": "second-pass source review + targeted greps",
+      "evidence": "R3 independent findings corrected: kernel MODPOST/genksyms packaging; bare open-for-all switcher in production path; ENUM_ONLY/non-selectable programmable; GTK photo_mode unapplied; PWA photo/video mirror unapplied; PreferenceStore persisting blocked modes; raw hardware exception escaping rollback; PreferenceStore concurrency; M24A modules un-packaged; A52 policy bridge-verb mismatch. All fixed with regression tests. Device harnesses remain M24B.",
+      "remaining_dependency": "physical qualification (M24B)",
+      "exact_next_action": "none"
+    },
+    {
+      "identifier": "A24",
+      "status": "PASS",
+      "implementation_revision": "batch6-docs-packaging-fix",
+      "source_files": [
+        "origin/cs/pwn-cam-m24"
+      ],
+      "test_command": "git push + rev-parse audit",
+      "evidence": "All batches pushed through batch 6 commit; remote HEAD verified after push; no main merges, no PR #126/#148 merge, no force push, no releases.",
+      "remaining_dependency": "none",
+      "exact_next_action": "verify remote HEAD at mission close"
+    }
+  ],
+  "r3_final_commit": "8537a490",
+  "r3_commits": {
+    "1": "1b3fa0b2",
+    "2": "75fa5295",
+    "3": "1fe18dbf",
+    "4": "3749b2f4",
+    "5": "d2ed46ed",
+    "6": "8537a490"
   }
- ]
 }

@@ -1085,12 +1085,13 @@ class AppRegistry {
         const app = this.getApp(appId);
         if (!app) {
             console.error(`App not found: ${appId}`);
-            return;
+            return false;
         }
 
         this.addRecentApp(appId);
 
-        // Dispatch launch event
+        // Dispatch launch event (and return the contract Status so native
+        // launch callers can distinguish acceptance from a dead registry id).
         const event = new CustomEvent('app:launch', {
             detail: { app },
             bubbles: true,
@@ -1105,6 +1106,7 @@ class AppRegistry {
             // Launch native app via custom protocol or xdg-open
             this._launchNative(app);
         }
+        return true;
     }
 
     _launchPwa(app) {

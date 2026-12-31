@@ -1165,12 +1165,62 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._checking = False
         self._checked = time.monotonic()
 
+    def _target_photo_mode(self):
+        """§15: photo-mode preference (explicit, else the profile's photo row)."""
+        pref = self._prefs_for_role()
+        if pref.get("photo_mode"):
+            return pref["photo_mode"]
+        if CAMERA_MODEL is None:
+            return None
+        try:
+            res = CAMERA_MODEL.resolve_profile(self._role, pref.get("profile", "balanced"),
+                                               _gates())
+            return (res.get("photo") or {}).get("id")
+        except Exception:
+            return None
+
     def _take_photo(self, *_):
         # The still branch carries the independent photo-mirror transform; the
         # display branch never leaks a viewer-only transform into saved media.
         data = self._still_frame or self._frame
-        if self._verified and data and time.monotonic() - self._last_frame < 1:
-            self._save("photo", data)
+        if not (self._verified and data and time.monotonic() - self._last_frame < 1):
+            return
+        # A profile default must not open a second queue over the live provider.
+        # Only an explicit photo-mode selection requests a mode transaction.
+        target = self._prefs_for_role().get("photo_mode")
+        if (target and CAMERA_MODEL is not None and target != self._active_cfg_mode()
+                and any(os.path.exists(n) for n in ("/dev/v4l-subdev0", "/dev/video0"))):
+            # §12: honour the photo-mode preference by capturing the still at
+            # the selected mode geometry, then restoring the preview config.
+            self._capture_photo_mode(target)
+            return
+        self._save("photo", data)
+
+    def _active_cfg_mode(self):
+        cfg = getattr(self, "_active_cfg", None)
+        return cfg.get("mode_id") if cfg else None
+
+    def _capture_photo_mode(self, photo_mode):
+        """Temporary transition to the selected photo mode, then restore preview."""
+        import os as _os
+        try:
+            import nuxel_camera_provider as prov
+            from nuxel_camera_switch import build_switcher, V4L2Adapter
+            sw = build_switcher(CAMERA_MODEL, V4L2Adapter(prov),
+                                app_id=CALLER,
+                                recorder=lambda: {"recording": bool(self._recording),
+                                                  "session": 'nuxel-camera'})
+            prev_mode = self._active_cfg_mode() or self._target_preview_mode()
+            if prev_mode:
+                sw.switch(self._role, prev_mode, gates=_gates())
+            out = sw.capture_max_still(self._role, photo_mode, gates=_gates())
+            self._active_cfg = sw.active or self._active_cfg
+            path = (out.get("photo") or {}).get("path")
+            if path:
+                with open(path, "rb") as fh:
+                    self._save("photo", fh.read())
+        except Exception as exc:
+            self._message.set_text("Photo mode capture failed (%s)" % exc)
 
     def _save(self, kind, data, **meta):
         self._pending = True

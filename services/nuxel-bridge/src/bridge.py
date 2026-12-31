@@ -129,7 +129,7 @@ def read_battery_status():
 # PWA<->host protocol pin (briq-04c). Same env names as the systemd units and the
 # HTTP layer, so `systemctl show -p Environment` shows exactly what is enforced.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.92-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '1.0.0')
 OBJECT_PATH = '/org/nuxel/Bridge'
 PORTAL_BUS_NAME = 'org.nuxel.Portal'
 PORTAL_OBJECT_PATH = '/org/nuxel/Portal'
@@ -3954,8 +3954,12 @@ class NuxelBridgeService(dbus.service.Object):
     def _camera_prefs_store(self):
         repo = os.environ.get('NUXEL_CAMERA_REPO') or os.path.abspath(
             os.path.join(os.path.dirname(__file__), '..', '..', '..'))
-        for sub in ('shell/nuxel-camera-portal', 'shell/nuxel-camera-native'):
-            cand = os.path.join(repo, sub)
+        candidates = [os.path.join(repo, 'shell/nuxel-camera-portal'),
+                      os.path.join(repo, 'shell/nuxel-camera-native'),
+                      # device layout (package-live payload landing)
+                      '/usr/lib/nuxel/nuxel-camera-portal',
+                      '/usr/lib/nuxel/nuxel-camera-native']
+        for cand in candidates:
             if os.path.isdir(cand) and cand not in sys.path:
                 sys.path.insert(0, cand)
         # Installed images package both helpers beside the GTK application.

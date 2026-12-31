@@ -63,6 +63,34 @@ M24B Linux CI. Evidence persisted: `mission24a-kernel-compile.log`,
   (`rear_main_60`, `maximum_modes`) only after physical qualification.
 - All physical acceptance cycles (see mission24b-physical-handover.md).
 
+## M24A R3 certification pass (surgical finisher)
+
+Start `b37d6a01`; six R3 commits (batch 1–6) pushed to origin/cs/pwn-cam-m24.
+Full write-up: `docs/camera/mission24a-r3-certification.md`.
+
+- Kernel packaging completed: genksyms + modpost host tools, full vmlinux link
+  and 9983-symbol authoritative Module.symvers, mux-core exports, four camera
+  `.ko` with real MODVERSIONS CRCs / vermagic / dependency / ELF64 AArch64 REL
+  verified. Evidence: `mission24a-r3-kernel-packaging.log`,
+  `mission24a-r3-kernel-build.sh`, `tools/s10plus/verify-kernel-modules.py`.
+- Actual mirror media evidence: 40/40 matrix (preview + photo stills, real
+  VP8/WebM video) in `mission24a-r3-mirror-matrix.json` / `-mirror-media.md`.
+- Production wiring fixed: policy-backed switcher (permission/privacy/recording
+  fail-closed), non-selectable mode rejection, GTK `photo_mode` capture wiring,
+  PWA photo+video mirror applied to saved media.
+- Exposure audit: 71 entries, 50 exposed / 20 gated / 1 ENUM_ONLY; blocked ids
+  recovered to None in PreferenceStore; unauthorized exposure = 0.
+- Rollback-failure semantics + preference concurrency fixed; GTK/PWA resolver
+  parity verified.
+- Packaging completed: M24A modules + capability model in package-live,
+  deploy-live, rootfs, install-camera-provider, bridge device-layout lookup.
+- A52 camera policy bridge-verb contract reconciled (pre-existing failure).
+
+Test totals from execution: 264 pytest pass (tools/s10plus/tests) + bridge/a52
+custom runners all 0 failures. The R2 reported "89" total was an arithmetic
+error; the correct R2 total was 79 (14+9+3+11+32+10). Device-only harnesses
+remain M24B.
+
 ## Continuation instructions
 
 M24A offline scope is complete at this commit. If resumed: run the sweep above,

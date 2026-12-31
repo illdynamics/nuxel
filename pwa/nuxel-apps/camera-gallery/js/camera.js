@@ -795,6 +795,7 @@
       // drawImage reads the source pixels, independent of the viewfinder CSS.
       if (mirrorFlip('mirror_photo')) ctx.setTransform(-1, 0, 0, 1, canvas.width, 0);
       ctx.drawImage(source, 0, 0, canvas.width, canvas.height);
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
       // toBlob -> ArrayBuffer -> base64 (bounded), never an ever-growing data-URL array.
       var blob = await new Promise(function (resolve) {
         canvas.toBlob(resolve, 'image/jpeg', 0.92);

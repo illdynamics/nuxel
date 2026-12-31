@@ -1,0 +1,29 @@
+755 0:0 /
+system_u:object_r:root_t:s0 /
+886b6632-40cd-4a06-84fb-1e3fad83e558
+not attached
+active
+active
+active
+active
+MainPID=264884
+NRestarts=0
+running
+(<true>,)
+suspended
+suspended
+suspended
+suspended
+suspended
+251
+78
+usr/lib/nuxel/nuxel-camera-runtime: OK
+usr/libexec/nuxel/nuxel-camera-startup: OK
+usr/libexec/nuxel/nuxel_camera_provider.py: OK
+etc/systemd/system/nuxel-camera-provider.service: OK
+usr/local/share/applications/google-chrome.desktop: OK
+etc/systemd/system/nuxel-camera-runtime.service: OK
+etc/systemd/system/nuxel-camera-runtime.timer: OK
+etc/systemd/system/nuxel-camera-boot.service: OK
+usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py: OK
+usr/share/nuxel/pwa/nuxel-apps/camera-gallery/js/camera.js: OK

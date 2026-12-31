@@ -1,5 +1,28 @@
 # CAMAGEDDON — Authoritative Current State (single source of truth)
 
+## v1.0.0 — 2026-12-31
+
+The owner cleared release with suspend/resume and physical power-cycle qualification
+**DEFERRED_BY_OWNER**. No reboot or cold boot pass is claimed. Earlier release
+holds and test instructions below are historical.
+
+M18 orders the approved camera runtime, bounded recovery and provider at startup.
+M24A integrates permission checks, mirrored preview and saved media handling,
+exposure controls and transactional camera switching across native and web clients.
+M24B physical validation remains open. M12 remains deferred and hardware codecs
+remain outside camera qualification.
+
+
+## 2026-12-31 · M18B blocked before power qualification
+
+M23A complete, M23B 6/6 non-power merged in #171. M18A integrated at
+33fdfbba. [M18B physical checkpoint](mission18-persistence-acceptance.md) records d8017bb3,
+199 focused tests, 10/10 selected files verified and healthy current idle.
+Restore verified recovery access, finish launcher, lifecycle and media checks,
+then qualify three reboots and one physical cold boot (0/4 so far).
+Release held. M24B unstarted, M12 deferred, hardware codecs outside scope.
+
+
 **2026-12-31 · [M23B R14](mission23b-r14-final-acceptance.md) passed all six non-power gates.** M18B power qualification remains pending. M12 is deferred.
 
 ### Historical M22B R11 checkpoint

@@ -467,14 +467,43 @@ def targets_for(source: str):
         return [("/usr/lib/nuxel/nuxel-software", 0o755)]
     if source == "services/nuxel-s10/bin/nuxel-camera-runtime":
         return [("/usr/lib/nuxel/nuxel-camera-runtime", 0o755)]
+    if source == "services/nuxel-s10/systemd/nuxel-camera-boot.service":
+        return [("/etc/systemd/system/nuxel-camera-boot.service", 0o644)]
+    if source == "shell/nuxel-camera-portal/nuxel-camera-startup":
+        return [("/usr/libexec/nuxel/nuxel-camera-startup", 0o755)]
+    if source == "shell/nuxel-camera-portal/nuxel_camera_provider.py":
+        return [("/usr/libexec/nuxel/nuxel_camera_provider.py", 0o755)]
+    if source == "shell/nuxel-camera-portal/nuxel_camera_portal_impl.py":
+        return [("/usr/libexec/nuxel/nuxel-camera-portal-impl", 0o755)]
+    if source == "shell/nuxel-camera-portal/xdg-desktop-portal/nuxel-camera.portal":
+        return [("/usr/share/xdg-desktop-portal/portals/nuxel-camera.portal", 0o644)]
+    if source == "shell/nuxel-camera-portal/dbus/org.freedesktop.impl.portal.desktop.nuxel-camera.service":
+        return [("/usr/share/dbus-1/services/org.freedesktop.impl.portal.desktop.nuxel-camera.service", 0o644)]
+    if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-portal-impl.service":
+        return [("/etc/systemd/user/nuxel-camera-portal-impl.service", 0o644)]
+    if source == "shell/nuxel-camera-portal/polkit/50-nuxel-camera-provider.rules":
+        return [("/etc/polkit-1/rules.d/50-nuxel-camera-provider.rules", 0o644)]
+    if source == "shell/nuxel-camera-portal/systemd/nuxel-camera-provider.service":
+        return [("/etc/systemd/system/nuxel-camera-provider.service", 0o644)]
+    if source == "services/nuxel-s10/systemd/nuxel-camera-runtime.service":
+        return [("/etc/systemd/system/nuxel-camera-runtime.service", 0o644)]
+    if source == "services/nuxel-s10/systemd/nuxel-camera-runtime.timer":
+        return [("/etc/systemd/system/nuxel-camera-runtime.timer", 0o644)]
+    if source == "configs/nuxel/camera/runtime-approved.json":
+        return [("/etc/nuxel/camera/runtime-approved.json", 0o644)]
+    if source == "configs/nuxel/privacy/camera.json":
+        return [("/etc/nuxel/privacy/camera.json", 0o644)]
     if source == "shell/nuxel-camera-native/nuxel_camera_native.py":
         return [("/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py", 0o755)]
-    if source in ("shell/nuxel-camera-portal/nuxel_camera_provider.py",):
-        return [("/usr/libexec/nuxel/nuxel_camera_provider.py", 0o755)]
-    if source in ("shell/nuxel-camera-native/nuxel_camera_caps.py",
-                  "shell/nuxel-camera-portal/nuxel_camera_prefs.py",
-                  "shell/nuxel-camera-portal/nuxel_camera_switch.py"):
-        return [("/usr/libexec/nuxel/" + os.path.basename(source), 0o644)]
+    if source == "shell/nuxel-camera-native/nuxel_camera_caps.py":
+        return [("/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py", 0o644), ("/usr/libexec/nuxel/" + os.path.basename(source), 0o644)]
+    if source == "shell/nuxel-camera-portal/nuxel_camera_prefs.py":
+        return [("/usr/lib/nuxel/nuxel-camera-portal/nuxel_camera_prefs.py", 0o644), ("/usr/libexec/nuxel/" + os.path.basename(source), 0o644)]
+    if source == "shell/nuxel-camera-portal/nuxel_camera_switch.py":
+        return [("/usr/lib/nuxel/nuxel-camera-portal/nuxel_camera_switch.py", 0o644), ("/usr/libexec/nuxel/" + os.path.basename(source), 0o644)]
+    if source == "configs/nuxel/camera/capability-model.json":
+        return [("/usr/share/nuxel/camera/capability-model.json", 0o644),
+                ("/etc/nuxel/camera/capability-model.json", 0o644)]
     if source == "shell/nuxel-camera-native/org.nuxel.CameraNative.desktop":
         return [("/usr/share/applications/org.nuxel.CameraNative.desktop", 0o644)]
     if source == "shell/nuxel-camera-portal/nuxel_camera_portal.py":

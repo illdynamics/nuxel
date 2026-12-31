@@ -3,6 +3,9 @@ Description=Nuxel rev26 rear camera probe on an approved kernel
 # The enabled provider is ordered before multi-user.target and requires this
 # runtime. Ordering the runtime after multi-user creates a boot job cycle.
 ConditionPathExists=/etc/nuxel/camera/runtime-approved.json
+ConditionPathExists=/etc/nuxel/privacy/camera.json
+Wants=local-fs.target nuxel-audio-session.service
+After=local-fs.target nuxel-audio-session.service
 Conflicts=shutdown.target
 
 [Service]
@@ -10,3 +13,4 @@ Type=oneshot
 RemainAfterExit=yes
 ExecStart=/usr/lib/nuxel/nuxel-camera-runtime --apply --switchable
 TimeoutStartSec=60
+Restart=no
