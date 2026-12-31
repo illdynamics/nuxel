@@ -188,3 +188,23 @@ secure, responsive handover with no unnecessary black or white frames.
 Report 15 s and 12 s median goals separately. Material changes invalidate
 affected runs. Keep PR #147 open until acceptance, branch protection and
 the prohibition on triggering a production release can all be satisfied.
+
+## Resume R7 after the rejected graphics attempt
+
+1. Obtain exclusive handset ownership and check idle calls, live USB and
+   recovery again. Check the [restored manifest](../../evidence/bootageddon/physical/r7/restored.sha256)
+   against the live root. Recreate the transaction backup from these bytes.
+   The earlier original.tar predates the separate ZeroTier helper update.
+2. Keep the original BOOT and the new userspace backup off-device. Use
+   the corrected Phoc from the candidate manifest. The earlier proposed.tar
+   contains the rejected Phoc. Only the shield/proposed.tar payload matches
+   the revised build. Check all source and destination digests.
+3. Requalify the camera approval for the exact kernel and installed modules
+   before BOOT deployment. Verify TWRP access, partition mapping and readback.
+   Stage the matching player and userspace together. On failed presentation,
+   restore the verified original BOOT and backed-up files, confirm secure
+   display and Radio1 again. Never write EFS.
+4. Run tools/bootageddon/r7/observe.py on each settled boot. Verify the
+   transferred descriptor, secure lock retire, visible handover and actual
+   input separately. Collect three consecutive warm observations and one
+   externally timed cold boot per the R7 scope. Exclude service restarts.

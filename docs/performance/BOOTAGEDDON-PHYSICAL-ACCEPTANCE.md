@@ -1,5 +1,7 @@
 # BOOTAGEDDON R4 physical acceptance · 31 December 2026
 
+See [R7 interrupted qualification and rollback](#r7-interrupted-qualification-and-rollback) for current status.
+
 **Baseline in progress.** Three normal R3 warm profiles are reusable.
 Five cold baselines remain. The handset still runs the original kernel and
 userspace. No R4 reboot, deployment or flash. PR #147 stays draft.
@@ -339,3 +341,61 @@ Artifacts: `evidence/bootageddon/physical/r5-run/` (warm timeline, gates).
   forbids merging as a fully qualified bootageddon before the remaining
   physical gates and secure first-frame handover are complete. PR #147 and the
   worktree are intentionally preserved rather than claiming false completion.
+
+## R7 interrupted qualification and rollback
+
+**Hold PR #147.** Main 7e274d2b is incorporated in 38baa5ae. Source
+defb8d47 includes the shield correction. [Physical observations and
+manifests](../../evidence/bootageddon/physical/r7/) distinguish the rejected
+build, restored handset and staged candidate.
+
+| Observation | Result |
+| --- | --- |
+| Previous warm baseline median | 81.707 s systemd |
+| R6 totals under 20 seconds | 2 of 6, best 19.517 s |
+| Initial R7 boot f41ec8b8 | 4.490 s kernel, 14.875 s userspace, 19.366 s reported total |
+| Final integrated R7 warm and cold observations | 0/3 warm, 0/1 cold |
+| Final median, worst, power to touch, black and white durations | Unmeasured |
+
+The R6 list contains two sub-20 observations, correcting the count in
+the previous section. The 19.366 s result fails graphical acceptance.
+Phoc added the output at 10.482 s and the launcher requested a locked
+repaint at 19.399 s. Home imported 565 DMA-BUF commits with no import
+failures, drew twice and completed zero. DECON submitted nothing.
+The old initramfs lacked descriptor transfer. Panel acquisition at
+316.446 s did not present a lock frame. Do not treat systemd completion
+or the repaint request as input readiness.
+
+Phoc creates its unmapped shield with alpha one. The initial gate consulted
+opacity even outside rendering. The new gate inspects mapping on render,
+including fades. Client executable, lock provider, current buffer, generation
+and fence checks remain required. This correction was compiled on the
+handset and checked for link errors. It has no physical boot result yet.
+The nine original files were restored and checked. Restarting Wayland
+restored secure output with 374 completed frames and no failed commits or
+fence timeouts at sampling. The new ZeroTier helper alone was reinstalled
+and run successfully. All nine current hashes were read back. NetworkManager
+wait-online took 6.528 s on the critical chain before ZeroTier and SSH.
+The helper wakes on address events and rechecks the expected assignment.
+Network readiness remains mandatory.
+
+EFS was sda3, read-only with norecovery, nosuid, nodev and noexec.
+The shared gate completed at 9.265415 s before CP at 9.380711 s and
+fingerprint at 9.384562 s. Both consumers require the gate. No EFS writes.
+Radio1 owned umts_ipc0 and umts_rfs0. SIM ready, LTE home registration,
+packet attachment, native SIP 200 OK, IMS registered and VoLTE available
+were observed before and after restoration. ModemManager enumeration is
+insufficient for this native transport. No calls were placed. The voice
+route was unverified. Audio services were active. The running camera
+kernel passed verify_loaded. Wi-Fi was connected, Bluetooth requested off,
+NFC off with one IRQ at both samples, zero failed units.
+
+The 57,671,680-byte R7 image passed structural checks using revision 26
+and DTBO index 9. Its SHA-256 is
+`f35bf1189e797896449ce1aa521dbeba890906315282468d135b28b01d8bf0c8`.
+The original R9D BOOT still matches the R3 backup above. No flash.
+The 120-second window ended with UDC addressed and no Mac enumeration.
+Recovery access, camera approval for the new build, NFC hardware, secure
+presentation, touch and final timings remain open. The focused run passed
+86 tests including packaging, manifest validation and rollback. The five
+NFC harness checks are offline evidence only.

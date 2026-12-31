@@ -1,0 +1,181 @@
+{
+  "bluetooth_requested": false,
+  "boot": "f41ec8b8",
+  "display": {
+    "backend": "native-decon",
+    "completed": 374,
+    "failed_commits": 0,
+    "fatal": false,
+    "fence_timeouts": 0,
+    "first_retire_ms": 1018366,
+    "first_submit_ms": 1018348,
+    "submitted": 374
+  },
+  "efs": "/dev/sda3 ext4 ro,nosuid,nodev,noexec,relatime,seclabel,norecovery",
+  "failed_units": [],
+  "kernel": "#2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026",
+  "nfc": {
+    "enable_attempts": 0,
+    "enable_failures": 0,
+    "enabled": false,
+    "init_state": "IDLE",
+    "irq_total": 1,
+    "kernel_nci": true,
+    "state": "OFF"
+  },
+  "partition_efs": true,
+  "radio": {
+    "CpState": "ONLINE",
+    "DevicePresent": true,
+    "GetDataSessionState": {
+      "ip_configured": "true",
+      "ps_attached": "true",
+      "rat": "LTE",
+      "registration": "REGISTERED_HOME"
+    },
+    "GetImsStatus": {
+      "cid_attached": "true",
+      "context_ready": "true",
+      "cp_ims_reported": "1",
+      "ip_ready": "true",
+      "pcscf_ready": "true",
+      "reason": "native-sip-200-ok",
+      "registered": "true",
+      "state": "registered"
+    },
+    "GetVoiceStatus": {
+      "audio_route_verified": "false",
+      "calls": "idle",
+      "ear_guard": "1200-only",
+      "registration": "registered",
+      "volte": "available"
+    },
+    "RadioState": "on",
+    "Registered": true,
+    "SimPinRequired": false,
+    "SimPresent": true,
+    "sim": "ready",
+    "transport": [
+      "umts_ipc0",
+      "umts_rfs0"
+    ]
+  },
+  "systemd": "Startup finished in 4.490s (kernel) + 14.875s (userspace) = 19.366s ",
+  "units": {
+    "bluetooth": {
+      "ActiveEnterTimestampMonotonic": "0",
+      "ActiveState": "inactive",
+      "After": [],
+      "ExecMainStartTimestampMonotonic": "0",
+      "Requires": [],
+      "UnitFileState": "disabled"
+    },
+    "nuxel-audio-session": {
+      "ActiveEnterTimestampMonotonic": "9307313",
+      "ActiveState": "active",
+      "After": [],
+      "ExecMainStartTimestampMonotonic": "9306523",
+      "Requires": [],
+      "UnitFileState": "static"
+    },
+    "nuxel-bluetooth": {
+      "ActiveEnterTimestampMonotonic": "0",
+      "ActiveState": "inactive",
+      "After": [],
+      "ExecMainStartTimestampMonotonic": "0",
+      "Requires": [],
+      "UnitFileState": "static"
+    },
+    "nuxel-camera-provider": {
+      "ActiveEnterTimestampMonotonic": "10748237",
+      "ActiveState": "active",
+      "After": [],
+      "ExecMainStartTimestampMonotonic": "10747589",
+      "Requires": [],
+      "UnitFileState": "enabled"
+    },
+    "nuxel-camera-runtime": {
+      "ActiveEnterTimestampMonotonic": "9805954",
+      "ActiveState": "active",
+      "After": [],
+      "ExecMainStartTimestampMonotonic": "9311055",
+      "Requires": [],
+      "UnitFileState": "static"
+    },
+    "nuxel-cpbootd-production": {
+      "ActiveEnterTimestampMonotonic": "11101782",
+      "ActiveState": "active",
+      "After": [
+        "nuxel-efs-readonly.service"
+      ],
+      "ExecMainStartTimestampMonotonic": "9380711",
+      "Requires": [
+        "nuxel-efs-readonly.service"
+      ],
+      "UnitFileState": "disabled"
+    },
+    "nuxel-efs-readonly": {
+      "ActiveEnterTimestampMonotonic": "9265415",
+      "ActiveState": "active",
+      "After": [],
+      "ExecMainStartTimestampMonotonic": "9013728",
+      "Requires": [],
+      "UnitFileState": "static"
+    },
+    "nuxel-fp-ree-runtime": {
+      "ActiveEnterTimestampMonotonic": "9385153",
+      "ActiveState": "active",
+      "After": [
+        "nuxel-efs-readonly.service"
+      ],
+      "ExecMainStartTimestampMonotonic": "9384562",
+      "Requires": [
+        "nuxel-efs-readonly.service"
+      ],
+      "UnitFileState": "enabled"
+    },
+    "nuxel-nfcd": {
+      "ActiveEnterTimestampMonotonic": "9652398",
+      "ActiveState": "active",
+      "After": [],
+      "ExecMainStartTimestampMonotonic": "9651631",
+      "Requires": [],
+      "UnitFileState": "enabled"
+    },
+    "nuxel-perf18s-webkit-build": {
+      "ActiveEnterTimestampMonotonic": "0",
+      "ActiveState": "inactive",
+      "After": [],
+      "ExecMainStartTimestampMonotonic": "0",
+      "Requires": [],
+      "UnitFileState": "disabled"
+    },
+    "nuxel-radiod": {
+      "ActiveEnterTimestampMonotonic": "12556515",
+      "ActiveState": "active",
+      "After": [
+        "nuxel-cpbootd-production.service"
+      ],
+      "ExecMainStartTimestampMonotonic": "12551158",
+      "Requires": [
+        "nuxel-cpbootd-production.service"
+      ],
+      "UnitFileState": "enabled"
+    },
+    "nuxel-wayland": {
+      "ActiveEnterTimestampMonotonic": "1016727489",
+      "ActiveState": "active",
+      "After": [],
+      "ExecMainStartTimestampMonotonic": "1016724588",
+      "Requires": [],
+      "UnitFileState": "enabled"
+    }
+  },
+  "uptime_s": 1167.056,
+  "verified_camera_kernel": "#2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026",
+  "wifi": {
+    "carrier": "1",
+    "operstate": "up",
+    "state": "100 (connected)"
+  }
+}

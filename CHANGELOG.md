@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Stage the Galaxy S10+ secure splash transfer and native launcher together. Verify the ZeroTier address on network events. The R7 physical acceptance gates remain open.
+
 ## [v0.9.92-beta] — 2026-12-31 — SCOOPAGEDDON final three-host rescue
 
 - Consolidate the completed R1 Galaxy S10+ handset, R2 MacBook M1 Max and R3

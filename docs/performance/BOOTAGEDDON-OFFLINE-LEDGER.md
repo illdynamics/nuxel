@@ -760,3 +760,12 @@ Open: first mapped launcher window at 29.64 s (≈19.6 s after the animation
 stops at 10.07 s) — the owner's white/black gap; physical power-on timing,
 cold boots, touch and NFC live behaviour remain unmeasured. Details:
 [physical acceptance](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md#r5-online-run-20261231-warm-boots-only).
+
+## R7 native checkpoint, 31 December 2026
+
+38baa5ae integrates main through #133. defb8d47 packages the native player
+handoff protocol, secure launcher, Phoc and wlroots, and address monitoring.
+The earlier Phoc binary failed first presentation. The corrected build
+retains the lock checks and gates mapped shields throughout the fade.
+The [R7 record](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md#r7-interrupted-qualification-and-rollback)
+and its manifests supersede earlier handset status. Keep the worktree.

@@ -326,6 +326,8 @@ Hardware only after per-device Phase 0 gates pass.
 > S10 Plus**, and **Google Pixel 10 Pro XL**. The Pixel 10 Pro XL is the target
 > device.
 
+The [Galaxy S10+ boot qualification report](docs/performance/BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md#r7-interrupted-qualification-and-rollback) tracks the pending secure handover and recovery checks.
+
 ## What is Nuxel?
 
 Nuxel is a mobile-first Linux OS built from scratch on a pure Linux substrate.
