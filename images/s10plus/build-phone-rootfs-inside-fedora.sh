@@ -30,7 +30,8 @@ dnf -y install tar gzip e2fsprogs findutils coreutils file rpm shadow-utils acl 
     gcc gcc-c++ cmake make pkgconf-pkg-config kernel-headers \
     wayland-devel wayland-protocols-devel \
     gtk3-devel webkit2gtk4.1-devel alsa-lib-devel git openssl \
-    gtk4-devel libadwaita-devel json-glib-devel glib2-devel pulseaudio-libs-devel
+    gtk4-devel libadwaita-devel json-glib-devel glib2-devel pulseaudio-libs-devel \
+    systemd-devel sqlite-devel opencore-amr-devel vo-amrwbenc-devel
 # --- BOTH Fedora 43 aarch64 repositories are REQUIRED (briq-04a) --------------
 # The GA "Everything" repo alone is NOT enough and the failure is not cosmetic:
 #   * `stevia` / `stevia-phosh-osk-provider` (the phosh on-screen keyboard) do
@@ -100,7 +101,7 @@ dnf -y --installroot="$STAGE" --releasever=43 --use-host-config \
     NetworkManager NetworkManager-wifi wpa_supplicant libnl3 libnl3-cli iw wireless-regdb ModemManager geoclue2 geoclue2-demos bluez bluez-deprecated bluez-obexd \
     mesa-dri-drivers mesa-libEGL mesa-libgbm libinput \
     gtk3 webkit2gtk4.1 gtk4 libadwaita glib-networking libproxy \
-    pipewire wireplumber pipewire-utils alsa-lib pulseaudio-libs opencore-amr sqlite-libs mpg123 mpv \
+    pipewire wireplumber pipewire-utils alsa-lib pulseaudio-libs opencore-amr vo-amrwbenc sqlite-libs mpg123 mpv \
     pipewire-gstreamer gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good \
     flatpak pulseaudio-utils \
     polkit nftables upower greetd \
@@ -432,6 +433,7 @@ cc -O2 -Wall -Wextra -Werror $(pkg-config --cflags gio-2.0 libpulse-simple) \
     /nuxel/services/nuxel-incoming-call/incoming-call-watch.c \
     -o "$B/nuxel-incoming-call-watch" $(pkg-config --libs gio-2.0 libpulse-simple) -lm
 install -Dm0755 "$B/nuxel-incoming-call-watch" "$STAGE/usr/libexec/nuxel/nuxel-incoming-call-watch"
+install -Dm0755 /nuxel/services/nuxel-incoming-call/present-phone.py "$STAGE/usr/libexec/nuxel/nuxel-present-incoming-phone"
 install -Dm0644 /nuxel/services/nuxel-incoming-call/nuxel-incoming-call-watch.service "$STAGE/etc/systemd/system/nuxel-incoming-call-watch.service"
 ln -sf ../nuxel-usb-audio.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-usb-audio.service"
 ln -sf ../nuxel-incoming-call-watch.service "$STAGE/etc/systemd/system/multi-user.target.wants/nuxel-incoming-call-watch.service"
@@ -554,9 +556,41 @@ install -m 0755 "$B/nuxel-wl-snapshot"         "$STAGE/usr/local/bin/nuxel-wl-sn
 install -m 0755 "$B/nuxel-screenshot"          "$STAGE/usr/lib/nuxel/nuxel-screenshot"
 # console control for the same configuration the Settings app uses
 install -m 0755 /nuxel/tools/s10plus/a32/nuxelctl                     "$STAGE/usr/bin/nuxelctl"
-# Install nuxel-radiod, nuxel-radio-bridge and nuxel-messages before checking
-# the application paths in the staged filesystem.
+# Stage the same four binaries verified before image construction.
 bash /nuxel/tools/s10plus/a43/stage-sms-userspace.sh "$STAGE" /nuxel
+# GNOME Calls / callaudiod presentation is retired; shared Radio1 backend
+# remains the sole native telephony owner.
+# D-Bus policies and the corrected shared session-bus policy.
+install -Dm0644 /nuxel/tools/s10plus/s5000ap-05/nl.nuxel.Radio1.conf \
+    "$STAGE/etc/dbus-1/system.d/nl.nuxel.Radio1.conf"
+install -Dm0644 /nuxel/services/nuxel-radio-bridge/dbus/nl.nuxel.Radio1-bridge.conf \
+    "$STAGE/etc/dbus-1/system.d/nl.nuxel.Radio1-bridge.conf"
+install -Dm0644 /nuxel/services/nuxel-ofono-bridge/dbus/org.ofono.conf \
+    "$STAGE/etc/dbus-1/system.d/org.ofono.conf"
+install -Dm0644 /nuxel/services/nuxel-s10/dbus/session-local.conf \
+    "$STAGE/etc/dbus-1/session-local.conf"
+install -Dm0644 /nuxel/services/nuxel-s10/dbus/session-local.conf \
+    "$STAGE/usr/share/nuxel/etc/dbus-1/session-local.conf"
+install -Dm0755 /nuxel/services/nuxel-s10/bin/nuxel-dbus-session-profile \
+    "$STAGE/usr/libexec/nuxel/nuxel-dbus-session-profile"
+# Units for every owner in the native telephony/audio path, enabled at boot.
+install -Dm0644 /nuxel/services/nuxel-s10/systemd/nuxel-dbus-session-profile.service \
+    "$STAGE/etc/systemd/system/nuxel-dbus-session-profile.service"
+install -Dm0644 /nuxel/tools/s10plus/s5000ap-05/nuxel-radiod.service \
+    "$STAGE/etc/systemd/system/nuxel-radiod.service"
+install -Dm0644 /nuxel/services/nuxel-radio-bridge/systemd/nuxel-radio-bridge.service \
+    "$STAGE/etc/systemd/system/nuxel-radio-bridge.service"
+install -Dm0644 /nuxel/services/nuxel-ofono-bridge/systemd/nuxel-ofono-bridge.service \
+    "$STAGE/etc/systemd/system/nuxel-ofono-bridge.service"
+install -d "$STAGE/etc/systemd/system/multi-user.target.wants"
+for _tel_unit in nuxel-dbus-session-profile.service nuxel-radiod.service \
+                 nuxel-radio-bridge.service; do
+  ln -sf "../$_tel_unit" "$STAGE/etc/systemd/system/multi-user.target.wants/$_tel_unit"
+done
+for _tel_bin in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge nuxel-messages; do
+  test -x "$STAGE/usr/libexec/nuxel/$_tel_bin" || {
+    echo "ERROR: $_tel_bin missing from rootfs" >&2; exit 1; }
+done
 
 # --- PWNAGE-46000: one orientation owner + policy + presenter contract ------
 # Bridge, Settings and Quick Settings all exec /usr/libexec/nuxel/nuxel-orientationd.
@@ -893,6 +927,7 @@ done
 install -m 0755 "$B/nuxel-navdock"            "$STAGE/usr/lib/nuxel/nuxel-navdock"
 install -m 0755 "$B/nuxel-osd"                "$STAGE/usr/lib/nuxel/nuxel-osd"
 install -m 0755 "$B/nuxel-statusbar"          "$STAGE/usr/lib/nuxel/nuxel-statusbar"
+install -m 0755 /nuxel/tools/performance/nuxel-smooth-sample.py "$STAGE/usr/lib/nuxel/nuxel-smooth-sample.py"
 install -m 0755 "$B/nuxel-foreign-toplevel"   "$STAGE/usr/lib/nuxel/nuxel-foreign-toplevel"
 install -m 0755 /nuxel/tools/s10plus/a45/nuxel-shell-chrome.sh "$STAGE/usr/lib/nuxel/nuxel-shell-chrome.sh"
 install -m 0755 /nuxel/tools/s10plus/a45/nuxel-security-lock-rpc "$STAGE/usr/lib/nuxel/nuxel-security-lock-rpc"
@@ -1081,6 +1116,17 @@ install -d "$STAGE/etc/systemd/system/avahi-daemon.service.d"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/avahi-daemon.service.d/10-nuxel-boot-order.conf \
     "$STAGE/etc/systemd/system/avahi-daemon.service.d/10-nuxel-boot-order.conf"
 install -d "$STAGE/etc/systemd/system/zerotier-one.service.d"
+install -Dm0755 /nuxel/services/nuxel-remote-access/bin/nuxel-wait-zerotier \
+    "$STAGE/usr/libexec/nuxel/nuxel-wait-zerotier"
+install -Dm0644 /nuxel/services/nuxel-remote-access/systemd/sshd.service.d/30-nuxel-zerotier.conf \
+    "$STAGE/etc/systemd/system/sshd.service.d/30-nuxel-zerotier.conf"
+# Only the native CP and fingerprint consumers pull in the shared EFS gate.
+install -Dm0755 /nuxel/tools/fingerprint/runtime/nuxel-efs-readonly \
+    "$STAGE/usr/libexec/nuxel/nuxel-efs-readonly"
+install -Dm0644 /nuxel/tools/fingerprint/runtime/nuxel-efs-readonly.service \
+    "$STAGE/etc/systemd/system/nuxel-efs-readonly.service"
+install -Dm0644 /nuxel/tools/fingerprint/runtime/20-efs-ordering.conf \
+    "$STAGE/etc/systemd/system/nuxel-fp-ree-runtime.service.d/20-efs-ordering.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/zerotier-one.service.d/10-nuxel-tun.conf \
     "$STAGE/etc/systemd/system/zerotier-one.service.d/10-nuxel-tun.conf"
 install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-agent.service \

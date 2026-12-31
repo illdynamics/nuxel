@@ -1,0 +1,35 @@
+STUB 0001-nuxel-phone-features.patch
+APPLIED 0003-nuxel-initramfs-delivery-diagnostics.patch
+APPLIED 0004-nuxel-abox-boot-done-and-bt-hciuart.patch
+APPLIED 0005-nuxel-udmabuf-kbase-buffers.patch
+APPLIED 0006-sec-ts-lpm-bind.patch
+APPLIED 0007-nuxel-sec-nfc-nci-transport.patch
+ALREADY 0007-sec-nfc-class-name.patch
+APPLIED 0008-mfc-firmware-fail-closed.patch
+APPLIED 0008-nuxel-userns-flatpak.patch
+APPLIED 0009-nuxel-statx-mnt-id.patch
+APPLIED 0010-nuxel-dp-shadow-timeout-recovery.patch
+APPLIED 0011-nuxel-usb-ncm-lifecycle.patch
+APPLIED 0014-nuxel-ucount-inc-user-namespaces-fix.patch
+APPLIED 0016-nuxel-chroot-false-positive-userns.patch
+ALREADY 0017-nuxel-sec-nfc-ese-gate.patch
+ALREADY 0018-nuxel-sec-nfc-force-clk.patch
+ALREADY 0019-nuxel-sec-nfc-clk-hold-session.patch
+APPLIED 0020-nuxel-ssp-hub-power-and-pm.patch
+APPLIED 0021-nuxel-s3nrn82-nci-read-and-strap.patch
+APPLIED 0022-nuxel-fimc-is-linux-firmware-paths.patch
+APPLIED 0023-nuxel-nfc-fw-sha1-stack-safe.patch
+APPLIED 0023-nuxel-ssp-native-bringup-reconciled.patch
+APPLIED 0024-nuxel-userns-clone-sysctl-register.patch
+APPLIED 0025-nuxel-ssp-rail-force-coldcycle.patch
+APPLIED 0026-nuxel-ssp-phase1-romsync.patch
+CONFLICT 0027-nuxel-ssp-kernel-firmware-download.patch :: error: patch failed: drivers/sensorhub/brcm/bbdpl/bbd.c:31 error: drivers/sensorhub/brcm/bbdpl/bbd.c: patch does not apply
+APPLIED 0028-nuxel-vgem-render-node.patch
+APPLIED 0029-nuxel-kbase-import-instrumentation.patch
+APPLIED 0030-nuxel-decon-persistent-fbdev-backing.patch
+APPLIED 0031-nuxel-decon-udmabuf-iovmm-map-fix.patch
+APPLIED 0032-nuxel-decon-complete-iovmm-lifetime.patch
+APPLIED 0033-nuxel-s3nrn82-nci-wake-and-reinit.patch
+APPLIED 0034-nuxel-bbd-nonsensor-rx-demux.patch
+CONFLICT 0035-nuxel-ssp-reset-peer-ownership.patch :: error: corrupt patch at /tmp/nuxel-r2/patches-combined/0035-nuxel-ssp-reset-peer-ownership.patch:49
+APPLIED 0036-nuxel-s3nrn82-nci-duplicate-init-storm.patch

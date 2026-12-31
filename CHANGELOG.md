@@ -1,5 +1,23 @@
 # Changelog
 
+## Unreleased
+
+- Order read-only EFS before CP and fingerprint startup and wait for ZeroTier address events. Retain main’s graphics stack. Defer the experimental boot handover and NFC kernel change.
+
+## [v0.9.92-beta] — 2026-12-31 — SCOOPAGEDDON final three-host rescue
+
+- Consolidate the completed R1 Galaxy S10+ handset, R2 MacBook M1 Max and R3
+  Fedora 43 engineering rescue under `scripts/` and `docs/engineering/`, while
+  preserving the existing SCOOP01/02/03 tooling and release assets.
+- Reconcile the unified tooling manifest against the delivered tree and add the
+  final three-host handover, acceptance, cross-host build and VM-boundary
+  documentation.
+- Mark SCOOPAGEDDON **100% complete** for its bounded scope. Further VM
+  reconstruction and physical qualification are explicitly out of scope; no
+  hardware qualification claim or additional release is created.
+- Keep recovered originals, VM disks and credentials in private storage only;
+  do not recreate existing release tags or trigger duplicate releases.
+
 ## [v0.9.92-beta] — 2026-12-30 — Complete dual-device releases
 
 - Build the pinned Whisper and llama.cpp workers once on ARM64 to keep each

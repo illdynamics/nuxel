@@ -1,4 +1,4 @@
-# open the menu, walk DOWN to the gated Restart entry, try (and fail) to select it
+# open the menu, walk DOWN to the gated Reboot entry
 0 key power 1
 2100 tick
 2200 key power 0
@@ -6,7 +6,5 @@
 3100 key volume_down 0
 4000 key volume_down 1
 4100 key volume_down 0
-4500 key volume_down 1
-4600 key volume_down 0
 5000 key power 1
 5100 key power 0

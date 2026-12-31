@@ -100,3 +100,12 @@ to amplifier registers.
   `tools/s10plus/fimc-capture/nuxel-fimc-capture` (drives the FIMC-IS MPLANE
   ioctls, because generic `v4l2-ctl` gets ENOTTY on these nodes).
 
+
+### BOOTAGEDDON R3 on beyond2lte
+
+Apply full filenames in lexical order. Both 0034 patches and both 0035
+patches matter. SSP reset peer ownership now has a required sidecar. Retain
+the native camera class at 0036 and leave 0037 in tools/bootageddon/r7/deferred for NFCAGEDDON. Experimental 0027 remains excluded per its README. Use the live
+modular camera config and verify kernel release, module import CRCs, camera
+approval and the separate rev26 DT layout against current readback. See
+[R3 evidence](../../../docs/performance/BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md).

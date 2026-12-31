@@ -353,6 +353,12 @@ if [ -S "$USER_BUS" ]; then
   # starting an already-active unit is a no-op).
   systemctl --no-block start nuxel-consent-agent.service 2>/dev/null || \
     say "consent agent unavailable; permission prompts will be denied"
+  # A boot-only update can precede the Radio1 presentation migration.
+  # Respect the old relay only where it is still installed and enabled.
+  if [ -e /etc/systemd/system/multi-user.target.wants/nuxel-callaudio-bridge.service ]; then
+    systemctl --no-block start nuxel-callaudio-bridge.service 2>/dev/null || \
+      say "enabled legacy callaudio bridge unavailable"
+  fi
   # PWNAGE-R34: the per-user Radio1 bridge must be live before Home launches
   # nuxel-messages/nuxel-dialer.  The two session buses use EXTERNAL auth, so
   # uid-1000 apps cannot join the root compositor bus where radiod lives; the
@@ -386,7 +392,16 @@ if [ -S "$USER_BUS" ] && [ -x /usr/libexec/xdg-desktop-portal-gtk ]; then
       say "started Nuxel FileChooser backend uid=nuxel pid=$!"
     fi
   fi
-  sleep 1
+  # Wait for the backend names on the actual user bus. Keep the existing
+  # one-second budget for an unavailable backend, but release on acquisition.
+  if ! runuser -u nuxel -- env $PORTAL_ENVV timeout 1 sh -c '
+    if [ -x /usr/libexec/nuxel/nuxel-portal-chooser ]; then
+      gdbus wait --session org.freedesktop.impl.portal.desktop.nuxel || exit 1
+    fi
+    exec gdbus wait --session org.freedesktop.impl.portal.desktop.gtk
+  '; then
+    say "portal backend name check failed; continuing with available backends"
+  fi
   if ! pgrep -u nuxel -f "^/usr/libexec/xdg-desktop-portal$" >/dev/null 2>&1; then
     nohup runuser -u nuxel -- env $PORTAL_ENVV /usr/libexec/xdg-desktop-portal       </dev/null >/run/nuxel-portal.log 2>&1 &
     say "started xdg-desktop-portal uid=nuxel pid=$!"

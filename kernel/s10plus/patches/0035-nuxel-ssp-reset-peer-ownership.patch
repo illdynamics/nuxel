@@ -27,7 +27,7 @@ Two corrections in the same ownership contract:
 diff --git a/drivers/sensorhub/brcm/bbdpl/bbd.c b/drivers/sensorhub/brcm/bbdpl/bbd.c
 --- a/drivers/sensorhub/brcm/bbdpl/bbd.c
 +++ b/drivers/sensorhub/brcm/bbdpl/bbd.c
-@@ -477,7 +477,18 @@ int bbd_mcu_reset(bool IsNoResp)
+@@ -477,6 +477,18 @@ int bbd_mcu_reset(bool IsNoResp)
  	if (bbd.ssp_cb && bbd.ssp_cb->on_mcu_reset)
  		bbd.ssp_cb->on_mcu_reset(bbd.ssp_priv, IsNoResp);
  

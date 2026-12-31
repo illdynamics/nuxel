@@ -222,8 +222,10 @@ bool peer_learn_rtp_from_sdp(struct volte_peer *p, const char *sdp, size_t len)
         if (l < 256) {
             memcpy(line, sdp + i, l);
             line[l] = 0;
-            if (!strncmp(line, "c=IN IP4 ", 9) || !strncmp(line, "c=IN IP6 ", 9))
-                snprintf(addr, sizeof addr, "%s", line + 9);
+            if (l >= 9 && (!memcmp(line, "c=IN IP4 ", 9) || !memcmp(line, "c=IN IP6 ", 9))) {
+                if (l - 9 >= sizeof addr) return false;
+                memcpy(addr, line + 9, l - 9 + 1);
+            }
             else if (!strncmp(line, "m=audio ", 8))
                 port = (unsigned)strtoul(line + 8, NULL, 10);
         }

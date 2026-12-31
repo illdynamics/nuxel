@@ -6,6 +6,17 @@
 ARM64 build of the PenGuru workers. One publisher verifies both archives and
 produces a combined checksum list. See the [release and recovery guide](docs/release/0.9.92-dual.md).
 
+
+**SCOOPAGEDDON — 100% complete for the bounded three-host rescue.** The R1
+Galaxy S10+ handset, R2 MacBook M1 Max and R3 Fedora 43 engineering rescues
+are consolidated under [`scripts/`](scripts/README.md), with inventories and
+provenance rooted in [`scripts/tooling-manifest.tsv`](scripts/tooling-manifest.tsv)
+and [`docs/engineering/THREE-DEVICE-RESCUE-SUMMARY.md`](docs/engineering/THREE-DEVICE-RESCUE-SUMMARY.md).
+The final disposition is recorded in
+[`docs/engineering/SCOOPAGEDDON-FINAL-ACCEPTANCE.md`](docs/engineering/SCOOPAGEDDON-FINAL-ACCEPTANCE.md).
+VM reconstruction and physical qualification are explicitly out of scope; no
+claimed result substitutes for hardware qualification.
+
 **v0.9.91-beta — dual-device Exynos qualification.** The release pipeline now
 qualifies both Samsung targets — Galaxy S10+ (`beyond2lte`, SM-G975F) and
 Galaxy S10 (`beyond1ltexx`, SM-G973F) — from `main`, including revision-specific
@@ -315,6 +326,8 @@ Hardware only after per-device Phase 0 gates pass.
 > S10 Plus**, and **Google Pixel 10 Pro XL**. The Pixel 10 Pro XL is the target
 > device.
 
+The [Galaxy S10+ boot qualification report](docs/performance/BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md#r9-stable-configuration) records the stable configuration and the 19.366 s historical systemd result. Touch readiness remains open.
+
 ## What is Nuxel?
 
 Nuxel is a mobile-first Linux OS built from scratch on a pure Linux substrate.
@@ -402,6 +415,8 @@ NUXEL_DEVICE=mustang bash boot/flash.sh --unlock --wipe
 | `tools/` | Device selection, AVB key generation, image signing, boot-image tooling |
 | `vm/` | UTM VM bootstrap, phone resolution, snapshots |
 | `docs/` | Architecture, security model, build guide, device setup |
+| `scripts/` | SCOOPAGEDDON engineering tooling catalog, manifests and provenance |
+| `docs/engineering/` | Three-host rescue, VM/toolchain inventories and integration reports |
 | `phones/` | Per-device documentation bundles (`g7power/`, `s10plus/`, `pixel10proxl/`) |
 | `prompts/` | Planning / analysis prompt archive (historical reference) |
 | `device/` | Per-device postmarketOS package + deviceinfo |
@@ -737,6 +752,10 @@ The other two bring-up targets are the **Samsung Galaxy S10+** (Exynos 9820,
 |---|---|
 | [RELEASE-NOTES.md](RELEASE-NOTES.md) | User-facing release notes and current release summary |
 | [CHANGELOG.md](CHANGELOG.md) | Full engineering changelog — v0.1.0 to v0.8.3-beta |
+| [docs/engineering/THREE-DEVICE-RESCUE-SUMMARY.md](docs/engineering/THREE-DEVICE-RESCUE-SUMMARY.md) | Final SCOOPAGEDDON three-host rescue summary and handover status |
+| [docs/engineering/SCOOPAGEDDON-FINAL-ACCEPTANCE.md](docs/engineering/SCOOPAGEDDON-FINAL-ACCEPTANCE.md) | Final SCOOPAGEDDON acceptance ledger |
+| [docs/engineering/CROSS-HOST-BUILD-MATRIX.md](docs/engineering/CROSS-HOST-BUILD-MATRIX.md) | Fedora, Mac and handset build compatibility matrix |
+| [docs/engineering/VM-RECREATION-GUIDE.md](docs/engineering/VM-RECREATION-GUIDE.md) | Sanitized VM inventory and recreation boundary (VM work out of scope) |
 | [REPORT-PWNAGE-106000.md](REPORT-PWNAGE-106000.md) | Screen-off black-page fix, release-CI repair and per-device completion evidence |
 | [REPORT-USBNET.md](REPORT-USBNET.md) | Evidence-based USB network blocker report and next step |
 | [GUI-TRI-LINK-QUICKSTART.md](GUI-TRI-LINK-QUICKSTART.md) | Direct-LAN XRDP 13389 / VNC 15900 and native mirror quickstart |

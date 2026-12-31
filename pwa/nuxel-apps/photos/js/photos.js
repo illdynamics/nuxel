@@ -236,16 +236,22 @@
       var ab = document.createElement('span');
       ab.className = 'video-badge'; ab.textContent = '♪';
       aw.appendChild(ab);
-      var wf = 'http://127.0.0.1:8080/api/v1/storage/waveform?buckets=80&path=' + encodeURIComponent(item.path || '');
-      fetch(wf, { cache: 'no-store' }).then(function (r) { return r.json(); }).then(function (doc) {
-        if (!doc || !doc.success || !Array.isArray(doc.peak)) return;
-        var c = ac.getContext('2d'); c.fillStyle = '#150e20'; c.fillRect(0, 0, ac.width, ac.height);
-        var n = doc.peak.length || 1, bw = ac.width / n;
-        for (var i = 0; i < n; i++) {
-          var h = Math.max(1, (doc.peak[i] || 0) * (ac.height - 12));
-          c.fillStyle = '#c084fc'; c.fillRect(i * bw, (ac.height - h) / 2, Math.max(1, bw - 1), h);
-        }
-      }).catch(function () {});
+      var wbridge = window.NuxelBridge;
+      if (wbridge && typeof wbridge.bridgeFetch === 'function') {
+        wbridge.bridgeFetch('/storage/waveform?buckets=80&path=' + encodeURIComponent(item.path || ''),
+                            { cache: 'no-store' }).then(function (r) {
+          if (!r.ok) throw new Error('waveform HTTP ' + r.status);
+          return r.json();
+        }).then(function (doc) {
+          if (!doc || !doc.success || !Array.isArray(doc.peak)) return;
+          var c = ac.getContext('2d'); c.fillStyle = '#150e20'; c.fillRect(0, 0, ac.width, ac.height);
+          var n = doc.peak.length || 1, bw = ac.width / n;
+          for (var i = 0; i < n; i++) {
+            var h = Math.max(1, (doc.peak[i] || 0) * (ac.height - 12));
+            c.fillStyle = '#c084fc'; c.fillRect(i * bw, (ac.height - h) / 2, Math.max(1, bw - 1), h);
+          }
+        }).catch(function () {});
+      }
       return aw;
     }
     if (item.kind === 'video') {
@@ -307,19 +313,51 @@
     photo.decoding = 'async';
     photo.className = 'media';
     photo.style.imageOrientation = 'from-image';
-    var retried = false;
+    /* Grid cells request the bounded 320px thumbnail, not the full-resolution
+       photo: decoding a 12 MP JPEG per cell (48 MiB RGBA) and letting the
+       compositor scale it to ~100px is the dominant Gallery grid cost.  The
+       thumbnail endpoint serves a cached downscale; a failed/absent thumbnail
+       (or an unsupported still format) falls back to the verified full file
+       so a tile is never permanently dead. */
+    var triedFull = false;
     photo.addEventListener('error', function () {
-      // The thumbnail endpoint serves the same verified rung for stills and
-      // has its own strict path check.  Retry once there before giving up; a
-      // transient full-file read must not leave a permanent "undecodable" tile.
-      if (!retried && item.source === 'storage' && item.path) {
-        retried = true;
-        loadImage(photo, item, true);
+      if (!triedFull && item.source === 'storage' && item.path) {
+        triedFull = true;
+        loadImage(photo, item, false);
         return;
       }
       photo.replaceWith(placeholder('Image could not be decoded (format unsupported)'));
     });
-    loadImage(photo, item, false);
+    if (item.source === 'storage' && item.path && item.kind === 'photo') {
+      loadImage(photo, item, true);
+    } else if (item.source === 'camera' && item.cameraId && item.kind === 'photo') {
+      // Camera-store stills: request the bounded 320px thumbnail through the
+      // authenticated Gallery endpoint; fall back to the full media URL on
+      // failure so a tile is never permanently dead.
+      var tbridge = window.NuxelBridge;
+      if (tbridge && typeof tbridge.bridgeFetch === 'function') {
+        tbridge.bridgeFetch('/gallery/camera-thumbnail?id=' + encodeURIComponent(item.cameraId),
+                            { cache: 'no-store' }).then(function (r) {
+          if (!r.ok) throw new Error('thumbnail HTTP ' + r.status);
+          return r.blob();
+        }).then(function (blob) {
+          if (!photo.isConnected) return;
+          var turl = URL.createObjectURL(blob);
+          photo.addEventListener('load', function () { URL.revokeObjectURL(turl); }, { once: true });
+          photo.src = turl;
+        }).catch(function () {
+          if (!photo.isConnected) return;
+          triedFull = true;
+          loadImage(photo, item, false);
+        });
+      } else {
+        triedFull = true;
+        loadImage(photo, item, false);
+      }
+    } else {
+      triedFull = true;
+      loadImage(photo, item, false);
+    }
     return photo;
   }
 

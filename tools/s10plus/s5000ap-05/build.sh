@@ -21,6 +21,9 @@ if [[ "${1:-}" == "clean" ]]; then
     exit 0
 fi
 
+$CC "${CFLAGS[@]}" -Isrc -o test_ims_reply_route tests/test_ims_reply_route.c
+./test_ims_reply_route
+
 $CC "${CFLAGS[@]}" -Isrc -o test_sipc5_fmt tests/test_sipc5_fmt.c src/sipc5_fmt.c
 $CC "${CFLAGS[@]}" -Isrc -o test_rfs_policy tests/test_rfs_policy.c src/rfs_policy.c
 $CC "${CFLAGS[@]}" -Isrc -o fuzz_driver tests/fuzz_driver.c src/sipc5_fmt.c src/rfs_proto.c src/rfs_respond.c
@@ -49,15 +52,15 @@ $CC "${CFLAGS[@]}" -Isrc -o test_ims_service tests/test_ims_service.c src/ims_se
 # The host build exercises the complete framing/dialog/media logic with the
 # fail-closed AMR stub, plus a deterministic transport probe.
 VOICE_CFLAGS=(-DNUXEL_AMR_STUB -D_GNU_SOURCE)
-$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -o test_ims_voice tests/test_ims_voice.c src/ims_sip.c src/nv_items.c src/sdp.c src/amr_codec.c
-$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_call tests/test_volte_call.c tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/ims_sip.c src/nv_items.c
-$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -DNUXEL_AUDIO_RESAMPLE_TEST -o test_audio_call tests/test_audio_call.c src/audio_call.c src/rtp_media.c src/amr_codec.c -lm
-$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_rx tests/test_volte_rx_main.c tests/test_volte_rx.c src/rtp_media.c src/amr_codec.c src/sdp.c
-$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_dtmf tests/test_dtmf.c src/rtp_media.c src/amr_codec.c src/sdp.c
-$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_rtp_jb tests/test_rtp_jb.c src/rtp_media.c src/amr_codec.c src/sdp.c
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -o test_ims_voice tests/test_ims_voice.c src/ims_sip.c src/nv_items.c src/sdp.c src/amr_codec.c src/pcm_codec.c
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_call tests/test_volte_call.c tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/pcm_codec.c src/ims_sip.c src/nv_items.c
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -DNUXEL_AUDIO_RESAMPLE_TEST -o test_audio_call tests/test_audio_call.c src/audio_call.c src/rtp_media.c src/amr_codec.c src/pcm_codec.c -lm
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_rx tests/test_volte_rx_main.c tests/test_volte_rx.c src/rtp_media.c src/amr_codec.c src/pcm_codec.c src/sdp.c
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_dtmf tests/test_dtmf.c src/rtp_media.c src/amr_codec.c src/pcm_codec.c src/sdp.c
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_rtp_jb tests/test_rtp_jb.c src/rtp_media.c src/amr_codec.c src/pcm_codec.c src/sdp.c
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_ims_voice_reg tests/test_ims_voice_reg.c src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c
 $CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_ims_concurrency tests/test_ims_concurrency.c src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c src/ims_dialog.c
-$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_auth tests/test_volte_auth.c tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/ims_sip.c src/nv_items.c
+$CC "${CFLAGS[@]}" "${VOICE_CFLAGS[@]}" -Isrc -Itests -o test_volte_auth tests/test_volte_auth.c tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/pcm_codec.c src/ims_sip.c src/nv_items.c
 $CC "${CFLAGS[@]}" -Isrc -o test_ims_pdn tests/test_ims_pdn.c src/ims_pdn.c src/fmt_tx.c src/fmt_rx.c
 $CC "${CFLAGS[@]}" -Isrc -o test_ims_init tests/test_ims_init.c src/ims_init.c src/fmt_tx.c src/fmt_rx.c
 $CC "${CFLAGS[@]}" -Isrc -o test_ims_security tests/test_ims_security.c src/ims_security.c
@@ -102,7 +105,7 @@ echo "=== run native VoLTE voice codec/SDP/dialog-wire tests ==="
 echo "=== run native VoLTE call manager (isolated loopback peer) ==="
 # Each scenario runs in its own process so an OS-recycled loopback port can
 # never deliver a previous scenario's late datagram into the next one.
-for scenario in outgoing multi answer established reject busy cancel emergency duplicate gate pai; do
+for scenario in outgoing multi answer established reject busy cancel emergency duplicate gate pai ack-deadline ack-identity duplicate-answered kpn-pt pcma-only codec-488 answer-timeout hangup-noack; do
     ./test_volte_call "$scenario" || { echo "FAIL test_volte_call $scenario"; exit 1; }
 done
 echo "=== run native call audio full-duplex state machine ==="
@@ -184,21 +187,21 @@ for suite in fmt_tx fmt_rx data_session rfs_nv efs_nv oes_cert fmt_sms sms_pdu s
         ims_reg_peer) sources=(src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c) ;;
         ims_sdm) sources=(src/ims_sdm.c src/fmt_tx.c src/fmt_rx.c) ;;
         ims_msisdn) sources=(src/ims_msisdn.c) ;;
-        ims_voice) sources=(src/ims_sip.c src/nv_items.c src/sdp.c src/amr_codec.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
-        volte_call) sources=(tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/ims_sip.c src/nv_items.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
-        audio_call) sources=(src/audio_call.c src/rtp_media.c src/amr_codec.c);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
-        volte_rx) sources=(tests/test_volte_rx_main.c src/rtp_media.c src/amr_codec.c src/sdp.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
+        ims_voice) sources=(src/ims_sip.c src/nv_items.c src/sdp.c src/amr_codec.c src/pcm_codec.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
+        volte_call) sources=(tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/pcm_codec.c src/ims_sip.c src/nv_items.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
+        audio_call) sources=(src/audio_call.c src/rtp_media.c src/amr_codec.c src/pcm_codec.c);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE -DNUXEL_AUDIO_RESAMPLE_TEST);libs=(-lm) ;;
+        volte_rx) sources=(tests/test_volte_rx_main.c src/rtp_media.c src/amr_codec.c src/pcm_codec.c src/sdp.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
         ims_voice_reg) sources=(src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
         ims_concurrency) sources=(src/ims_sip_tr.c src/ims_sip.c src/ims_sms.c src/nv_items.c src/ims_security.c src/ims_dialog.c);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
-        volte_auth) sources=(tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/ims_sip.c src/nv_items.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
-        dtmf) sources=(src/rtp_media.c src/amr_codec.c src/sdp.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
+        volte_auth) sources=(tests/volte_peer.c src/call_manager.c src/ims_dialog.c src/rtp_media.c src/sdp.c src/amr_codec.c src/pcm_codec.c src/ims_sip.c src/nv_items.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
+        dtmf) sources=(src/rtp_media.c src/amr_codec.c src/pcm_codec.c src/sdp.c);tests=(-Itests);extra=(-DNUXEL_AMR_STUB -D_GNU_SOURCE) ;;
     esac
     "$CLANG" -O1 -g -Wall -Wextra -Werror -fsanitize=address,undefined \
         -fno-sanitize-recover=all -std=gnu11 -Isrc "${tests[@]:-}" "${extra[@]:-}" \
         -o "test_${suite}_asan" "tests/test_${suite}.c" "${sources[@]}" \
         "${libs[@]:+${libs[@]}}"
     if [[ "$suite" == "volte_call" ]]; then
-        for scenario in outgoing multi answer established reject busy cancel emergency duplicate gate pai; do
+        for scenario in outgoing multi answer established reject busy cancel emergency duplicate gate pai ack-deadline ack-identity duplicate-answered kpn-pt pcma-only codec-488 answer-timeout hangup-noack; do
             "./test_${suite}_asan" "$scenario" || { echo "FAIL test_${suite}_asan $scenario"; exit 1; }
         done
     else

@@ -1,0 +1,291 @@
+{
+  "configuration": "diagnostic",
+  "boot_kind": null,
+  "clock_samples": [
+    {
+      "boot_id": "886b6632-40cd-4a06-84fb-1e3fad83e558",
+      "device_ns": 11201418002565,
+      "host_before_ns": 63993698425833,
+      "host_after_ns": 63994624921416,
+      "offset_min_ns": 52792280423268,
+      "offset_max_ns": 52793206918851
+    },
+    {
+      "boot_id": "886b6632-40cd-4a06-84fb-1e3fad83e558",
+      "device_ns": 11234210435965,
+      "host_before_ns": 64026464271916,
+      "host_after_ns": 64027412708458,
+      "offset_min_ns": 52792253835951,
+      "offset_max_ns": 52793202272493
+    }
+  ],
+  "timings": {
+    "daily_ready_s": null,
+    "firmware_s": null,
+    "home_ready_s": null,
+    "initrd_s": null,
+    "kernel_boot_epoch": 1798718766,
+    "kernel_s": 4.549,
+    "kernel_to_userspace_s": 4.549,
+    "loader_s": null,
+    "power_to_responsive_lockscreen_s": null,
+    "systemd_total_s": 81.899,
+    "userspace_s": 77.35
+  },
+  "battery": {
+    "capacity": 70,
+    "temp": 254
+  },
+  "thermal_millidegrees": {
+    "thermal_zone0": 53000,
+    "thermal_zone1": 48000,
+    "thermal_zone2": 48000,
+    "thermal_zone3": 38000,
+    "thermal_zone4": 39000,
+    "thermal_zone5": 28200,
+    "thermal_zone6": 25400
+  },
+  "nfc": {
+    "autostart_disabled": null,
+    "available": false,
+    "core_init_rsp": null,
+    "core_reset_rsp": null,
+    "irq_read_errors": null,
+    "nci_runtime_ready": null,
+    "nci_rx_frames": null,
+    "persisted_enabled": false,
+    "proprietary_ntf_63f": null,
+    "rf_discover_rsp": null,
+    "setup_failed": null,
+    "setup_suppressed": null,
+    "source": null
+  },
+  "errors": [
+    "kernel log missing boot start; NFC boot counts unavailable"
+  ],
+  "timeline": {
+    "T0": null,
+    "T1": null,
+    "T10": null,
+    "T11": null,
+    "T12": null,
+    "T13": null,
+    "T14": null,
+    "T15": null,
+    "T2": null,
+    "T3": null,
+    "T4": null,
+    "T5": {
+      "clock": "device-monotonic",
+      "seconds": 4.549,
+      "source": "systemd-analyze kernel (includes early initramfs)"
+    },
+    "T6": null,
+    "T7": null,
+    "T8": null,
+    "T9": null
+  },
+  "cpu_memory": {
+    "cpu": {
+      "idle_jiffies": 7478709,
+      "total_jiffies": 8777153
+    },
+    "load": "13.73 13.48 13.32 2/582 379855",
+    "memory_kb": {
+      "Cached": 1469884,
+      "Dirty": 1028,
+      "MemAvailable": 5765876,
+      "MemFree": 3821280,
+      "MemTotal": 7610336,
+      "SReclaimable": 294656,
+      "Slab": 558720,
+      "Writeback": 16
+    }
+  },
+  "boot_id": "886b6632-40cd-4a06-84fb-1e3fad83e558",
+  "kernel": "4.14.253-g73727632c863-dirty",
+  "model": "Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820",
+  "graphics": {
+    "compositor": "phoc",
+    "decon": {
+      "completed": 7768,
+      "display_on": true,
+      "failed_commits": 0,
+      "fatal": false,
+      "fence_timeouts": 0,
+      "first_retire_ms": null,
+      "first_submit_ms": null,
+      "monotonic_ms": 11232566,
+      "pid": 6272,
+      "submitted": 7768
+    },
+    "launcher": "nuxel-pwa-host"
+  },
+  "diskstats": {
+    "io_ms": 56160,
+    "sectors_read": 3638888,
+    "sectors_written": 5831816
+  },
+  "systemd": {
+    "analyze_time": {
+      "available": true,
+      "phases_s": {
+        "kernel": 4.549,
+        "userspace": 77.35
+      },
+      "raw": "Startup finished in 4.549s (kernel) + 1min 17.350s (userspace) = 1min 21.899s",
+      "total_s": 81.899
+    },
+    "restarts": [
+      {
+        "n_restarts": 2,
+        "result": "success",
+        "state": "active",
+        "unit": "nuxel-callaudio-bridge.service"
+      },
+      {
+        "n_restarts": 1,
+        "result": "success",
+        "state": "active",
+        "unit": "nuxel-consent-agent.service"
+      }
+    ],
+    "unit_failures": [],
+    "blame": [
+      {
+        "seconds": 21.357,
+        "unit": "nuxel-interface-state.service"
+      },
+      {
+        "seconds": 13.683,
+        "unit": "nuxel-perf18s-webkit-build.service"
+      },
+      {
+        "seconds": 8.673,
+        "unit": "nuxel-media-volume.service"
+      },
+      {
+        "seconds": 8.268,
+        "unit": "nuxel-pulse-perms.service"
+      },
+      {
+        "seconds": 6.257,
+        "unit": "nuxel-audio-perms.service"
+      },
+      {
+        "seconds": 6.217,
+        "unit": "nuxel-firewall.service"
+      },
+      {
+        "seconds": 4.172,
+        "unit": "NetworkManager-wait-online.service"
+      },
+      {
+        "seconds": 3.945,
+        "unit": "NetworkManager.service"
+      },
+      {
+        "seconds": 3.081,
+        "unit": "nuxel-callaudio-bridge.service"
+      },
+      {
+        "seconds": 3.022,
+        "unit": "nuxel-consent-agent.service"
+      },
+      {
+        "seconds": 2.634,
+        "unit": "nuxel-cpbootd-production.service"
+      },
+      {
+        "seconds": 2.549,
+        "unit": "nuxel-audio-route-retry.service"
+      },
+      {
+        "seconds": 2.476,
+        "unit": "nuxel-audio-route.service"
+      },
+      {
+        "seconds": 2.371,
+        "unit": "polkit.service"
+      },
+      {
+        "seconds": 2.326,
+        "unit": "nuxel-device-permissions.service"
+      }
+    ],
+    "unit_states": {
+      "nuxel-camera-runtime.service": {
+        "active": "active",
+        "active_enter_us": 54137753,
+        "exec_start_us": 53432163,
+        "restarts": 0,
+        "result": "success",
+        "sub": "exited"
+      },
+      "nuxel-cpbootd-production.service": {
+        "active": "active",
+        "active_enter_us": 56485287,
+        "exec_start_us": 53837005,
+        "restarts": 0,
+        "result": "success",
+        "sub": "exited"
+      },
+      "nuxel-efs-readonly.service": {
+        "active": "active",
+        "active_enter_us": 53748206,
+        "exec_start_us": 53491572,
+        "restarts": 0,
+        "result": "success",
+        "sub": "exited"
+      },
+      "nuxel-fp-ree-runtime.service": {
+        "active": "inactive",
+        "active_enter_us": null,
+        "exec_start_us": null,
+        "restarts": 0,
+        "result": "success",
+        "sub": "dead"
+      },
+      "nuxel-interface-state.service": {
+        "active": "active",
+        "active_enter_us": 80916076,
+        "exec_start_us": 59555233,
+        "restarts": 0,
+        "result": "success",
+        "sub": "exited"
+      },
+      "nuxel-nfcd.service": {
+        "active": "active",
+        "active_enter_us": 54296780,
+        "exec_start_us": 54292735,
+        "restarts": 0,
+        "result": "success",
+        "sub": "running"
+      },
+      "nuxel-perf18s-webkit-build.service": {
+        "active": "inactive",
+        "active_enter_us": null,
+        "exec_start_us": 53708825,
+        "restarts": 0,
+        "result": "success",
+        "sub": "dead"
+      },
+      "nuxel-wayland.service": {
+        "active": "active",
+        "active_enter_us": 53920186,
+        "exec_start_us": 53918360,
+        "restarts": 0,
+        "result": "success",
+        "sub": "running"
+      },
+      "nuxel-web.service": {
+        "active": "active",
+        "active_enter_us": 53645401,
+        "exec_start_us": 53642449,
+        "restarts": 0,
+        "result": "success",
+        "sub": "running"
+      }
+    }
+  }
+}

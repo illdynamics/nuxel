@@ -251,9 +251,15 @@ struct rtp_media *rtp_media_open(const struct rtp_media_ops *ops,
      * one-way latency to every call. */
     s->playout_target_ms = 3u * RTP_PTIME_MS;
     s->play_period_q8 = RTP_PTIME_MS * 256u;
-    s->enc = amr_enc_open(codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB, mode);
-    s->dec = amr_dec_open(codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB);
-    if (!s->enc || !s->dec) { rtp_media_close(s); return NULL; }
+    if (codec == RTP_CODEC_PCMA) {
+        /* G.711 A-law has no codec object; encode/decode is stateless */
+        s->enc = NULL;
+        s->dec = NULL;
+    } else {
+        s->enc = amr_enc_open(codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB, mode);
+        s->dec = amr_dec_open(codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB);
+        if (!s->enc || !s->dec) { rtp_media_close(s); return NULL; }
+    }
     return s;
 }
 
@@ -267,6 +273,17 @@ void rtp_media_close(struct rtp_media *s)
 }
 
 void rtp_media_set_payload_type(struct rtp_media *s, uint8_t pt) { if (s) s->pt = pt; }
+
+void rtp_media_set_codec(struct rtp_media *s, enum rtp_media_codec codec)
+{
+    if (!s || s->codec == codec || codec != RTP_CODEC_PCMA) return;
+    /* Incoming MTSI calls use PCMA when offered; response answers are encoded
+     * per-packet and do not need the AMR codec objects. */
+    amr_enc_close(s->enc); s->enc = NULL;
+    amr_dec_close(s->dec); s->dec = NULL;
+    s->codec = codec;
+    jb_reset(s);
+}
 
 void rtp_media_set_dtmf(struct rtp_media *s, uint8_t dtmf_pt, uint16_t dtmf_clock)
 {
@@ -524,32 +541,40 @@ static void tx_tick(struct rtp_media *s, uint64_t now)
             s->ts += rtp_media_ts_step(s);   /* media time still advanced */
             continue;
         }
-        uint8_t lib[AMR_WB_FRAME_BYTES];
-        size_t lib_len = 0;
-        if (!amr_enc_frame(s->enc, pcm, lib, sizeof lib, &lib_len)) {
-            /* Encoder unavailable (stub build / closed): nothing to transmit,
-             * but the media timeline still advances. */
-            s->tx_marker_pending = true;
-            frames++;
-            s->tx_deadline_ms += RTP_PTIME_MS;
-            s->ts += rtp_media_ts_step(s);
-            continue;
-        }
-        /* Convert the native encoder frame (leading FT octet + speech) into a
-         * correct RFC 4867 octet-aligned RTP payload: CMR + ToC + speech. */
-        const unsigned mode = amr_enc_mode(s->enc);
-        const enum amr_kind kind = s->codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB;
-        uint8_t speech[AMR_WB_FRAME_BYTES];
-        size_t slen = 0;
-        if (!amr_frame_to_payload(kind, mode, lib, lib_len, speech, sizeof speech, &slen))
-            break;
-        const uint8_t *fp[1] = { speech };
-        const uint16_t lens[1] = { (uint16_t)slen };
         uint8_t payload[AMR_MAX_PAYLOAD];
         size_t plen = 0;
-        if (!amr_rtp_payload_build(kind, mode, fp, lens, 1, 15 /* CMR=no request */,
-                                   payload, sizeof payload, &plen))
-            break;
+        if (s->codec == RTP_CODEC_PCMA) {
+            /* G.711 A-law: 160 linear samples -> 160 A-law bytes, one raw RTP
+             * payload with no CMR/ToC/framing. */
+            if (!pcm_linear_to_alaw_frame(pcm, samples, payload, sizeof payload, &plen))
+                break;
+        } else {
+            uint8_t lib[AMR_WB_FRAME_BYTES];
+            size_t lib_len = 0;
+            if (!amr_enc_frame(s->enc, pcm, lib, sizeof lib, &lib_len)) {
+                /* Encoder unavailable (stub build / closed): nothing to
+                 * transmit, but the media timeline still advances. */
+                s->tx_marker_pending = true;
+                frames++;
+                s->tx_deadline_ms += RTP_PTIME_MS;
+                s->ts += rtp_media_ts_step(s);
+                continue;
+            }
+            /* Convert the native encoder frame (leading FT octet + speech) into
+             * a correct RFC 4867 octet-aligned RTP payload: CMR + ToC + speech. */
+            const unsigned mode = amr_enc_mode(s->enc);
+            const enum amr_kind kind = s->codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB;
+            uint8_t speech[AMR_WB_FRAME_BYTES];
+            size_t slen = 0;
+            if (!amr_frame_to_payload(kind, mode, lib, lib_len, speech, sizeof speech, &slen))
+                break;
+            const uint8_t *fp[1] = { speech };
+            const uint16_t lens[1] = { (uint16_t)slen };
+            plen = 0;
+            if (!amr_rtp_payload_build(kind, mode, fp, lens, 1, 15 /* CMR=no request */,
+                                       payload, sizeof payload, &plen))
+                break;
+        }
         /* Marker: start of a talkspurt (first frame, or first after a gap of
          * skipped codec/capture intervals).  NOT every callback's first frame. */
         bool marker = (!s->tx_any_frame_sent) || s->tx_marker_pending;
@@ -808,11 +833,25 @@ static void rx_packet(struct rtp_media *s, const uint8_t *pkt, size_t n, uint64_
     j->seq = seq;
     j->ts = ts;
     j->frame_idx = 0;
-    /* The marker and payload must be a valid RFC 4867 payload.  Store EVERY
-     * valid speech/SID frame of a possibly-compound packet (not just the first)
-     * so a carrier endpoint sending 2..8 frames per datagram is decoded fully
-     * instead of silently dropping ~50-87% of the speech. */
-    if (!amr_rtp_payload_parse(s->codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB,
+    /* G.711 PCMA carries a raw 160-byte A-law frame per RTP packet (one 20 ms
+     * frame at 8 kHz); there is no RFC 4867 CMR/ToC/framing.  AMR-NB/WB carry
+     * an RFC 4867 payload: store EVERY valid speech/SID frame of a possibly
+     * compound packet (not just the first) so a carrier endpoint sending 2..8
+     * frames per datagram is decoded fully instead of silently dropping. */
+    if (s->codec == RTP_CODEC_PCMA) {
+        if (n - off < PCM_G711_FRAME_BYTES) {
+            s->st.rx_bad_payload++;
+            j->used = false; if (s->jb_count) s->jb_count--;
+            return;
+        }
+        j->pp.cmr = 0;
+        j->pp.frame_count = 1;
+        j->pp.toc[0] = 0;
+        j->pp.frame_len[0] = PCM_G711_FRAME_BYTES;
+        j->pp.frame_mode[0] = 0;
+        memcpy(j->pp.data, pkt + off, PCM_G711_FRAME_BYTES);
+        j->pp.data_len = PCM_G711_FRAME_BYTES;
+    } else if (!amr_rtp_payload_parse(s->codec == RTP_CODEC_AMR_WB ? AMR_KIND_WB : AMR_KIND_NB,
                                pkt + off, n - off, &j->pp) || j->pp.frame_count == 0) {
         s->st.rx_bad_payload++;
         j->used = false; if (s->jb_count) s->jb_count--;
@@ -1132,6 +1171,29 @@ static void jb_play(struct rtp_media *s, uint64_t now)
             size_t flen = 0;
             int16_t pcm[AMR_WB_SAMPLES];
             size_t samples = s->codec == RTP_CODEC_AMR_WB ? AMR_WB_SAMPLES : AMR_NB_SAMPLES;
+            /* G.711 PCMA decodes straight from the raw A-law bytes with no SID/
+             * compound-frame semantics; every 160-byte frame is 160 samples of
+             * speech (comfort-noise is encoded as near-silence samples). */
+            if (s->codec == RTP_CODEC_PCMA) {
+                if (fl == PCM_G711_FRAME_BYTES &&
+                    pcm_alaw_to_linear_frame(fdata, fl, pcm, AMR_WB_SAMPLES, &samples) &&
+                    s->ops.push_speaker) {
+                    if (s->volume >= 0 && s->volume < 100)
+                        for (size_t k = 0; k < samples; k++)
+                            pcm[k] = (int16_t)((int32_t)pcm[k] * s->volume / 100);
+                    s->ops.push_speaker(s->user, pcm, samples);
+                    s->st.rx_speech_frames++;
+                    s->plc_samples = (unsigned)samples;
+                    memcpy(s->plc_pcm, pcm, s->plc_samples * sizeof pcm[0]);
+                    s->plc_valid = true;
+                    s->plc_run = 0;
+                } else if (s->ops.push_speaker) {
+                    memset(pcm, 0, samples * sizeof pcm[0]);
+                    s->ops.push_speaker(s->user, pcm, samples);
+                    s->plc_valid = false;
+                    s->plc_run = 0;
+                }
+            } else {
             /* SID/DTX (comfort-noise) frames are NOT speech: emitting them as
              * silence avoids the decoded "TRRRR" comfort-noise loop.  NO_DATA /
              * speech-lost frames have zero length and are treated as silence
@@ -1161,6 +1223,7 @@ static void jb_play(struct rtp_media *s, uint64_t now)
                 s->plc_valid = false;
                 s->plc_run = 0;
             }
+            }  /* end AMR decode branch */
             j->frame_idx++;
             if (j->frame_idx >= j->pp.frame_count) {
                 j->used = false;

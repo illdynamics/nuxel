@@ -3304,10 +3304,15 @@ class NuxelBridgeService(dbus.service.Object):
     # the system bus) forwards these as root and re-checks the caller's real
     # EUID.  These methods are the channel the Dialer actually uses for its
     # call list, call state, mute and earpiece/speaker route.
+    @staticmethod
+    def _radio_ok(reply):
+        """True only for a real D-Bus success reply, not an error dictionary."""
+        return isinstance(reply, int) and bool(reply)
+
     def _radio_call(self, method, *args):
         try:
             bus = dbus.SystemBus()
-            obj = bus.get_object('nl.nuxel.Radio1Control', '/nl/nuxel/Radio1')
+            obj = bus.get_object('nl.nuxel.Radio1Control', '/nl/nuxel/Radio1Control')
             iface = dbus.Interface(obj, 'nl.nuxel.Radio1')
             return getattr(iface, method)(*args, timeout=15)
         except dbus.exceptions.DBusException as e:
@@ -3356,16 +3361,18 @@ class NuxelBridgeService(dbus.service.Object):
         if not self._check_capability(app_id, 'call:initiate'):
             return json.dumps({'success': False, 'error': 'Capability not granted: call:initiate',
                                'error_code': 'CAPABILITY_DENIED'})
-        r = self._radio_call('AnswerCall')
-        return json.dumps({'success': bool(r), 'answer': bool(r)})
+        ok = self._radio_ok(self._radio_call('AnswerCall'))
+        return json.dumps({'success': ok, 'answer': ok})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='sb', out_signature='s')
     def CallSetMute(self, app_id, muted):
         if not self._check_capability(app_id, 'call:status'):
             return json.dumps({'success': False, 'error': 'Capability not granted: call:status',
                                'error_code': 'CAPABILITY_DENIED'})
-        r = self._radio_call('SetMute', bool(muted))
-        return json.dumps({'success': bool(r), 'muted': bool(muted)})
+        ok = self._radio_ok(self._radio_call('SetMute', bool(muted)))
+        if not ok:
+            return json.dumps({'success': False, 'error': 'call mute rejected'})
+        return json.dumps({'success': True, 'muted': bool(muted)})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CallSetAudioRoute(self, app_id, route):
@@ -3375,9 +3382,41 @@ class NuxelBridgeService(dbus.service.Object):
         route = str(route or 'earpiece')
         if route not in ('earpiece', 'speaker'):
             return json.dumps({'success': False, 'error': 'invalid route'})
-        r = self._radio_call('SetAudioRoute', route)
-        return json.dumps({'success': bool(r), 'route': route})
-    
+        if not self._radio_ok(self._radio_call('SetAudioRoute', route)):
+            return json.dumps({'success': False, 'error': 'route rejected', 'route': route})
+        # The boolean is a request acknowledgement, not proof of the live
+        # route. Only publish success after the authoritative readback agrees.
+        status = self._radio_call('GetVoiceStatus')
+        confirmed = (isinstance(status, dict) and
+                     str(status.get('audio_route_verified', '')).lower() == 'true' and
+                     str(status.get('audio_route', '')) == route)
+        return json.dumps({'success': confirmed,
+                           'route': route if confirmed else '',
+                           'verified': confirmed,
+                           'error': '' if confirmed else 'route not confirmed'})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='su', out_signature='s')
+    def CallSetVolume(self, app_id, level):
+        if not self._check_capability(app_id, 'call:status'):
+            return json.dumps({'success': False, 'error': 'Capability not granted: call:status',
+                               'error_code': 'CAPABILITY_DENIED'})
+        try:
+            level = int(level)
+        except (TypeError, ValueError):
+            return json.dumps({'success': False, 'error': 'invalid call volume'})
+        if level < 0 or level > 100:
+            return json.dumps({'success': False, 'error': 'call volume out of range'})
+        if not self._radio_ok(self._radio_call('SetCallVolume', level)):
+            return json.dumps({'success': False, 'error': 'call volume rejected', 'level': level})
+        # Match the route method: an acknowledgement alone is not a state.
+        status = self._radio_call('GetVoiceStatus')
+        confirmed = (isinstance(status, dict) and status.get('calls') == 'active'
+                     and status.get('audio_route_verified') == 'true'
+                     and status.get('audio_volume') == str(level))
+        if not confirmed:
+            return json.dumps({'success': False, 'error': 'verified call audio unavailable'})
+        return json.dumps({'success': True, 'level': level})
+
     # ---------- D-Bus: SMS ----------
     
     @dbus.service.method(INTERFACE_NAME, in_signature='sss', out_signature='s')
@@ -4184,8 +4223,21 @@ class NuxelBridgeService(dbus.service.Object):
         if not self._check_capability(app_id, 'camera:preview'):
             return json.dumps({'success': False, 'error': 'Capability not granted: camera:preview',
                                'error_code': 'PERMISSION_DENIED'})
-        got = self.media.get(capture_id)
+        rec = self.media.lookup(capture_id)
+        if rec is None:
+            return json.dumps({'success': False, 'error': 'capture not found',
+                               'error_code': 'NOT_FOUND'})
+        if rec.get('size', 0) > media_store.MAX_PHOTO_BYTES * 2:
+            return json.dumps({'success': False, 'error': 'capture too large to inline',
+                               'error_code': 'PAYLOAD_TOO_LARGE'})
+        got = self.media.get(capture_id, max_bytes=media_store.MAX_PHOTO_BYTES * 2)
         if got is None:
+            # The file may have grown/replaced between lookup and open, or
+            # disappeared; re-stat to distinguish the cap from a missing file.
+            after = self.media.lookup(capture_id)
+            if after is not None and after.get('size', 0) > media_store.MAX_PHOTO_BYTES * 2:
+                return json.dumps({'success': False, 'error': 'capture too large to inline',
+                                   'error_code': 'PAYLOAD_TOO_LARGE'})
             return json.dumps({'success': False, 'error': 'capture not found',
                                'error_code': 'NOT_FOUND'})
         rec, data = got

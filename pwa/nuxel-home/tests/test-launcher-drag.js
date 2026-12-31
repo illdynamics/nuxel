@@ -42,9 +42,11 @@ function makeLauncher() {
     pressedPointer: null, dragStartX: 0, dragStartY: 0, dragStartTime: 0,
     lastPointerX: 0, lastPointerY: 0, isDragging: false, pointerCaptureEl: null,
     _capturedPointer: null, drawerOpen: false, drawerHold: false, editMode: false,
-    settings: { homeLocked: false }, starts: 0, ends: 0,
-    _enterEditMode() {}, _selectForEdit() {},
-    _startDrag(item, e) { this.starts++; this._capturePointer(e.pointerId); },
+    settings: { homeLocked: false }, starts: 0, ends: 0, editCalls: 0,
+    selectedAppId: null, moveArmed: false,
+    _enterEditMode(id) { this.editCalls++; this.editMode = true; this.selectedAppId = id; },
+    _selectForEdit() {},
+    _startDrag(item, e) { this.starts++; this._capturePointer(e.pointerId); this.isDragging = true; },
     _endDrag() { this.ends++; this.isDragging = false; },
     _lockedNotice() {},
   });
@@ -61,26 +63,44 @@ function ev(x, y, id, extra) {
 function wait(ms) { return new Promise(r => setTimeout(r, ms)); }
 
 (async () => {
+  grid.captured = null;
   const l = makeLauncher();
   l._onPointerDown(ev(10, 10, 1));
   check('primary press enters PRESS_PENDING', l.dragState === 'PRESS_PENDING' && l.pressedPointer === 1);
   await wait(480);
-  check('stationary 450ms hold starts exactly one drag', l.starts === 1 && l.isDragging === false);
-  check('pointer capture is taken on the stable grid', grid.captured === 1);
+  check('stationary 450ms hold enters edit mode once without auto-drag',
+        l.editCalls === 1 && l.starts === 0 && l.isDragging === false);
   l._cancelPointer(1);
-  check('cancel releases pointer capture', grid.captured === null && l.pressedPointer === null);
+  check('cancel clears a pending edit without leaving pointer capture',
+        grid.captured === null && l.pressedPointer === null);
 
-  const m = makeLauncher();
-  m._onPointerDown(ev(10, 10, 1));
-  m._onPointerMove(ev(30, 10, 1));
-  await wait(480);
-  check('movement before the hold cancels the timer', m.starts === 0 && m.hasMoved === true);
+  grid.captured = null;
+  const armed = makeLauncher();
+  armed.moveArmed = true;
+  armed.selectedAppId = 'app.test';
+  armed._onPointerDown(ev(10, 10, 1));
+  check('explicit Move arming starts exactly one drag', armed.starts === 1 && armed.isDragging === true);
+  check('pointer capture is taken on the stable grid', grid.captured === 1);
+  armed._onPointerDown(ev(50, 50, 2));
+  check('secondary contact does not cancel or hijack the active drag',
+        armed.starts === 1 && armed.pressedPointer === 1 && armed.isDragging === true);
+  armed._cancelPointer(1);
+  check('cancel releases pointer capture and rolls back through _endDrag once',
+        grid.captured === null && armed.pressedPointer === null && armed.ends === 1);
 
   const s = makeLauncher();
   s._onPointerDown(ev(10, 10, 1));
   s._onPointerDown(ev(50, 50, 2));
   await wait(480);
-  check('secondary contact does not cancel or hijack the primary', s.starts === 1 && s.pressedPointer === 1);
+  check('secondary contact does not cancel or hijack the primary hold',
+        s.editCalls === 1 && s.starts === 0 && s.pressedPointer === 1);
+
+  const m = makeLauncher();
+  m._onPointerDown(ev(10, 10, 1));
+  m._onPointerMove(ev(30, 10, 1));
+  await wait(480);
+  check('movement before the hold cancels the timer',
+        m.starts === 0 && m.editCalls === 0 && m.hasMoved === true);
 
   const c = makeLauncher();
   c.isDragging = true; c.pressedPointer = 1; c.dragTarget = item();

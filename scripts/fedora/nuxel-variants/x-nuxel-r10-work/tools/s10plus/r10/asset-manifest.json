@@ -1,0 +1,51 @@
+{
+  "panel": {
+    "model": "Samsung Galaxy S10+ (SM-G975F / beyond2lte / Exynos 9820)",
+    "width": 1440,
+    "height": 3040,
+    "density": 512,
+    "css_viewport": "360x760"
+  },
+  "assets": {
+    "background": {
+      "path": "assets/nuxel-background.png",
+      "runtime_path": "pwa/nuxel-home/assets/nuxel-background.png",
+      "sha256": "6e337ef2d506a16778fd3c79159f0cf053eb07ace40cf43387a33486da76cb29",
+      "format": "PNG",
+      "width": 941,
+      "height": 1672,
+      "bit_depth": 8,
+      "color_type": 2,
+      "color_model": "RGB",
+      "has_alpha": false,
+      "icc_profile": false
+    },
+    "bg1": {
+      "path": "assets/nuxel-bottom-bar.jpg",
+      "runtime_path": "pwa/nuxel-home/assets/nuxel-bottom-bar.jpg",
+      "sha256": "e40c6b64e828fd6bf5e7ff4c9fecd63c6404fb4ccea84716f361b62dcc0db984",
+      "format": "JPEG",
+      "width": 1837,
+      "height": 576,
+      "components": 3,
+      "color_model": "YCbCr/sRGB",
+      "has_alpha": false,
+      "icc_profile": false
+    },
+    "bg2": {
+      "path": "assets/nuxel-bottom-bar2.png",
+      "runtime_path": "pwa/nuxel-home/assets/nuxel-bottom-bar2.png",
+      "sha256": "be60ece34adcf0179d1a94e4cbca309bd8f9bd629c14aedbd00d6b32d1ccf0e3",
+      "format": "PNG",
+      "width": 2172,
+      "height": 724,
+      "bit_depth": 8,
+      "color_type": 2,
+      "color_model": "RGB",
+      "has_alpha": false,
+      "icc_profile": false,
+      "matte": "black",
+      "css_compositing": "mix-blend-mode: screen"
+    }
+  }
+}

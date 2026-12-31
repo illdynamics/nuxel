@@ -54,8 +54,9 @@ check("policy declares the three classes", set(pol["classes"]) >= {"flashlight",
 check("edge lighting is modelled as a display overlay, not a hardware LED",
       pol["classes"]["edge_lighting"]["hardware_led"] is False
       and pol["classes"]["edge_lighting"]["kind"] == "display_overlay")
-check("policy forbids auto-on at boot and caps the torch",
-      60000 >= pol["safety"]["max_on_ms"] > 0 and pol["safety"]["auto_on_boot"] is False)
+check("policy forbids auto-on at boot and caps the torch at the owner ceiling",
+      pol["safety"]["max_on_ms"] == 600000 and pol["safety"]["auto_on_boot"] is False
+      and pol["safety"]["require_explicit_yes"] is True and pol["safety"]["off_on_exit"] is True)
 
 p = run(["bash", TOOL, "--root", os.path.join(FIX, "leds-torch"), "status", "--json"],
         {"NUXEL_DIAG_NO_SYSTEM": "1"})

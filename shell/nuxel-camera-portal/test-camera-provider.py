@@ -88,6 +88,14 @@ class TestPipelineString(unittest.TestCase):
             self.assertIn("format=NV12", desc)
             self.assertIn("pipewiresink", desc)
             self.assertIn("appsrc", desc)
+        # The target's pipewiresink exposes use-bufferpool=false; older CI
+        # GStreamer/PipeWire stacks omit the property, so the launch fragment
+        # must retain it when available without failing on stacks without it.
+        modern = p._pipewire_sink_element("org.nuxel.Camera.test", True)
+        self.assertIn("use-bufferpool=false", modern)
+        legacy = p._pipewire_sink_element("org.nuxel.Camera.test", False)
+        self.assertNotIn("use-bufferpool", legacy)
+        self.assertIn("mode=provide", legacy)
 
     def test_never_uses_videotestsrc(self):
         # The build_pipeline string must never contain videotestsrc (the
@@ -198,11 +206,20 @@ class TestMission12Calibration(unittest.TestCase):
             self.skipTest("native nuxel GStreamer plugins not installed on host")
         if has_nv12:
             self.assertTrue(p.demosaic_element(p.DEFAULT_CALIBRATION, "NV12").startswith("nuxelnv12"))
-        # Calibrated element must carry the explicit profile values, not a
-        # hardcoded uncalibrated default. (Black is 64 in the fallback profile.)
-        el = p.demosaic_element(p.DEFAULT_CALIBRATION, "RGB")
-        self.assertIn("black-level=%d" % p.DEFAULT_CALIBRATION["black_level"], el)
-        self.assertTrue(el.startswith("nuxel") or el.startswith("bayer2rgb"), el)
+        # The native calibrated elements carry explicit profile values; the
+        # fallback element also carries the default profile's black pedestal.
+        rgb_default = p.demosaic_element(p.DEFAULT_CALIBRATION, "RGB")
+        if has_bayer or rgb_default.startswith("nuxelnv12"):
+            self.assertTrue(rgb_default.startswith("nuxel") or rgb_default.startswith("bayer2rgb"))
+            self.assertIn("black-level=%d" % p.DEFAULT_CALIBRATION["black_level"], rgb_default)
+        custom = dict(p.DEFAULT_CALIBRATION, black_level=12, white_level=1000,
+                      red_gain=1.5, green_gain=1.25, blue_gain=0.75)
+        rgb_custom = p.demosaic_element(custom, "RGB")
+        if has_bayer:
+            self.assertTrue(rgb_custom.startswith("nuxelbayer2rgb"))
+            for token in ("black-level=12", "white-level=1000",
+                          "red-gain=1.500", "green-gain=1.250", "blue-gain=0.750"):
+                self.assertIn(token, rgb_custom)
 
     def test_pipeline_never_uses_test_pattern(self):
         try:

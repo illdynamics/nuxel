@@ -23,7 +23,7 @@ RADIO = 'nl.nuxel.Radio1'
 RADIO_PATH = '/nl/nuxel/Radio1'
 AMP_PATH = '/org/mpris/MediaPlayer2'
 ACTIVE = {'incoming', 'ringing', 'dialing', 'alerting', 'active', 'held',
-          'connecting', 'outgoing', 'proceeding', 'disconnecting'}
+          'connecting', 'outgoing', 'proceeding', 'disconnecting', 'waiting'}
 
 
 def _calls(radio_bus):
@@ -31,7 +31,9 @@ def _calls(radio_bus):
     radio = dbus.Interface(
         radio_bus.get_object(RADIO, RADIO_PATH, introspect=False), RADIO)
     raw = radio.GetCalls(timeout=2)
-    calls = [{'id': int(c[0]), 'state': str(c[1])} for c in raw]
+    # Direction is necessary: an outgoing ringing leg is not answerable.
+    calls = [{'id': int(c[0]), 'state': str(c[1]), 'incoming': bool(c[3])}
+             for c in raw]
     return [c for c in calls if c['state'] in ACTIVE]
 
 
@@ -41,15 +43,14 @@ def handle(app_id, verb, params):
     if verb not in ('status', 'play', 'pause', 'answer', 'hangup'):
         return {'success': False, 'error': 'unsupported_control'}
 
-    radio_bus = dbus.bus.BusConnection(RADIO_BUS)
-    user_bus = dbus.bus.BusConnection(USER_BUS)
+    radio_bus = user_bus = None
     try:
+        radio_bus = dbus.bus.BusConnection(RADIO_BUS)
         try:
             calls = _calls(radio_bus)
         except dbus.DBusException:
-            # Radio may be starting/unavailable; treat as no active calls so
-            # media controls remain usable while telephony state is unknown.
-            calls = []
+            # Unknown is not idle: do not resume playback or act on a stale id.
+            return {'success': False, 'error': 'radio_unavailable'}
 
         if verb in ('answer', 'hangup'):
             try:
@@ -62,7 +63,8 @@ def handle(app_id, verb, params):
             # call (the phantom/self-call mis-selection defect).
             if not call:
                 return {'success': False, 'error': 'stale_or_ambiguous_call'}
-            if verb == 'answer' and call['state'] not in ('incoming', 'ringing', 'waiting'):
+            if verb == 'answer' and (not call['incoming'] or
+                                     call['state'] not in ('incoming', 'ringing', 'waiting')):
                 return {'success': False, 'error': 'not_incoming'}
             radio = dbus.Interface(
                 radio_bus.get_object(RADIO, RADIO_PATH, introspect=False), RADIO)
@@ -76,6 +78,7 @@ def handle(app_id, verb, params):
         # optional: status still succeeds (with playback 'Unavailable') when
         # Nuxel Amp is not running.
         try:
+            user_bus = dbus.bus.BusConnection(USER_BUS)
             amp = user_bus.get_object(AMP, AMP_PATH, introspect=False)
         except dbus.DBusException:
             amp = None
@@ -104,10 +107,12 @@ def handle(app_id, verb, params):
         return {'success': False, 'error': 'provider_unavailable'}
     finally:
         try:
-            radio_bus.close()
+            if radio_bus is not None:
+                radio_bus.close()
         except Exception:
             pass
         try:
-            user_bus.close()
+            if user_bus is not None:
+                user_bus.close()
         except Exception:
             pass

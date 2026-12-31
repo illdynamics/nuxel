@@ -353,6 +353,12 @@ if [ -S "$USER_BUS" ]; then
   # starting an already-active unit is a no-op).
   systemctl --no-block start nuxel-consent-agent.service 2>/dev/null || \
     say "consent agent unavailable; permission prompts will be denied"
+  # A boot-only update can precede the Radio1 presentation migration.
+  # Respect the old relay only where it is still installed and enabled.
+  if [ -e /etc/systemd/system/multi-user.target.wants/nuxel-callaudio-bridge.service ]; then
+    systemctl --no-block start nuxel-callaudio-bridge.service 2>/dev/null || \
+      say "enabled legacy callaudio bridge unavailable"
+  fi
   # PWNAGE-R34: the per-user Radio1 bridge must be live before Home launches
   # nuxel-messages/nuxel-dialer.  The two session buses use EXTERNAL auth, so
   # uid-1000 apps cannot join the root compositor bus where radiod lives; the
@@ -386,7 +392,16 @@ if [ -S "$USER_BUS" ] && [ -x /usr/libexec/xdg-desktop-portal-gtk ]; then
       say "started Nuxel FileChooser backend uid=nuxel pid=$!"
     fi
   fi
-  sleep 1
+  # Wait for the backend names on the actual user bus. Keep the existing
+  # one-second budget for an unavailable backend, but release on acquisition.
+  if ! runuser -u nuxel -- env $PORTAL_ENVV timeout 1 sh -c '
+    if [ -x /usr/libexec/nuxel/nuxel-portal-chooser ]; then
+      gdbus wait --session org.freedesktop.impl.portal.desktop.nuxel || exit 1
+    fi
+    exec gdbus wait --session org.freedesktop.impl.portal.desktop.gtk
+  '; then
+    say "portal backend name check failed; continuing with available backends"
+  fi
   if ! pgrep -u nuxel -f "^/usr/libexec/xdg-desktop-portal$" >/dev/null 2>&1; then
     nohup runuser -u nuxel -- env $PORTAL_ENVV /usr/libexec/xdg-desktop-portal       </dev/null >/run/nuxel-portal.log 2>&1 &
     say "started xdg-desktop-portal uid=nuxel pid=$!"
@@ -432,6 +447,46 @@ fi
 say "starting standalone audio session"
 systemctl --no-block start nuxel-audio-session.service 2>/dev/null || \
   say "audio session service unavailable; audio route retry remains"
+
+# MISSION-16: WirePlumber's portal-permissionstore (devices/camera) attaches
+# to the user session bus ONCE at startup (support.dbus loads one connection).
+# A session restart (nuxel-wayland.service) re-creates /run/user/1000/bus, so a
+# WirePlumber that was already running keeps a dead connection and every portal
+# camera grant lookup fails with
+#   m-portal-permissio: wp_portal_permissionstore_plugin_lookup: assertion 'conn' failed
+# which hides the camera node from every portal client (org.gnome.Snapshot
+# shows "No Camera Found") even though the provider and IsCameraPresent are
+# fine.  The audio-session supervisor respawns WirePlumber on exit (with the
+# user bus in its environment), so after the user bus exists reconcile it: if
+# WirePlumber holds no connection on the CURRENT user bus, terminate it and let
+# the supervisor restart it on the live bus.
+if [ -S "$USER_BUS" ]; then
+  _reconcile_wireplumber_bus() {
+    _wp=$(pgrep -x wireplumber 2>/dev/null | head -1)
+    [ -n "$_wp" ] || { echo "wireplumber not running"; return 0; }
+    # `busctl --user list` prints the PID of every connection on the current
+    # user bus; a wireplumber that connected to the bus that has since been
+    # replaced has no entry at all.
+    if runuser -u nuxel -- env XDG_RUNTIME_DIR=/run/user/1000 \
+         DBUS_SESSION_BUS_ADDRESS="unix:path=$USER_BUS" \
+         busctl --user list --no-pager 2>/dev/null | awk -v pid="$_wp" \
+         '$2 == pid { found = 1 } END { exit !found }'; then
+      echo "wireplumber pid=$_wp attached to the current user bus"
+      return 0
+    fi
+    echo "wireplumber pid=$_wp holds a stale user-bus connection; restarting for the portal permission store"
+    kill -TERM "$_wp" 2>/dev/null || true
+    i=0
+    while [ "$i" -lt 50 ]; do
+      pgrep -x wireplumber >/dev/null 2>&1 || break
+      i=$((i + 1)); sleep 0.2
+    done
+    if pgrep -x wireplumber >/dev/null 2>&1; then
+      pkill -KILL -x wireplumber 2>/dev/null || true
+    fi
+  }
+  _reconcile_wireplumber_bus || true
+fi
 chgrp -R audio /dev/snd 2>/dev/null || true
 chmod -R g+rw /dev/snd 2>/dev/null || true
 # PWNAGE-56000: Flatpak --socket=pulseaudio needs a user-visible Pulse socket.
@@ -485,6 +540,9 @@ fi
 # consumer links, so it is a node-only discovery publisher while idle.  Start
 # it at session start (idempotent; the camera portal impl also starts it) so the
 # public camera interface is truthful without any app opening the camera first.
+# The provider is enabled by the systemd camera boot gate after the approved
+# runtime probe.  The session only observes readiness; starting the provider
+# here would bypass its runtime/approval dependency ordering.
 if [ -f /etc/systemd/system/nuxel-camera-boot.service ] || \
    [ -f /lib/systemd/system/nuxel-camera-boot.service ]; then
   systemctl --no-block start nuxel-camera-boot.service 2>/dev/null || \

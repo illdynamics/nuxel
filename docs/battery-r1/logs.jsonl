@@ -1,0 +1,2 @@
+{"start": 1798749411, "seconds": 60, "kernel": 2399, "spi_success": 488, "spi_failure": 0, "bridge": 199, "edge_get_200": 60, "rpc_post_200": 115}
+{"start": 1798749471, "seconds": 60, "kernel": 2129, "spi_success": 480, "spi_failure": 0, "bridge": 153, "edge_get_200": 38, "rpc_post_200": 84}

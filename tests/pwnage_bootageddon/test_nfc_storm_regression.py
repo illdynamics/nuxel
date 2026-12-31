@@ -190,3 +190,127 @@ def test_state_file_records_init_state_and_budgets(tmp_path):
     doc = json.loads((tmp_path / "state.json").read_text())
     assert doc["init_state"] == "READY"
     assert "enable_attempts" in doc and "enable_failures" in doc
+
+
+# ---------------------------------------------------------------------------
+# R2 additions: malformed response, controller non-response, concurrent
+# recovery, repeated toggling and cancellation (all simulatable offline).
+# ---------------------------------------------------------------------------
+
+class _ScanKernel(FlakyKernel):
+    """Kernel fake for the scan path: configurable target/response behaviour."""
+
+    def __init__(self, targets=None, targets_error=None, targets_exc=None):
+        super().__init__(fail_times=0)
+        self._targets = targets or []
+        self._targets_error = targets_error
+        self._targets_exc = targets_exc
+        self.target_calls = 0
+
+    def targets(self, timeout_s=2.0):
+        self.target_calls += 1
+        if self._targets_exc is not None:
+            raise self._targets_exc
+        if self._targets_error is not None:
+            raise self._targets_error
+        return list(self._targets)
+
+    def set_target(self, *a, **k):
+        pass
+
+
+def test_malformed_netlink_response_is_structured_not_a_storm(tmp_path, monkeypatch):
+    """A malformed/truncated kernel reply is a structured error, state READY,
+    and never triggers a re-init storm (no extra kernel open/poll calls)."""
+    monkeypatch.setattr(daemon_mod.time, "sleep", lambda _s: None)
+    malformed = KernelNciError("malformed netlink reply", "ENETLINK")
+    kern = _ScanKernel(targets_exc=malformed)
+    d = _daemon(tmp_path, kernel=kern)
+    assert d.enable()["success"] is True
+    out = d.scan(timeout_s=1.0)
+    assert out["success"] is False
+    assert out["error_code"] == "ENETLINK"
+    assert out["state"] == "READY"
+    assert d.status()["state"] == "READY"
+    # polling/init budget untouched: a later good scan still works
+    calls_after = kern.calls
+    kern._targets_exc = None
+    out2 = d.scan(timeout_s=1.0)
+    assert out2["success"] is False and out2["error_code"] == "NO_TAG"
+    assert kern.calls == calls_after + 1  # one poll, no re-init
+
+
+def test_controller_non_response_is_bounded_no_tag(tmp_path):
+    """A controller that answers nothing yields NO_TAG (READY), not a loop.
+    Uses the real scan deadline: the loop polls at most ~4-5 times/s."""
+    kern = _ScanKernel(targets=[])
+    d = _daemon(tmp_path, kernel=kern)
+    assert d.enable()["success"] is True
+    out = d.scan(timeout_s=1.0)
+    assert out["success"] is False and out["error_code"] == "NO_TAG"
+    assert out["state"] == "READY"
+    # bounded: the scan loop still ran a small number of target polls
+    assert 1 <= kern.target_calls <= 8
+    assert d.enable_attempts <= daemon_mod.NFC_ENABLE_RETRIES
+
+
+def test_concurrent_recovery_is_serialised(tmp_path, monkeypatch):
+    """Two threads calling enable() concurrently share one lock: no duplicate
+    init cascade and the kernel open count stays bounded."""
+    import threading
+    monkeypatch.setattr(daemon_mod, "NFC_ENABLE_BACKOFF_S", 0.0)
+    monkeypatch.setattr(daemon_mod.time, "sleep", lambda _s: None)
+    kern = FlakyKernel(fail_times=0)
+    d = _daemon(tmp_path, kernel=kern)
+    results = []
+
+    def worker():
+        results.append(d.enable())
+
+    ts = [threading.Thread(target=worker) for _ in range(4)]
+    [t.start() for t in ts]
+    [t.join() for t in ts]
+    assert len(results) == 4 and all(r["success"] for r in results)
+    # one open for the first enable; the other three only re-arm polling
+    # (no duplicate open / duplicate CORE_RESET+INIT)
+    assert kern.opened is True
+    assert kern.calls == 2 + 3
+    assert d.status()["state"] == "READY"
+
+
+def test_repeated_toggling_does_not_grow_attempts(tmp_path, monkeypatch):
+    """Repeated enable/disable cycles stay bounded: one open per enable."""
+    monkeypatch.setattr(daemon_mod, "NFC_ENABLE_BACKOFF_S", 0.0)
+    monkeypatch.setattr(daemon_mod.time, "sleep", lambda _s: None)
+    kern = FlakyKernel(fail_times=0)
+    d = _daemon(tmp_path, kernel=kern)
+    for _ in range(25):
+        assert d.enable()["success"] is True
+        assert d.status()["state"] == "READY"
+        assert d.disable()["state"] == "OFF"
+    assert kern.calls <= 50   # ~1 open + start_poll per enable
+    assert d.enable_attempts <= daemon_mod.NFC_ENABLE_RETRIES
+    assert d.init_state in ("IDLE", "READY")
+
+
+def test_cancel_during_scan_is_structured(tmp_path, monkeypatch):
+    """cancel() stops an in-flight scan cleanly (CANCELLED, state READY)."""
+    import threading
+    real_sleep = daemon_mod.time.sleep
+    kern = _ScanKernel(targets=[])
+    d = _daemon(tmp_path, kernel=kern)
+    assert d.enable()["success"] is True
+
+    def canceller():
+        real_sleep(0.05)
+        d.cancel()
+
+    t = threading.Thread(target=canceller)
+    t.start()
+    out = d.scan(timeout_s=2.0)
+    t.join()
+    assert out["success"] is False
+    assert out["error_code"] == "CANCELLED"
+    assert out["state"] == "READY"
+    # the cancelled scan finished promptly (not the full 2 s)
+    assert d.last_scan_finished is not None
