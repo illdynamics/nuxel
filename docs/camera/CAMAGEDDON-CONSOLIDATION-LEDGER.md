@@ -1,5 +1,15 @@
 # CAMAGEDDON — Consolidation Ledger (FLASHBANG, 2026-12-27)
 
+## 2026-12-31 · M18B blocked before power qualification
+
+M23A complete, M23B 6/6 non-power merged in #171. M18A integrated at
+33fdfbba. [M18B physical checkpoint](mission18-persistence-acceptance.md) records d8017bb3,
+199 focused tests, 10/10 selected files verified and healthy current idle.
+Restore verified recovery access, finish launcher, lifecycle and media checks,
+then qualify three reboots and one physical cold boot (0/4 so far).
+Release held. M24B unstarted, M12 deferred, hardware codecs outside scope.
+
+
 Authoritative record of the CAMAGEDDON camera-work consolidation into the
 single `main` baseline. Produced by FLASHBANG (worktree exterminator & main
 branch unification). Read-only discovery preceded every change.
