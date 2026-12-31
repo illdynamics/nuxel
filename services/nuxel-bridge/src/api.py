@@ -482,7 +482,7 @@ DEV_LOOPBACK_BYPASS = (
 # downgrade. NUXEL_BRIDGE_VERSION is the host IMPLEMENTATION version and is
 # allowed to move independently.
 BRIDGE_PROTOCOL_VERSION = os.environ.get('NUXEL_BRIDGE_PROTOCOL_VERSION', '1')
-BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.90-beta')
+BRIDGE_HOST_VERSION = os.environ.get('NUXEL_BRIDGE_VERSION', '0.9.92-beta')
 
 # Canonical launcher registry, shared with the PWA (pwa/nuxel-common/app-registry.json)
 # and the native shell. The rootfs installs it at /etc/nuxel/app-registry/.
@@ -1330,7 +1330,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
 
     def log_message(self, format, *args):
         """Override to use standard logging."""
-        logger.info("%s - %s", self.client_address[0], format % args)
+        # Media GET requests include expiring app credentials.
+        message = re.sub(r'([?&]t=)[^&\s"]+', r'\1[redacted]', format % args)
+        logger.info("%s - %s", self.client_address[0], message)
 
     def _get_json_body(self):
         """Read and parse JSON body with size limit enforcement.
@@ -1534,6 +1536,745 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             logger.warning('camera media read failed for %r: %s', target_path, exc)
             self._send_json({'success': False, 'error': 'capture not found'}, 404)
 
+    def _query_session_token(self):
+        """Live per-session token supplied as ?t= (for <img>/<video> loads).
+
+        A media element cannot send an Authorization header, and WebKitGTK
+        stalls a <video> fed from a blob: URL (readyState 0, no error), so the
+        Gallery's video viewer streams the authenticated bytes directly from
+        the same-origin bridge proxy with the app-bound page token in ?t= —
+        the same one-purpose credential the Camera Web viewfinder uses.  The
+        token is still a real per-session app-bound token with its own
+        expiry; nothing static or anonymous is accepted.
+        """
+        try:
+            qs = parse_qs(urlparse(self.path).query)
+        except Exception:
+            return None
+        qt = (qs.get('t') or [''])[0]
+        if not qt:
+            return None
+        session = SESSION_TOKENS.get(qt)
+        if session is None:
+            return None
+        if session.get('expires', 0) < time.time():
+            SESSION_TOKENS.pop(qt, None)
+            return None
+        return session
+
+    def _authorize_gallery_media(self, require_launcher=False):
+        """Media bytes require bound Gallery identity and a declared storage role."""
+        from_query = False
+        session = self._session_token()
+        if session is None:
+            session = self._query_session_token()
+            from_query = session is not None
+        if not session or session.get('app_id') != 'org.nuxel.Photos':
+            self._send_json({'success': False, 'error': 'gallery_identity_required'}, 403)
+            return False
+        if require_launcher and session.get('issuer') != 'nuxel-launcher':
+            self._send_json({'success': False, 'error': 'gallery_launcher_required'}, 403)
+            return False
+        if from_query:
+            # A <video>/<img> load cannot send a header: prove the app identity
+            # against the same resolved app-bound session document.
+            if _keyring_api is None or _keyring_api.bind_request_identity(session, 'org.nuxel.Photos') is not None:
+                self._send_json({'success': False, 'error': 'gallery_identity_invalid'}, 403)
+                return False
+        elif self._bind_identity('org.nuxel.Photos') is not None:
+            self._send_json({'success': False, 'error': 'gallery_identity_invalid'}, 403)
+            return False
+        entry, _ = self._lookup_registry_app('org.nuxel.Photos')
+        declared = entry.get('capabilities', []) if isinstance(entry, dict) else []
+        if 'storage:persistent' not in declared:
+            self._send_json({'success': False, 'error': 'gallery_permission_denied'}, 403)
+            return False
+        return True
+
+    def _gallery_camera_store(self):
+        import media_store
+        return media_store.MediaStore(os.environ.get('NUXEL_MEDIA_DIR', '/var/lib/nuxel/media'))
+
+    def _send_gallery_camera_list(self):
+        try:
+            rows = self._gallery_camera_store().list()
+            self._send_json({'success': True, 'captures': rows, 'count': len(rows)})
+        except Exception as exc:
+            logger.warning('gallery camera list failed: %s', exc)
+            self._send_json({'success': False, 'error': 'camera media unavailable'}, 503)
+
+    def _send_gallery_camera_thumbnail(self, capture_id):
+        """Bound JPEG thumbnail of a finalized Camera-store video."""
+        if not capture_id or '/' in capture_id or '\\' in capture_id or '..' in capture_id:
+            self._send_json({'success': False, 'error': 'invalid capture id'}, 400)
+            return
+        try:
+            got = self._gallery_camera_store().get(capture_id)
+        except Exception:
+            got = None
+        if got is None:
+            self._send_json({'success': False, 'error': 'capture not found'}, 404)
+            return
+        rec, _data = got
+        if rec.get('kind') != 'video':
+            self._send_json({'success': False, 'error': 'video required'}, 400)
+            return
+        try:
+            # The thumbnail helper only accepts files inside the session
+            # Files root; camera media lives under /var/lib/nuxel/media.  Use
+            # an ffmpeg first-frame extraction against the exact already-
+            # resolved path, bounded and result-cached, rather than widening
+            # the Files-root path contract.
+            import hashlib, tempfile
+            st = os.stat(rec['path'])
+            key = hashlib.sha256(("%s|%s|%s" % (rec['path'], st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:32]
+            cache_dir = os.path.join(os.environ.get('NUXEL_THUMBNAIL_DIR', '/var/cache/nuxel/thumbnails'), 'camera-video')
+            os.makedirs(cache_dir, mode=0o700, exist_ok=True)
+            out = os.path.join(cache_dir, key + '.jpg')
+            if not os.path.isfile(out) or os.path.getsize(out) <= 0:
+                tmp = out + '.tmp.jpg'
+                cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin',
+                       '-ss', '1', '-i', rec['path'], '-frames:v', '1',
+                       '-vf', 'scale=320:-2', '-y', tmp]
+                r = subprocess.run(cmd, capture_output=True, timeout=20, shell=False)
+                if r.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) <= 0:
+                    try: os.unlink(tmp)
+                    except OSError: pass
+                    raise RuntimeError('ffmpeg thumbnail failed')
+                os.replace(tmp, out)
+            with open(out, 'rb') as fh:
+                data = fh.read()
+            mime = 'image/jpeg'
+        except Exception as exc:
+            self._send_json({'success': False, 'error': 'thumbnail unavailable',
+                             'detail': str(exc)[:160]}, 404)
+            return
+        self._send_bytes(data, mime, cache='private, max-age=86400')
+
+    def _send_gallery_camera_media(self, capture_id):
+        # MediaStore resolves only an exact id returned by its bounded scan;
+        # the caller never supplies a filesystem path.
+        if not capture_id or '/' in capture_id or '\\' in capture_id or '..' in capture_id:
+            self._send_json({'success': False, 'error': 'invalid capture id'}, 400)
+            return
+        try:
+            got = self._gallery_camera_store().get(capture_id)
+        except Exception as exc:
+            logger.warning('gallery camera read failed: %s', exc)
+            got = None
+        if got is None:
+            self._send_json({'success': False, 'error': 'capture not found'}, 404)
+            return
+        rec, _data = got
+        mime = rec.get('mime') or mimetypes.guess_type(rec['name'])[0] or 'application/octet-stream'
+        # Stream the finalized file straight from disk with HTTP Range support
+        # (never buffers a whole video in memory).  WebKitGTK's GStreamer video
+        # player issues Range requests while playing/seeking; answering them
+        # with a plain 200 broke playback partway through.
+        self._stream_media_file(rec.get('path'), mime)
+
+    # One Camera Web viewfinder at a time.  WebKitGTK does not abort an
+    # in-flight multipart <img> load when the page replaces src, so a
+    # re-subscribing viewfinder must retire the previous helper here or the
+    # old PipeWire consumer + JPEG encoder would keep running forever.
+    _CAM_LIVE_LOCK = threading.Lock()
+    _CAM_LIVE_HELPERS = []  # (process, authenticated app id)
+
+    def _retire_camera_live_helpers(self, app_id=None):
+        with self._CAM_LIVE_LOCK:
+            old = [(proc, owner) for proc, owner in self._CAM_LIVE_HELPERS
+                   if app_id is None or owner == app_id]
+            self._CAM_LIVE_HELPERS[:] = [(proc, owner) for proc, owner in self._CAM_LIVE_HELPERS
+                                        if app_id is not None and owner != app_id]
+        for proc, _owner in old:
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+            except (OSError, ValueError):
+                pass
+        return len(old)
+
+    def _retire_home_camera_preview(self):
+        # Home is the authority for backgrounding an iframe. WebKitGTK can
+        # retain its multipart <img> request after the page removes src, so
+        # the parent retires only Camera Web's helper on that transition.
+        body = self._get_json_body()
+        if body is None:
+            return
+        session = self._session_token()
+        if not session or session.get('app_id') != 'org.nuxel.Home' \
+                or session.get('issuer') != 'nuxel-launcher' \
+                or body.get('app_id') != 'org.nuxel.Home':
+            self._send_json({'success': False, 'error': 'launcher_token_required'}, 403)
+            return
+        retired = self._retire_camera_live_helpers('org.nuxel.CameraPWA')
+        self._send_json({'success': True, 'retired': retired})
+
+    def _camera_preview_allowed(self, app_id):
+        grant = self._call_bridge('CheckPermission', app_id, 'camera:capture')
+        if not isinstance(grant, dict) or grant.get('granted') is not True:
+            return False
+        status = self._call_bridge('CameraStatus', app_id)
+        return (isinstance(status, dict) and status.get('success') is True
+                and status.get('camera_present') is True
+                and status.get('privacy_blocked') is False)
+
+    def _send_camera_live_stream(self):
+        """Mission 14 live preview: MJPEG multipart/x-mixed-replace streamed
+        from the provider's real processed PipeWire source.
+
+        Authentication stays app-bound: only a per-session token issued to a
+        registered app may open the stream (the PWA client sends its own
+        bearer; there is no anonymous or query-string path).  The privacy gate
+        and hardware presence are re-checked at connect time, so a revoked
+        camera or an idle provider fails closed instead of streaming stale or
+        synthetic frames.  One bounded helper process consumes the PipeWire
+        node per request and dies with the client.
+        """
+        session = self._session_token()
+        if not session:
+            # The Camera Web preview renders this stream in a plain <img>, which
+            # cannot send an Authorization header.  Accept the very same per-
+            # session app-bound bearer document via a one-purpose query param —
+            # still authenticated and app-bound, never anonymous, never static.
+            qs = parse_qs(urlparse(self.path).query)
+            qt = (qs.get('t') or [''])[0]
+            if qt:
+                session = SESSION_TOKENS.get(qt)
+                if session is not None and session.get('expires', 0) < time.time():
+                    SESSION_TOKENS.pop(qt, None)
+                    session = None
+        if not session:
+            self._send_json({'success': False, 'error': 'app_token_required',
+                             'detail': 'an app-bound session token is required'}, 403)
+            return
+        app_id = session.get('app_id') or ''
+        # Per-app permission: a revoked/denied camera grant must stop the
+        # MJPEG viewfinder too (the global privacy switch alone is not the
+        # app-level consent).  The D-Bus bridge is authoritative for the
+        # capability; fail closed when the check is unavailable.
+        cam_grant = self._call_bridge('CheckPermission', app_id, 'camera:capture')
+        if not (isinstance(cam_grant, dict) and cam_grant.get('granted') is True):
+            self._send_json({'success': False, 'error': 'CAMERA_PERMISSION_DENIED'}, 403)
+            return
+        status = self._call_bridge('CameraStatus', app_id)
+        if not isinstance(status, dict) or not status.get('success'):
+            self._send_json({'success': False, 'error': 'camera_status_unavailable',
+                             'detail': str(status)[:200]}, 503)
+            return
+        if not status.get('camera_present'):
+            self._send_json({'success': False, 'error': 'NO_CAMERA'}, 503)
+            return
+        if status.get('privacy_blocked') is not False:
+            self._send_json({'success': False, 'error': 'CAMERA_PRIVACY_BLOCKED'}, 403)
+            return
+        node = status.get('verified_node') or 'org.nuxel.Camera.main'
+        helper = os.environ.get(
+            'NUXEL_CAMERA_PREVIEW_HELPER',
+            '/usr/libexec/nuxel/nuxel-camera-preview-stream.py')
+        if not os.path.exists(helper):
+            self._send_json({'success': False, 'error': 'preview_helper_missing'}, 503)
+            return
+        env = dict(os.environ)
+        env.setdefault('PIPEWIRE_RUNTIME_DIR', '/run/nuxel-wayland')
+        # Retire any prior viewfinder helper: WebKit keeps the previous img
+        # load alive after src is replaced, so only the newest consumer is real.
+        self._retire_camera_live_helpers()
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, helper, '--node', node, '--max-seconds', '900'],
+                stdout=subprocess.PIPE, bufsize=0, env=env,
+                stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            self._send_json({'success': False, 'error': 'preview_spawn_failed',
+                             'detail': str(exc)[:200]}, 500)
+            return
+        with self._CAM_LIVE_LOCK:
+            self._CAM_LIVE_HELPERS.append((proc, app_id))
+        self.send_response(200)
+        self.send_header('Content-Type',
+                         'multipart/x-mixed-replace; boundary=nxframe')
+        self.send_header('Cache-Control', 'no-store')
+        self.send_header('Pragma', 'no-cache')
+        origin = self.headers.get('Origin', '')
+        cors_origin = _get_cors_origin(origin if origin else None)
+        if cors_origin:
+            self.send_header('Access-Control-Allow-Origin', cors_origin)
+        self.end_headers()
+        try:
+            # A viewfinder can outlive the original grant. Bound the wait
+            # even when the producer stalls so revocation retires it too.
+            import select
+            deadline = time.monotonic() + 900
+            recheck = time.monotonic() + 0.5
+            while time.monotonic() < deadline:
+                ready, _, _ = select.select([proc.stdout], [], [], 0.25)
+                if time.monotonic() >= recheck:
+                    if not self._camera_preview_allowed(app_id):
+                        break
+                    recheck = time.monotonic() + 0.5
+                if ready:
+                    chunk = proc.stdout.read(65536)
+                    if not chunk:
+                        break
+                    self.wfile.write(chunk)
+            try:
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+        finally:
+            with self._CAM_LIVE_LOCK:
+                try:
+                    self._CAM_LIVE_HELPERS.remove((proc, app_id))
+                except ValueError:
+                    pass
+            try:
+                proc.stdout.close()
+            except OSError:
+                pass
+            if proc.poll() is None:
+                proc.terminate()
+                try:
+                    proc.wait(timeout=2)
+                except subprocess.TimeoutExpired:
+                    proc.kill()
+
+    # ---- Mission 15: durable, permission-bound video recording -----------
+    # The webview cannot use WebKit MediaRecorder for the physical PipeWire
+    # camera: its camera path is the authenticated MJPEG preview, while the
+    # actual camera/audio capture runs in the same root GStreamer helper as
+    # preview.  The state is process-local, keyed by the authenticated app and
+    # recording_id, and a .part file is never returned by Gallery.
+    _CAM_REC_LOCK = threading.Lock()
+    _CAM_REC_ACTIVE = set()
+
+    def _camera_rec_identity(self, *, media=False):
+        session = self._session_token()
+        if media and not self.headers.get("Authorization"):
+            session = self._query_session_token()
+        if not session:
+            return None, None, "app_token_required"
+        app_id = session.get("app_id") or ""
+        if app_id not in ("org.nuxel.CameraPWA", "org.nuxel.CameraNative"):
+            return None, None, "camera_app_identity_required"
+        return app_id, session, None
+
+    def _camera_rec_dir(self):
+        root = os.environ.get("NUXEL_MEDIA_DIR", "/var/lib/nuxel/media")
+        return os.path.join(root, "videos", "Nuxel Camera")
+
+    def _get_camera_rec_spec(self, role):
+        """Reuse preference store + shared allowlist to bind a recording."""
+        repo = os.environ.get("NUXEL_CAMERA_REPO") or os.path.abspath(
+            os.path.join(os.path.dirname(__file__), "..", "..", ".."))
+        for sub in ("shell/nuxel-camera-portal", "shell/nuxel-camera-native"):
+            cand = os.path.join(repo, sub)
+            if os.path.isdir(cand) and cand not in sys.path:
+                sys.path.insert(0, cand)
+        from nuxel_camera_caps import load_model
+        cap_row = None
+        for cap in ("/usr/share/nuxel/camera/capability-model.json",
+                    "/etc/nuxel/camera/capability-model.json"):
+            try:
+                with open(cap) as fh:
+                    cap_row = json.load(fh)
+                break
+            except (OSError, ValueError):
+                pass
+        model_path = os.environ.get("NUXEL_CAMERA_CAPABILITY_MODEL") or (
+            "/usr/share/nuxel/camera/capability-model.json" if cap_row else
+            "/etc/nuxel/camera/capability-model.json")
+        model = load_model(model_path)
+        # The HTTP recorder only has a live role/status proof, not the GTK
+        # option selector state.  The role's pinned production default is the
+        # only current M23-safe recording configuration; an explicitly qualified
+        # mode requires a future matching status.mode_id bridge contract.
+        defs = {
+            "rear_main": "2L4-A05", "rear_wide": "3P9-A10", "rear_tele": "3M3-A05",
+            "front_main": "3J1-A14", "front_aux": "4HA-A00",
+        }
+        mode_id = defs.get(role)
+        row = model.mode(mode_id)
+        if (row.get("role") != role or not row.get("production_exposed") or
+                (row.get("capabilities") or {}).get("video") is not True):
+            raise ValueError("recording mode is not production-selectable for %s" % role)
+        return {"role": role, "mode_id": mode_id, "native_fps": row.get("native_sensor_fps"),
+                "processed_fps": row.get("native_sensor_fps")}
+
+    def _camera_record_flip(self, app_id, role):
+        prefs = self._call_bridge("CameraGetPreferences", app_id)
+        if not isinstance(prefs, dict) or prefs.get("success") is not True:
+            raise ValueError("camera preferences unavailable")
+        cameras = prefs.get("cameras")
+        row = cameras.get(role) if isinstance(cameras, dict) else None
+        wanted = row.get("mirror_video") if isinstance(row, dict) else None
+        if not isinstance(wanted, bool):
+            raise ValueError("missing video mirror setting")
+        return wanted
+
+    def _camera_rec_source(self, app_id):
+        # Per-app camera consent: a revoked/denied camera grant must refuse a
+        # new recording too, not just the global privacy switch.
+        cam_grant = self._call_bridge("CheckPermission", app_id, "camera:capture")
+        if not (isinstance(cam_grant, dict) and cam_grant.get("granted") is True):
+            return None, cam_grant, "CAMERA_PERMISSION_DENIED"
+        status = self._call_bridge("CameraStatus", app_id)
+        if not isinstance(status, dict) or not status.get("success"):
+            return None, status, "camera_status_unavailable"
+        if status.get("camera_present") is not True:
+            return None, status, "NO_CAMERA"
+        if status.get("privacy_blocked") is not False:
+            return None, status, "CAMERA_PRIVACY_BLOCKED"
+        mic = self._call_bridge("CameraRecordingSource", app_id)
+        if not isinstance(mic, dict) or mic.get("success") is not True or not mic.get("device"):
+            return None, status, "MICROPHONE_BLOCKED"
+        device = str(mic.get("device"))
+        if not device or device.endswith(".monitor"):
+            return None, status, "MICROPHONE_BLOCKED"
+        return device, status, None
+
+    def _camera_record_start(self):
+        app_id, _session, err = self._camera_rec_identity()
+        if err:
+            self._send_json({"success": False, "error": err}, 403)
+            return
+        body = self._get_json_body()
+        if body is None:
+            return
+        if body.get("app_id") not in (None, app_id):
+            self._send_json({"success": False, "error": "identity_mismatch"}, 403)
+            return
+        device, status, err = self._camera_rec_source(app_id)
+        if err:
+            code = 403 if err in ("CAMERA_PRIVACY_BLOCKED", "MICROPHONE_BLOCKED",
+                                 "CAMERA_PERMISSION_DENIED") else 503
+            self._send_json({"success": False, "error": err}, code)
+            return
+        # Recording owns the configured lens/config.  Refuse a stale start if
+        # the caller names a conflicting role or preview mode, and never let
+        # another consumer alter the mode while recording is active.
+        try:
+            spec = self._get_camera_rec_spec(status.get("role"))
+            flip_record = self._camera_record_flip(app_id, spec["role"])
+        except (OSError, ValueError, TypeError) as exc:
+            self._send_json({"success": False, "error": "camera_configuration_invalid",
+                             "detail": str(exc)[:160]}, 409)
+            return
+        if body.get("role") and body.get("role") != status.get("role"):
+            self._send_json({"success": False, "error": "camera_role_mismatch"}, 409)
+            return
+        if status.get("mode_id") and status.get("mode_id") != spec.get("mode_id"):
+            self._send_json({"success": False, "error": "camera_mode_mismatch"}, 409)
+            return
+        if body.get("mode_id") and body.get("mode_id") != spec.get("mode_id"):
+            self._send_json({"success": False, "error": "camera_mode_mismatch"}, 409)
+            return
+        with self._CAM_REC_LOCK:
+            if any(m.get("state") == "recording"
+                   for m in CAMERA_RECORDINGS.values()):
+                self._send_json({"success": False, "error": "camera_recording_busy"}, 409)
+                return
+        # A Camera app may have one physical capture at a time; the earlier
+        # global check also rejects a second app from recording into the
+        # shared PipeWire source while mode/role ownership is changing.
+        # Add this app to the active set while holding the same lock.
+        with self._CAM_REC_LOCK:
+            if app_id in self._CAM_REC_ACTIVE:
+                self._send_json({"success": False, "error": "recording_already_active"}, 409)
+                return
+            self._CAM_REC_ACTIVE.add(app_id)
+        import uuid
+        rec_id = uuid.uuid4().hex
+        os.makedirs(self._camera_rec_dir(), mode=0o750, exist_ok=True)
+        final_base = os.path.join(self._camera_rec_dir(), "nuxel-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()) + "-" + rec_id[:10] + ".webm")
+        part = final_base + ".part"
+        # Mission 15: the HTTP bridge runs with ProtectSystem=strict and
+        # ReadWritePaths=/run/nuxel (not the bare /run), so the bounded
+        # FIFO/MJPEG control files must live under that writable tree.
+        control_dir = "/run/nuxel/camera-record"
+        os.makedirs(control_dir, mode=0o700, exist_ok=True)
+        stream_path = os.path.join(control_dir, rec_id + ".mjpeg")
+        try:
+            open(stream_path, "wb").close()
+            os.chmod(stream_path, 0o600)
+        except OSError:
+            pass
+        fifo = os.path.join(control_dir, rec_id + ".fifo")
+        try:
+            os.mkfifo(fifo, 0o600)
+        except FileExistsError:
+            pass
+        helper = os.environ.get("NUXEL_CAMERA_PREVIEW_HELPER", "/usr/libexec/nuxel/nuxel-camera-preview-stream.py")
+        node = status.get("verified_node") or "org.nuxel.Camera.main"
+        env = dict(os.environ)
+        env["PIPEWIRE_RUNTIME_DIR"] = "/run/nuxel-wayland"
+        env["XDG_RUNTIME_DIR"] = "/run/nuxel-wayland"
+        env["DBUS_SESSION_BUS_ADDRESS"] = "unix:path=/run/nuxel-wayland/bus"
+        try:
+            proc = subprocess.Popen(
+                [sys.executable, helper, "--node", node, "--record-path", part,
+                 "--mic-device", device, "--max-seconds", "300",
+                 "--control-fifo", fifo, "--stream-path", stream_path]
+                + (["--flip-record"] if flip_record else []),
+                stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, env=env,
+                start_new_session=True, text=False)
+        except OSError as exc:
+            with self._CAM_REC_LOCK:
+                self._CAM_REC_ACTIVE.discard(app_id)
+            self._send_json({"success": False, "error": "recorder_spawn_failed", "detail": str(exc)[:200]}, 500)
+            return
+        meta = {"id": rec_id, "app_id": app_id, "part": part, "final": final_base,
+                "fifo": fifo, "stream": stream_path, "proc": proc, "device": device,
+                "role": status.get("role"), "mode_id": spec.get("mode_id"),
+                "native_fps": spec.get("native_fps"), "processed_fps": spec.get("processed_fps"),
+                # This is the recorder's source-grid guess until ffprobe
+                # observes the delivered stream during finalization.
+                "width": 1920,
+                "height": 1080,
+                "started": time.monotonic(), "state": "recording", "error": None}
+        with self._CAM_REC_LOCK:
+            CAMERA_RECORDINGS[rec_id] = meta
+        # WebKit can retain the previous multipart request after src
+        # removal. The recorder now provides this app's preview directly.
+        self._retire_camera_live_helpers(app_id)
+        # The webview can stall, disappear or stop polling while the helper
+        # still owns live camera and microphone streams.
+        threading.Thread(target=self._watch_camera_recording, args=(meta,),
+                         name="camera-consent", daemon=True).start()
+        self._send_json({"success": True, "recording_id": rec_id, "role": meta["role"],
+                         "width": meta["width"], "height": meta["height"],
+                         "device": device, "state": "recording"})
+
+    def _recording_allowed(self, meta):
+        try:
+            device, status, error = self._camera_rec_source(meta["app_id"])
+            return (not error and device == meta["device"]
+                    and status.get("role") == meta["role"])
+        except Exception:
+            logger.exception("Cannot confirm camera recording consent")
+            return False
+
+    def _watch_camera_recording(self, meta):
+        proc = meta["proc"]
+        while meta["state"] == "recording":
+            try:
+                result = proc.wait(timeout=1)
+                # The helper and the UI both time out at five minutes. Give
+                # the UI time to claim a clean EOS before retiring the part.
+                if result == 0 and time.monotonic() - meta["started"] >= 299:
+                    for _ in range(15):
+                        if meta["state"] != "recording":
+                            return
+                        if not self._recording_allowed(meta):
+                            break
+                        time.sleep(1)
+            except subprocess.TimeoutExpired:
+                if self._recording_allowed(meta):
+                    continue
+            # Claim cleanup only if a normal stop hasn't taken ownership.
+            with self._CAM_REC_LOCK:
+                if meta["state"] != "recording":
+                    return
+                meta.update(state="discarded", error="recording_interrupted")
+            try:
+                if proc.poll() is None:
+                    proc.terminate()
+                    try:
+                        proc.wait(timeout=2)
+                    except subprocess.TimeoutExpired:
+                        proc.kill()
+                        proc.wait(timeout=2)
+            finally:
+                for key in ("part", "fifo", "stream"):
+                    try:
+                        os.unlink(meta[key])
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        logger.exception("Cannot retire recording %s", key)
+                with self._CAM_REC_LOCK:
+                    self._CAM_REC_ACTIVE.discard(meta["app_id"])
+            return
+
+    def _camera_record_common(self):
+        app_id, _session, err = self._camera_rec_identity()
+        if err:
+            self._send_json({"success": False, "error": err}, 403)
+            return None, None
+        body = self._get_json_body()
+        if body is None:
+            return None, None
+        rec_id = str(body.get("recording_id") or "")
+        if not re.match(r"^[a-f0-9]{32}$", rec_id):
+            self._send_json({"success": False, "error": "invalid_recording_id"}, 400)
+            return None, None
+        meta = CAMERA_RECORDINGS.get(rec_id)
+        if not meta or meta.get("app_id") != app_id:
+            self._send_json({"success": False, "error": "recording_not_found"}, 404)
+            return None, None
+        return body, meta
+
+    def _camera_record_stop(self):
+        body, meta = self._camera_record_common()
+        if meta is None:
+            return
+        discard = bool(body.get("discard"))
+        with self._CAM_REC_LOCK:
+            state = meta["state"]
+            if state == "recording":
+                meta["state"] = "finalizing"
+        if state != "recording":
+            self._send_json({"success": state in ("finalizing", "completed"),
+                             "recording_id": meta["id"], "state": state,
+                             "capture": meta.get("capture"), "error": meta.get("error")})
+            return
+        try:
+            fd = os.open(meta["fifo"], os.O_WRONLY | os.O_NONBLOCK)
+            try:
+                os.write(fd, b"S")
+            finally:
+                os.close(fd)
+        except OSError:
+            # If the FIFO has no reader yet, terminate the helper and let its
+            # finally block finalize the container on EOS before publishing.
+            try:
+                meta["proc"].terminate()
+            except Exception:
+                pass
+        # Wait for the GStreamer helper to flush EOS and the MP4 muxer to write
+        # the moov atom.  The .part path is never visible to Gallery.
+        try:
+            meta["proc"].wait(timeout=12)
+        except subprocess.TimeoutExpired:
+            meta["proc"].kill()
+            try:
+                meta["proc"].wait(timeout=2)
+            except Exception:
+                pass
+            meta["state"] = "failed"
+            meta["error"] = "recorder_finalize_timeout"
+        # Always permit shutdown. Reauthorize publication after the
+        # recorder has actually released the devices.
+        if not discard and not self._recording_allowed(meta):
+            discard = True
+            meta["error"] = "recording_permission_lost"
+        if discard:
+            meta["state"] = "discarded"
+            try:
+                if os.path.exists(meta["part"]):
+                    os.unlink(meta["part"])
+            except OSError:
+                pass
+        elif meta.get("state") != "failed" and os.path.isfile(meta["part"]) and os.path.getsize(meta["part"]) > 0:
+            final = meta["final"]
+            os.replace(meta["part"], final)
+            meta["state"] = "completed"
+            duration = round(max(0.0, time.monotonic() - meta["started"]), 3)
+            width, height = meta["width"], meta["height"]
+            # The delivered geometry is whatever the provider's calibrated
+            # pipeline actually encoded (rear roles are rotated to portrait on
+            # this handset too).  Read it from the finalized MP4, bounded.
+            try:
+                probe = subprocess.run(
+                    ["ffprobe", "-v", "error", "-select_streams", "v:0",
+                     "-show_entries", "stream=width,height,codec_name:format=duration",
+                     "-of", "csv=p=0", final],
+                    capture_output=True, text=True, timeout=10)
+                lines = [ln.strip() for ln in (probe.stdout or "").splitlines() if ln.strip()]
+                for ln in lines:
+                    parts = ln.split(",")
+                    if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                        width, height = int(parts[0]), int(parts[1])
+                    elif len(parts) == 1:
+                        try:
+                            duration = round(float(parts[0]), 3)
+                        except ValueError:
+                            pass
+            except (OSError, subprocess.SubprocessError, ValueError):
+                pass
+            orientation = "portrait" if height >= width else "landscape"
+            meta["width"], meta["height"] = width, height
+            meta["capture"] = {"id": os.path.basename(final), "name": os.path.basename(final),
+                               "path": final, "size": os.path.getsize(final),
+                               "mime": "video/webm", "width": width, "height": height,
+                               "camera": meta["role"], "orientation": orientation,
+                               "duration": duration}
+            self._call_bridge("CameraCaptureMeta", meta["app_id"], meta["capture"]["id"],
+                              str(width), str(height), orientation,
+                              str(meta["role"]), str(duration))
+        else:
+            meta["state"] = "failed"
+            meta.setdefault("error", "recording_empty_or_unfinalized")
+        for control_path in (meta.get("fifo"), meta.get("stream")):
+            try:
+                if control_path:
+                    os.unlink(control_path)
+            except OSError:
+                pass
+        with self._CAM_REC_LOCK:
+            self._CAM_REC_ACTIVE.discard(meta["app_id"])
+        self._send_json({"success": meta["state"] == "completed", "recording_id": meta["id"],
+                         "state": meta["state"], "discarded": discard,
+                         "capture": meta.get("capture"), "error": meta.get("error")})
+
+    def _camera_record_status(self):
+        _body, meta = self._camera_record_common()
+        if meta is None:
+            return
+        self._send_json({"success": True, "recording_id": meta["id"], "state": meta["state"],
+                         "duration": round(max(0.0, time.monotonic() - meta["started"]), 3),
+                         "capture": meta.get("capture"), "error": meta.get("error")})
+
+    def _camera_record_stream(self, rec_id):
+        """Authenticated MJPEG preview from this app's active recorder."""
+        app_id, _session, err = self._camera_rec_identity(media=True)
+        if err:
+            self._send_json({"success": False, "error": err}, 403)
+            return
+        meta = CAMERA_RECORDINGS.get(rec_id or "")
+        if not meta or meta.get("app_id") != app_id or meta.get("state") != "recording":
+            self._send_json({"success": False, "error": "recording_not_active"}, 404)
+            return
+        if not self._recording_allowed(meta):
+            self._send_json({"success": False, "error": "recording_permission_lost"}, 403)
+            return
+        stream_path = meta.get("stream")
+        if not stream_path:
+            self._send_json({"success": False, "error": "recording_preview_unavailable"}, 409)
+            return
+        try:
+            self.send_response(200)
+            self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=nxframe')
+            self.send_header('Cache-Control', 'no-store')
+            self.send_header('Pragma', 'no-cache')
+            self.end_headers()
+            deadline = time.monotonic() + 345
+            pos = 0
+            while time.monotonic() < deadline and meta.get("state") == "recording":
+                chunk = b''
+                try:
+                    size = os.path.getsize(stream_path)
+                    if size < pos:
+                        # the helper bounds the preview file by rewriting it
+                        pos = 0
+                    if size > pos:
+                        with open(stream_path, 'rb') as fh:
+                            fh.seek(pos)
+                            chunk = fh.read(1 << 16)
+                        pos += len(chunk)
+                except OSError:
+                    chunk = b''
+                if chunk:
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+                else:
+                    time.sleep(0.03)
+        except (BrokenPipeError, ConnectionResetError, OSError):
+            pass
+
+
     def _send_storage_thumbnail(self, path):
         """Serve a bounded, cached JPEG still for Gallery video cells.
 
@@ -1632,9 +2373,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             # query param on the live route only — still authenticated and
             # app-bound, never anonymous, never static. Expired tokens are
             # dropped from the registry here so re-minting stays self-healing.
-            if urlparse(self.path).path in ('/api/v1/camera/live', '/api/v1/camera/record/start',
-                                            '/api/v1/camera/record/stop',
-                                            '/api/v1/camera/record/status',
+            if urlparse(self.path).path in ('/api/v1/camera/live',
                                             '/api/v1/camera/record/stream',
                                             # Gallery media bytes for <video>/<img> (WebKitGTK
                                             # stalls blob: videos; the viewer streams the
@@ -4228,6 +4967,9 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         ("camera", "capture"): "CameraCapture",
         ("camera", "status"): "CameraStatus",
         ("camera", "roles"): "CameraRoles",
+        ("camera", "capabilities"): "CameraCapabilities",
+        ("camera", "get-preferences"): "CameraGetPreferences",
+        ("camera", "set-preferences"): "CameraSetPreferences",
         ("camera", "select-role"): "CameraSelectRole",
         ("camera", "open"): "CameraOpen",
         ("camera", "delete"): "CameraDelete",
@@ -4286,6 +5028,12 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         "SendNotification": lambda app_id, params: [app_id, params.get("title", ""), params.get("body", "")],
         "CameraStatus": lambda app_id, params: [app_id],
         "CameraRoles": lambda app_id, params: [app_id],
+        "CameraCapabilities": lambda app_id, params: [app_id],
+        "CameraGetPreferences": lambda app_id, params: [app_id],
+        "CameraSetPreferences": lambda app_id, params: [
+            app_id,
+            (params.get("role") or "") if isinstance(params, dict) else "",
+            json.dumps((params.get("patch") or {})) if isinstance(params, dict) else "{}"],
         "CameraSelectRole": lambda app_id, params: [app_id, (params.get("role") or "") if isinstance(params, dict) else ""],
         "CameraListCaptures": lambda app_id, params: [app_id, (params.get("kind") or "") if isinstance(params, dict) else ""],
         "CameraCapture": lambda app_id, params: [app_id, (params.get("kind") or "photo") if isinstance(params, dict) else "photo", (params.get("mime") or "") if isinstance(params, dict) else "", (params.get("data_b64") or "") if isinstance(params, dict) else ""],
@@ -7038,6 +7786,11 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                     'error_code': 'UNKNOWN_VERB'}
         if namespace == 'file-handlers':
             return self._file_handlers_rpc(app_id, verb, params)
+        # On the dual-vif phone the global radio switch also kills hostapd.
+        if (namespace == 'network' and verb == 'wifi-enabled'
+                and os.path.exists('/sys/class/net/wlan0')
+                and os.path.exists('/usr/libexec/nuxel/nuxel-hotspot')):
+            return self._network_manager_rpc(app_id, verb, params)
         if namespace == 'network' and verb in self.NETWORK_MANAGER_VERBS:
             return self._network_manager_rpc(app_id, verb, params)
         if namespace == 'downloader':
@@ -8332,8 +9085,35 @@ def start_edge_lighting_watch():
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning('edge-lighting: event dispatch failed: %s', exc)
 
+    # Radio1 publishes SMS and call signals on the Wayland session bus.
+    # It starts independently of the HTTP bridge and may restart on its own.
+    radio = None
+
+    def _connect_radio():
+        nonlocal radio
+        if radio is not None and radio.get_is_connected():
+            return True
+        try:
+            conn = dbus.bus.BusConnection('unix:path=/run/nuxel-wayland/bus')
+            conn.set_exit_on_disconnect(False)
+            for signal, category, app in (('IncomingCall', 'call.incoming', 'nuxel-dialer'),
+                                          ('SmsReceived', 'sms', 'nuxel-messages')):
+                def on_radio(record_id, category=category, app=app):
+                    _on_added({'id': int(record_id), 'category': category, 'app_id': app})
+                conn.add_signal_receiver(on_radio, signal_name=signal,
+                                         dbus_interface='nl.nuxel.Radio1',
+                                         bus_name='nl.nuxel.Radio1', path='/nl/nuxel/Radio1')
+            radio = conn
+            logger.info('edge-lighting: watching Radio1 incoming calls and SMS')
+        except dbus.DBusException as exc:
+            logger.debug('edge-lighting: waiting for Radio1 bus: %s', exc)
+        return True
+
     def _watch():
         from gi.repository import GLib
+        dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
+        _connect_radio()
+        GLib.timeout_add_seconds(5, _connect_radio)
         delay = 2.0
         while True:
             try:

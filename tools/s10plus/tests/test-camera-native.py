@@ -37,6 +37,33 @@ def native():
 
 
 class Native(unittest.TestCase):
+    def test_record_flip_is_independent_of_preview_and_photo(self):
+        api = ROOT / 'services/nuxel-bridge/src/api.py'
+        fn = next(n for n in ast.walk(ast.parse(api.read_text()))
+                  if isinstance(n, ast.FunctionDef) and n.name == '_camera_record_flip')
+        ns = {}
+        exec(compile(ast.Module([fn], type_ignores=[]), str(api), 'exec'), ns)
+        flip = ns[fn.name]
+        for role in ('front_main', 'front_aux', 'rear_main', 'rear_wide', 'rear_tele'):
+            row = {}
+            self._call_bridge = lambda method, app: {
+                'success': True, 'cameras': {role: row}}
+            with self.assertRaises(ValueError):
+                flip(self, 'org.nuxel.CameraPWA', role)
+            for bits in range(8):
+                row.update(mirror_preview=bool(bits & 1), mirror_photo=bool(bits & 2),
+                           mirror_video=bool(bits & 4))
+                self.assertEqual(flip(self, 'org.nuxel.CameraPWA', role),
+                                 row['mirror_video'])
+
+    def test_shared_front_sources_do_not_bake_in_preview_mirroring(self):
+        import json
+        root = ROOT / 'shell/nuxel-camera-portal/calibration'
+        for name in ('s5k3j1-front-main', 's5k4ha-front-aux'):
+            config = json.loads((root / (name + '.json')).read_text())
+            self.assertIs(config['mirror'], False)
+            self.assertEqual(config['rot'], 'ccw')
+
     def test_denial(self):
         app = native()
         replies = {"CameraStatus": {"capture_verified": False, "privacy_blocked": False},

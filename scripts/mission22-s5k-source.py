@@ -40,6 +40,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[1]
 SRC = ROOT / 'kernel/s10plus/.build/src/drivers/media/platform/exynos/fimc-is2'
 CIS_DIR = SRC / 'sensor/module_framework/cis'
 MOD_DIR = SRC / 'sensor/module_framework/modules'
+VENDORED = ROOT / 'pwn/camera-tables-src'
 
 I2C_MODE_BASE = 0xF0000000
 I2C_BURST_ADDR = I2C_MODE_BASE + 1
@@ -200,7 +201,10 @@ def parse_module_cfg(sensor):
     """fimc-is-device-module-<sensor>.c config rows with balanced-paren
     extraction: geometry, lanes, speed, interleave, PD mode, EX flags and
     every VC_IN/VC_OUT contract pair per row."""
-    text = _read(MOD_DIR / f'fimc-is-device-module-{sensor}.c')
+    module_path = MOD_DIR / f'fimc-is-device-module-{sensor}.c'
+    if not module_path.exists():
+        raise FileNotFoundError('module source required for %s: kernel/s10plus/.build/src is absent' % sensor)
+    text = _read(module_path)
     m = re.search(r'static struct fimc_is_sensor_cfg config_module_' +
                   sensor + r'\[\]\s*=\s*\{(.*?)\n\};', text, re.S)
     if not m:
@@ -290,7 +294,10 @@ def crop_for(sensor, regs, width, height):
 
 
 def load_sensor(sensor):
-    seta = _read(CIS_DIR / f'fimc-is-cis-{sensor}-setA.h')
+    seta_path = CIS_DIR / f'fimc-is-cis-{sensor}-setA.h'
+    if not seta_path.exists():
+        seta_path = VENDORED / f'fimc-is-cis-{sensor}-setA.h'
+    seta = _read(seta_path)
     # Global table. 2L4's effective global is Reset_TnP + Global (proven
     # byte-identical to container table 0: 485 ops).
     if sensor == '2l4':

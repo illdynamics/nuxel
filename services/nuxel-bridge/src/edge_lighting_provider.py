@@ -62,7 +62,9 @@ DEFAULT_APP_REGISTRY = "/etc/nuxel/app-registry/app_registry.json"
 
 SCHEMA_VERSION = 1
 EFFECTS: Tuple[str, ...] = ("basic", "wave", "bubble", "multicolor",
-                            "heart", "fireworks", "eclipse", "echo")
+                            "heart", "fireworks", "eclipse", "echo",
+                            "aurora", "meteor", "voltage",
+                            "nebula", "comet", "plasma", "prism", "blizzard", "solar", "sonar", "tidal", "laser", "embers")
 WIDTHS: Tuple[str, ...] = ("thin", "medium", "wide")
 TRANSPARENCIES: Tuple[str, ...] = ("low", "medium", "high")
 SCREEN_MODES: Tuple[str, ...] = ("screen_on",)          # only proven mode
@@ -87,6 +89,8 @@ DEFAULTS: Dict[str, Any] = {
     # the notification edge effect is off (or vice-versa).  Default ON so a
     # real notification always lights the edge on a clean profile.
     "notify_enabled": True,
+    "calls_enabled": True,
+    "sms_enabled": True,
     "effect": "wave",
     "color_mode": "theme",
     "color": None,
@@ -190,7 +194,7 @@ class EdgeLightingProvider:
         self._lock = threading.RLock()
         self._seq = 0
         self._pending: List[Dict[str, Any]] = []
-        self._last_record: Dict[str, float] = {}
+        self._last_record: Dict[Tuple[str, int], float] = {}
         self._last_accept_at = 0.0
         self._last_event: Dict[str, Any] = {}
         self._stats = {"accepted": 0, "folded": 0, "deduped": 0, "suppressed": 0}
@@ -235,7 +239,8 @@ class EdgeLightingProvider:
                                              DURATION_DEFAULT_MS, DURATION_MIN_MS, DURATION_MAX_MS)
         merged["screen_mode"] = "screen_on"
         merged["enabled"] = bool(merged.get("enabled", True))
-        merged["notify_enabled"] = bool(merged.get("notify_enabled", True))
+        for key in ("notify_enabled", "calls_enabled", "sms_enabled"):
+            merged[key] = bool(merged[key])
         merged["respect_dnd"] = bool(merged.get("respect_dnd", True))
         merged["respect_reduced_motion"] = bool(merged.get("respect_reduced_motion", True))
         rm = str(merged.get("reduced_motion_style") or "static").lower()
@@ -393,9 +398,9 @@ class EdgeLightingProvider:
         """Pure policy gate for a real notification record (no side effects)."""
         if not self._config.get("enabled", True):
             return False, "disabled"
-        if not self._config.get("notify_enabled", True):
-            return False, "notifications_disabled"
-        app_id = _safe_str(doc.get("app_id"), 128)
+        trigger, app_id = _trigger(doc)
+        if not self._config[trigger]:
+            return False, "notifications_disabled" if trigger == "notify_enabled" else trigger.replace("enabled", "disabled")
         allowed, why = self._app_allowed(app_id)
         if not allowed:
             return False, why
@@ -479,11 +484,13 @@ class EdgeLightingProvider:
             except (TypeError, ValueError):
                 return {"success": False, "error": "notification id is required"}
             now = time.monotonic()
-            last = self._last_record.get(str(rec_id), 0.0)
+            trigger, _ = _trigger(doc)
+            record_key = (trigger, rec_id)
+            last = self._last_record.get(record_key, 0.0)
             if now - last < DEDUP_WINDOW_MS / 1000.0:
                 self._stats["deduped"] += 1
                 return {"success": True, "accepted": False, "reason": "duplicate_record"}
-            self._last_record[str(rec_id)] = now
+            self._last_record[record_key] = now
             # Prune the dedupe map; it must never grow without bound.
             if len(self._last_record) > 256:
                 cutoff = now - 60.0
@@ -503,6 +510,7 @@ class EdgeLightingProvider:
             entry = {
                 "seq": self._seq,
                 "kind": "notification",
+                "trigger": trigger,
                 "record_id": rec_id,
                 "app_id": _safe_str(doc.get("app_id"), 128),
                 # No app_name/summary/body/icon: an app_name is usually the
@@ -554,6 +562,8 @@ class EdgeLightingProvider:
         """Return journal entries with seq > since.  Read-only, small, bounded."""
         with self._lock:
             since = _bounded_int(since, 0, 0, 2 ** 31)
+            if since == self._seq:
+                return {"success": True, "events": [], "last_seq": self._seq}
             out: List[Dict[str, Any]] = []
             try:
                 with open(self.journal_path, "r", errors="replace") as fh:
@@ -574,7 +584,7 @@ class EdgeLightingProvider:
         params = params or {}
         with self._lock:
             patch = {}
-            for key in ("enabled", "notify_enabled", "effect", "color_mode",
+            for key in ("enabled", "notify_enabled", "calls_enabled", "sms_enabled", "effect", "color_mode",
                         "color", "width",
                         "transparency", "duration_ms", "respect_dnd",
                         "respect_reduced_motion", "reduced_motion_style",
@@ -618,9 +628,13 @@ class EdgeLightingProvider:
             # explicit mode was an implicit allowlist in the old UI contract.
             if "allowed_apps" in patch and "source_mode" not in patch:
                 merged_raw["source_mode"] = "allowlist" if patch["allowed_apps"] else "all"
+            if "lifecycle" in patch:
+                merged_raw["lifecycle"] = dict(self._config["lifecycle"], **patch["lifecycle"])
+            previous = self._config
             self._config = self._normalise(merged_raw, source="user")
             if not self._save_config():
-                self._last_error = "settings write failed; change is in memory only"
+                self._config = previous
+                self._last_error = "settings write failed"
                 return {"success": False, "error": self._last_error, "config": self._config}
             return {"success": True, "config": self._config,
                     "persisted": self.config_path}
@@ -632,6 +646,17 @@ class EdgeLightingProvider:
                 return {"success": False, "error": "settings write failed",
                         "config": self._config}
             return {"success": True, "config": self._config, "persisted": self.config_path}
+
+
+def _trigger(doc: Dict[str, Any]) -> Tuple[str, str]:
+    # Map desktop mirrors and Radio1 events to the same switch and registry ID.
+    app = _safe_str(doc.get("app_id"), 128)
+    category = str(doc.get("category") or _category_of(doc)).lower()
+    if app == "nuxel-incoming-call-watch" or category in ("call", "call.incoming", "call-incoming"):
+        return "calls_enabled", "nuxel-dialer"
+    if app in ("org.nuxel.Messages", "nuxel-messages") or category in ("sms", "sms.received"):
+        return "sms_enabled", "nuxel-messages"
+    return "notify_enabled", app
 
 
 def _category_of(doc: Dict[str, Any]) -> str:

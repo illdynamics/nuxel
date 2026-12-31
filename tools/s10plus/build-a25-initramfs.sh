@@ -54,7 +54,12 @@ set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/../.." && pwd)"
 export NUXEL_ROOT="${ROOT}"
 CAND="${CAND:-A25}"
-OUT="${NUXEL_S10PLUS_A25_DIR:-${ROOT}/build/out/s10plus/debug-candidates/${CAND}}"
+case "${NUXEL_DEVICE:-beyond2lte}" in
+    s10plus|beyond2lte) DEVICE=beyond2lte ;;
+    beyond1lte|beyond1ltexx) DEVICE=beyond1ltexx ;;
+    *) echo "Invalid Exynos target" >&2; exit 2 ;;
+esac
+OUT="${NUXEL_S10PLUS_A25_DIR:-${ROOT}/build/out/$DEVICE/debug-candidates/${CAND}}"
 CC="${NUXEL_AARCH64_CC:-aarch64-linux-gnu-gcc}"
 NEWC="${ROOT}/tools/s10plus/newc.py"
 CPIOBUILD="${ROOT}/tools/s10plus/mkinitramfs-cpio.py"
@@ -238,6 +243,8 @@ install -m 0644 "${ROOT}/tools/s10plus/a28/nuxel-ui.rev"             "${STAGE}/o
 install -m 0755 "${SD_LIB}"                                          "${STAGE}/opt/nuxel/libsystemd-shared-258.11-1.fc43.so"
 
 install -m 0755 "${ROOT}/boot/initramfs/init.sh" "${STAGE}/init"
+# S-Boot may replace the boot header command line. Carry identity inside Image.
+printf '%s\n' "$DEVICE" > "$STAGE/nuxel-target"
 install -m 0755 "${TOYBOX}"                      "${STAGE}/bin/toybox"
 install -m 0644 "${ROOT}/images/initramfs/README.toybox.md" "${STAGE}/README.toybox.md"
 install -m 0644 "${ROOT}/images/initramfs/luks/userdata.crypttab.in" "${STAGE}/luks/userdata.crypttab.in"
@@ -270,8 +277,10 @@ insert_node dev/console  char  5   1   0600
 insert_node dev/null     char  1   3   0666
 insert_node dev/kmsg     char  1   11  0600
 insert_node dev/watchdog char  10  130 0600
-insert_node dev/sda14    block 8   14  0660
-insert_node dev/sda31    block 259 15  0660
+if [ "$(cat "$STAGE/nuxel-target")" = beyond2lte ]; then
+    insert_node dev/sda14    block 8   14  0660
+    insert_node dev/sda31    block 259 15  0660
+fi
 rm -f "${OUT}/initramfs.tree.cpio"
 
 # ---------------------------------------------------------------------------
@@ -287,6 +296,7 @@ check() {  # member expected_file
     if [ "${a}" = "${b}" ]; then log "  OK   $1  ${a:0:16}…"
     else err "  FAIL $1 (${a:0:16}… != ${b:0:16}…)"; fail=1; fi
 }
+check nuxel-target            "$STAGE/nuxel-target"
 check init                    "${ROOT}/boot/initramfs/init.sh"
 check bin/toybox              "${TOYBOX}"
 check opt/nuxel/nuxel-ui      "${BIN}/nuxel-ui"

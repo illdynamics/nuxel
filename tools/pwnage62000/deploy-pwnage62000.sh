@@ -80,7 +80,7 @@ echo "[p62000] staging sources"
   "$ROOT/tools/s10plus/a45/nuxel-pwa-host.c" \
   "$ROOT/tools/s10plus/a45/nuxel-button-manager.c" \
   "$ROOT/tools/s10plus/a45/navdock-art.h" \
-  "$ROOT/tools/s10plus/a33/nuxel-button-fsm.h" \
+  "$ROOT/tools/s10plus/a34/nuxel-button-fsm.h" \
   "$ROOT/tools/s10plus/a45/wlr-layer-shell-unstable-v1.xml" \
   "$ROOT/tools/s10plus/a45/xdg-shell.xml" \
   "$ROOT/tools/s10plus/a59/nuxel-foreign-toplevel.c" \

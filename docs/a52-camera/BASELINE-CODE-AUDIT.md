@@ -73,7 +73,7 @@ impact, owner, safest change, regression test.
 - **Fix:** corrected `camera.json` front sensor name; documented the real enumeration.
 - **Test:** `tests/a52/test-camera-inventory.py` (front sensor s5k3j1 corrected; synthetic opt-in).
 
-## 8. Photos app shows metadata without pixels — CONFIRMED PRESENT
+## 8. Nuxel Gallery (org.nuxel.Photos) shows metadata without pixels — CONFIRMED PRESENT
 
 - **File:** `pwa/nuxel-apps/photos/js/photos.js` (`noImage()`, `normalise()`).
 - **Observed:** renders `metadata only` placeholder when `item.url` is absent; relies on

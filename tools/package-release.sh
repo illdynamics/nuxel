@@ -48,7 +48,13 @@ while [[ $# -gt 0 ]]; do
         --version) VERSION="$2"; shift 2 ;;
         --in)      IN_DIR="$2";  shift 2 ;;
         --out)     OUT_DIR="$2"; shift 2 ;;
-        --device)  DEVICES+=("$2"); shift 2 ;;
+        --device)
+            case "$2" in
+                s10plus) DEVICES+=("beyond2lte") ;;
+                beyond1lte) DEVICES+=("beyond1ltexx") ;;
+                *) DEVICES+=("$2") ;;
+            esac
+            shift 2 ;;
         --from-assets) FROM_ASSETS=1; shift ;;
         -h|--help) usage; exit 0 ;;
         *) echo "Unknown argument: $1" >&2; usage >&2; exit 2 ;;
@@ -137,9 +143,21 @@ for dev in "${DEVICES[@]}"; do
         echo "[package-release] skip '${dev}' (empty)"
         continue
     fi
+    if [[ "$dev" == beyond1ltexx ]]; then
+        [[ -s "$src/candidate.json" ]] || { echo "Missing verified S10 candidate manifest" >&2; exit 1; }
+    fi
     asset="nuxel-${VER_TAG}-${dev}.tar.gz"
     echo "[package-release] packaging ${dev} -> ${asset}"
-    ( cd "${IN_DIR}" && COPYFILE_DISABLE=1 tar ${TAR_REPRO[@]+"${TAR_REPRO[@]}"} -czf "${OUT_DIR}/${asset}" "${dev}" )
+    members=("$dev")
+    if [[ "$dev" == beyond1ltexx ]]; then
+        # Ship only the files named by the gate. Never include a stale single
+        # boot image, debug candidate, or intermediate build directory.
+        members=("$dev/candidate.json" "$dev/nuxel-$dev-rootfs-fedora-phone.img" "$dev/README.md")
+        for rev in 17 18 19 20 21 22 23 24 26; do
+            members+=("$dev/nuxel-$dev-eur-open-$rev-boot.img")
+        done
+    fi
+    ( cd "${IN_DIR}" && COPYFILE_DISABLE=1 tar ${TAR_REPRO[@]+"${TAR_REPRO[@]}"} -czf "${OUT_DIR}/${asset}" "${members[@]}" )
     printf '%s\t%s\n' "${dev}" "${asset}" >> "${OUT_DIR}/.manifest"
     packed=$((packed + 1))
 done
@@ -175,14 +193,15 @@ fi
     done < "${OUT_DIR}/.manifest"
     if [[ -f "${OUT_DIR}/INSTALLED-IMAGES.json" ]]; then
         echo
-        echo "## Exact image installed on the phone"
+        echo "## Historical S10+ handset capture"
         echo
-        echo "The release also ships the BOOT image read back from the owner's"
+        echo "These files record an earlier installation on the owner's"
         echo "Samsung Galaxy S10+ (SM-G975F), byte-for-byte:"
         echo
         python3 - "${OUT_DIR}/INSTALLED-IMAGES.json" <<'PYJSON'
 import json, sys
 m = json.load(open(sys.argv[1], encoding="utf-8"))
+print("Captured version: `%s`. For historical comparison only." % m["source"]["installed_version"])
 b = m.get("installed_boot_image", {})
 u = m.get("installed_userspace_manifest", {})
 print("- `%s` — the installed boot image" % b.get("file", "nuxel-installed-s10plus-boot.img.gz"))

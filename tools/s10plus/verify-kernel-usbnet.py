@@ -54,8 +54,8 @@ def parse_config(path):
     return out
 
 
-def check_ncm_patch():
-    path = os.path.join(GADGET, "f_ncm.c")
+def check_ncm_patch(gadget=GADGET):
+    path = os.path.join(gadget, "f_ncm.c")
     try:
         text = open(path, encoding="utf-8", errors="replace").read()
     except OSError as exc:
@@ -119,7 +119,7 @@ def main(argv=None):
     for obj in objects:
         if not os.path.isfile(obj):
             failures.append("missing built gadget object: %s" % obj)
-    ncm_ok, ncm_detail = check_ncm_patch()
+    ncm_ok, ncm_detail = check_ncm_patch(os.path.join(os.path.dirname(build), "src", "drivers", "usb", "gadget", "function"))
     if not ncm_ok:
         failures.append(ncm_detail)
     netfilter = os.path.join(build, "net", "netfilter")

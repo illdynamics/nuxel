@@ -31,6 +31,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <poll.h>
 #include <signal.h>
@@ -230,6 +231,7 @@ static void demosaic_nv12(const uint8_t *s, int stride, uint8_t *d, int W, int H
  * (e.g. portrait), the crop is applied on width.
  * Returns (crop_x, crop_y, crop_w, crop_h) within the source bounds.  The
  * geometry is a pure function so it can be tested without capture hardware. */
+
 static void aspect_crop(int W, int H, int OW, int OH,
                         int *crop_x, int *crop_y, int *crop_w, int *crop_h) {
     int cw = W, ch = H, cx = 0, cy = 0;
@@ -282,6 +284,7 @@ static void demosaic_nv12_scaled(const uint8_t *s, int stride, uint8_t *d,
                 int b = crop_y + (int)(((int64_t)oy * crop_h) / OH);
                 sx = W - 1 - b; sy = a;
             } else if (rot == 3) {
+                /* 180 degrees plus independent user mirror, respecting crop. */
                 sx = crop_x + crop_w - 1 - (int)(((int64_t)oxx * crop_w) / OW);
                 sy = crop_y + crop_h - 1 - (int)(((int64_t)oy * crop_h) / OH);
             } else {
@@ -1379,19 +1382,26 @@ static int pw_publisher_start(const char *node_name, const char *dev,
             SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
             SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps), 0);
         params[0] = spa_pod_builder_pop(&b, &frame);
+        /* The cadence-neutral fallback format must still carry a declared
+         * rate: a rate-less Format leaves stock GStreamer pipewiresrc with
+         * unfixed caps (framerate 0/1) and the pipeline never leaves PAUSED.
+         * Cadence-neutrality is preserved by keeping the DRM modifier off;
+         * consumers may still re-negotiate their own preview cadence. */
         params[1] = spa_pod_builder_add_object(&b,
             SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
             SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
             SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
             SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
-            SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size));
+            SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
+            SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
         nparams = 2;
     } else params[0] = spa_pod_builder_add_object(&b,
         SPA_TYPE_OBJECT_Format, SPA_PARAM_EnumFormat,
         SPA_FORMAT_mediaType,    SPA_POD_Id(SPA_MEDIA_TYPE_video),
         SPA_FORMAT_mediaSubtype, SPA_POD_Id(SPA_MEDIA_SUBTYPE_raw),
         SPA_FORMAT_VIDEO_format, SPA_POD_Id(SPA_VIDEO_FORMAT_NV12),
-        SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size));
+        SPA_FORMAT_VIDEO_size,   SPA_POD_Rectangle(&size),
+        SPA_FORMAT_VIDEO_framerate, SPA_POD_Fraction(&fps));
     pw_thread_loop_lock(pw_loop);
     uint32_t flags = PW_STREAM_FLAG_DRIVER | PW_STREAM_FLAG_RT_PROCESS;
     if (gpu_enabled) flags |= PW_STREAM_FLAG_ALLOC_BUFFERS;
@@ -1967,6 +1977,11 @@ int main(int argc, char **argv) {
             else { fprintf(stderr, "bad --rot %s\n", r); free(pos); return 2; }
         }
         else if (strcmp(argv[a], "--mirror") == 0) { g_mirror = 1; }
+        else if (strcmp(argv[a], "--mode-id") == 0 && a + 1 < argc) {
+            /* Shared capability identity only; this executable never writes
+             * sensor registers.  The runtime/provider lease owns mode ioctl. */
+            (void)argv[++a];
+        }
         else if (strcmp(argv[a], "--gpu") == 0) { gpu_enabled = 1; }
         else if (strcmp(argv[a], "--dmabuf") == 0) { gpu_enabled = 1; gpu_raw_dmabuf = 1; }
         else { pos[npos++] = argv[a]; }

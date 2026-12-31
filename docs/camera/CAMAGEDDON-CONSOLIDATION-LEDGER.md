@@ -348,6 +348,41 @@ remains open; details in physical acceptance §11.3–11.6.
 
 See [R6 delta ledger](mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.
 
+
+## M23B R7 · 2026-12-30 · incomplete
+
+R7 reconciled the build #2 manifest and deployed permd and WirePlumber
+corrections. Direct video teardown observed. Preserve all earlier capture
+evidence separately from permission qualification. No new power tests.
+See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
+
+## M23B R8 · 2026-12-30 · incomplete
+
+8daa71e1 records CLI synchronization and isolation. f1a1f19c adds live preview enforcement. 6039a90a pins the unbuilt Firefox candidate.
+See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
+
+## M23B R9 · 2026-12-30 · incomplete
+
+R9 runs on cs/pwn-cam-m23 above owner 426062e1. Access policy 3bb0ba39,
+role identity 4c502c6f, GTK ea03a04d, Camera Web 6112b8e0 and native
+shutdown 50edb1f3 were deployed. f8da3bca fixes saved JPEG reflection,
+with physical results in bd35fc51. e428e5f7 records the local COSMIC
+build and signed Firefox rollback test. db16607c records read-only
+observations. Both external candidates remain unqualified.
+See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).
+
+## M23B R14 · 2026-12-31
+
+From cffa1104, 40da29ed verified keyring and secure startup. 63dcbf2a
+enabled Chrome’s WebRTC PipeWire backend and correlated S5K3J1. 65f1c484
+verified live revocation, denied retry and S5K4HA recovery. 7b3da6c0
+closed G5. R14 closes G6 after the post-boot restoration checks.
+All six M23B non-power gates are closed. M18B power qualification
+remains pending and M12 artistic calibration stays deferred.
+
+See the [R14 acceptance matrix](mission23b-r14-final-acceptance.md) and
+[physical handover](mission23b-physical-handover.md#m23b-r14--2026-12-31).
+
 ## M22B R11 checkpoint — 2026-12-29 (FLASHBRAIN, final finisher)
 
 See [R11 delta ledger](mission22b-r11-delta-ledger.md). On the preserved corrected

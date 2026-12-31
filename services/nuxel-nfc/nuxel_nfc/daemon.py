@@ -357,14 +357,8 @@ class NfcDaemon:
                 # (BUSY, wrong state, explicit device error) is reported as-is
                 # instead of being hammered; a fresh attempt needs a new
                 # enable() after the cooldown.
-                # Both guards are intentional: the per-call attempt bound
-                # prevents looping when the budget is configured oddly, while
-                # the failure budget preserves main's circuit-breaker accounting.
-                if (attempt < NFC_ENABLE_RETRIES and
-                        self.enable_failures < NFC_ENABLE_RETRIES and
-                        last_code in (
-                            "NFC_NETLINK_TIMEOUT",
-                            "NFC_RECOVERY_COOLDOWN")):
+                if self.enable_failures < NFC_ENABLE_RETRIES and last_code in (
+                        "NFC_NETLINK_TIMEOUT", "NFC_RECOVERY_COOLDOWN"):
                     self._init_backoff_sleep()
                 else:
                     break
@@ -377,10 +371,6 @@ class NfcDaemon:
         with self.lock:
             self._cancel.set()
             cleanup_errors = []
-            if self.kernel is not None:
-                self._kernel_seen = True
-                if hasattr(self.kernel, "fd"):
-                    self._kernel_seen = True
             if self.kernel is not None:
                 try:
                     self.kernel.close()

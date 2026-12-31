@@ -7,8 +7,7 @@
  * client.  It owns no state and never invents an action: hardware keys still
  * drive nuxel-button-manager, which writes the file.
  *
- * Input is deliberately pass-through (empty input region).  Menu selection is
- * by the hardware volume/power keys, exactly as before.
+ * Toasts pass input through. The power menu owns input until dismissed.
  */
 #define _GNU_SOURCE
 #include <cairo/cairo.h>
@@ -17,6 +16,7 @@
 #include <fcntl.h>
 #include <math.h>
 #include <poll.h>
+#include <signal.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -52,7 +52,7 @@ static struct zwlr_layer_surface_v1 *layer_surface;
 static int32_t width = 360, height = 760, scale = 2;
 static int configured = 0;
 static char last_draw[32768];
-static double shown_at = 0;
+
 /* PWNAGE-80000: the native OSD used to be pass-through-only, so the power menu
  * it painted above every app could not be tapped.  These fields describe the
  * exact card geometry from the last frame; the input region and the touch
@@ -72,7 +72,7 @@ static double menu_row_h = 46.0, menu_col_w = 0;
 static struct wl_seat *seat = NULL;
 static struct wl_touch *touch = NULL;
 static struct wl_pointer *pointer = NULL;
-static int touch_active = 0;
+static int touch_active = 0, touch_id, touch_row;
 static double touch_x = 0, touch_y = 0;
 #define BUTTON_FIFO "/run/nuxel-buttons.cmd"
 #define HAPTIC_FIFO "/run/nuxel-haptics/haptics.cmd"
@@ -187,9 +187,49 @@ static void draw_text(cairo_t *cr, const char *text, double x, double y,
   g_object_unref(l);
 }
 
+static void rounded(cairo_t *cr, double x, double y, double w, double h, double r) {
+  cairo_new_sub_path(cr);
+  cairo_arc(cr, x+w-r, y+r, r, -M_PI_2, 0);
+  cairo_arc(cr, x+w-r, y+h-r, r, 0, M_PI_2);
+  cairo_arc(cr, x+r, y+h-r, r, M_PI_2, M_PI);
+  cairo_arc(cr, x+r, y+r, r, M_PI, 3*M_PI_2);
+  cairo_close_path(cr);
+}
+
+static void menu_icon(cairo_t *cr, const char *label, double x, double y) {
+  cairo_save(cr);
+  cairo_translate(cr, x, y);
+  cairo_set_line_width(cr, 2);
+  cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
+  cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
+  if (!strcmp(label, "Cancel")) {
+    cairo_move_to(cr,-6,-6); cairo_line_to(cr,6,6);
+    cairo_move_to(cr,-6,6); cairo_line_to(cr,6,-6);
+  } else if (!strcmp(label, "Lock Screen")) {
+    cairo_arc(cr,0,-3,5,M_PI,2*M_PI);
+    rounded(cr,-7,-2,14,11,3);
+  } else if (!strcmp(label, "Power Off")) {
+    cairo_arc(cr,0,1,8,-.95,M_PI+.95);
+    cairo_move_to(cr,0,-9); cairo_line_to(cr,0,0);
+  } else if (!strcmp(label, "Advanced")) {
+    for (int i = -6; i <= 6; i += 6) {
+      cairo_arc(cr,i,0,1.7,0,2*M_PI);
+      cairo_fill(cr);
+    }
+  } else if (!strcmp(label, "Reload Launcher")) {
+    for (int i = 0; i < 4; i++) rounded(cr,(i%2)*10-8,(i/2)*10-8,6,6,1.5);
+  } else if (!strcmp(label, "Reboot")) {
+    cairo_arc(cr,0,0,8,.2,5.5);
+    cairo_line_to(cr,6,-10); cairo_move_to(cr,6,-5); cairo_line_to(cr,1,-5);
+  }
+  cairo_stroke(cr);
+  cairo_restore(cr);
+}
+
 static void draw_osd(const char *json) {
   if (!configured || !surface || !shm) return;
   /* Fresh frame: a card is present only if THIS frame draws it. */
+  touch_active = 0;
   prompt_present = 0;
   menu_present = 0;
   int bw = width * scale, bh = height * scale;
@@ -260,46 +300,54 @@ static void draw_osd(const char *json) {
   } else if (power && n > 0) {
     cairo_set_source_rgba(cr, 0.008, 0.024, 0.055, 0.68);
     cairo_paint(cr);
-    /* The landscape layer-shell height can be as little as 600 logical px
-     * after the status/nav exclusive zones.  Sixteen rows at a 34 px minimum
-     * then overflow the card.  Use two columns in that case so every visible
-     * row is also inside the hit-test card.  Portrait keeps one column. */
-    int cols = (n > 10 && height < 900) ? 2 : 1;
+    double advanced = 0;
+    jnum(json, "advanced", &advanced);
+    int cols = height < 90 + n * 48 && width >= 440 ? 2 : 1;
     int rows_per_col = (n + cols - 1) / cols;
-    double cardw = fmin(width - 36.0, cols == 2 ? 620.0 : 320.0);
-    double cardh = fmin(height - 40.0, 84.0 + rows_per_col * 46.0);
-    double ideal_row = (cardh - 84.0) / (rows_per_col > 0 ? rows_per_col : 1);
-    menu_row_h = ideal_row > 46.0 ? 46.0 : ideal_row;
-    if (menu_row_h < 32.0) menu_row_h = 32.0;
+    double cardw = fmin(width - 28, cols == 2 ? 600 : 354);
+    double cardh = fmin(height - 24, 84 + rows_per_col * (advanced ? 52 : 60));
+    menu_row_h = (cardh - 84) / rows_per_col;
     menu_cols = cols;
     menu_rows_per_col = rows_per_col;
     menu_col_w = cardw / cols;
     double x = (width - cardw) / 2.0, y = (height - cardh) / 2.0;
     menu_present = 1; menu_rows = n; menu_index = (int)idx;
     menu_x = x; menu_y = y; menu_cw = cardw; menu_ch = cardh;
-    cairo_set_source_rgba(cr, 0.047, 0.086, 0.149, 0.98);
-    cairo_rectangle(cr, x, y, cardw, cardh);
-    cairo_fill(cr);
-    cairo_set_source_rgba(cr, 0.376, 0.647, 0.98, 0.55);
-    cairo_set_line_width(cr, 1.0);
-    cairo_rectangle(cr, x + .5, y + .5, cardw - 1, cardh - 1);
+    rounded(cr, x, y, cardw, cardh, 26);
+    cairo_set_source_rgb(cr, .055, .085, .14);
+    cairo_fill_preserve(cr);
+    cairo_set_source_rgba(cr, .52, .76, 1, .32);
+    cairo_set_line_width(cr, 1);
     cairo_stroke(cr);
-    draw_text(cr, "POWER", x + 16, y + 14, cardw - 32, "Nuxel Sans Bold 11", .63, .82, 1.0, 0);
+    draw_text(cr, advanced ? "Advanced" : "Power", x + 24, y + 11, cardw - 48,
+              "Nuxel Sans Bold 16", .83, .91, 1, 0);
     for (int i = 0; i < n; i++) {
-      int c = cols == 2 ? i / rows_per_col : 0;
-      int r = cols == 2 ? i % rows_per_col : i;
-      double cx = x + c * menu_col_w;
-      double ry = y + 46 + r * menu_row_h;
-      if (i == (int)idx) {
-        cairo_set_source_rgba(cr, 0.114, 0.306, 0.847, 1.0);
-        cairo_rectangle(cr, cx + 10, ry, menu_col_w - 20, menu_row_h - 6);
-        cairo_fill(cr);
+      double cx = x + (i / rows_per_col) * menu_col_w;
+      double ry = y + 46 + (i % rows_per_col) * menu_row_h;
+      int selected = i == menu_index;
+      int danger = !strcmp(labs[i], "Power Off");
+      rounded(cr, cx + 12, ry, menu_col_w - 24, menu_row_h - 5, 14);
+      if (selected) cairo_set_source_rgb(cr, .25, .88, .97);
+      else cairo_set_source_rgb(cr, .10, .145, .22);
+      cairo_fill(cr);
+      double ty = ry + (menu_row_h - 26) / 2;
+      double inset = advanced ? 26 : 58;
+      if (!advanced) {
+        if (selected) cairo_set_source_rgb(cr, .03, .10, .16);
+        else if (danger) cairo_set_source_rgb(cr, 1, .56, .59);
+        else cairo_set_source_rgb(cr, .25, .88, .97);
+        menu_icon(cr, labs[i], cx + 35, ry + (menu_row_h - 5) / 2);
       }
-      draw_text(cr, labs[i], cx + 22, ry + (menu_row_h - 18) / 2, menu_col_w - 44,
-                "Nuxel Sans 14", .92, .96, 1.0, 0);
+      draw_text(cr, labs[i], cx + inset, ty, menu_col_w - inset - 22,
+                menu_col_w < 254 ? "Nuxel Sans Medium 10" : "Nuxel Sans Medium 13",
+                selected ? .03 : danger ? 1 : .91, selected ? .10 : danger ? .56 : .95,
+                selected ? .16 : danger ? .59 : 1, 0);
+      if (!strcmp(labs[i], "Advanced"))
+        draw_text(cr, "›", cx + menu_col_w - 40, ty - 3, 20, "Sans Bold 15",
+                  .18, .51, .79, 0);
     }
-    draw_text(cr, "Volume Up/Down to move  ·  Power to choose", x + 16,
-              y + cardh - 28, cardw - 32, "Nuxel Sans 10", .58, .66, .78, 1);
+    draw_text(cr, "Volume to move  ·  Power to select", x + 8,
+              y + cardh - 28, cardw - 16, "Nuxel Sans 10", .64, .75, .87, 1);
   } else if (!strcmp(kind, "power-menu") && age < 7.0) {
     /* Refusal / informational line from the power-menu publisher. */
     double cardw = fmin(width - 36.0, 320.0), cardh = 64;
@@ -376,6 +424,9 @@ static int menu_row_at(double x, double y) {
   if (y < top) return -1;            /* title area: no action */
   int r = (int)((y - top) / menu_row_h);
   if (r < 0 || r >= menu_rows_per_col) return -1;
+  double dx = x - menu_x - c * menu_col_w;
+  if (dx < 12 || dx > menu_col_w - 12 || y - top - r * menu_row_h > menu_row_h - 5)
+    return -1;
   int i = c * menu_rows_per_col + r;
   return i < menu_rows ? i : -1;
 }
@@ -406,14 +457,12 @@ static void menu_activate(double x, double y) {
     snprintf(line, sizeof line, "menu-select %d", row);
     button_line(line);
     haptic_line("navigation");
-    menu_present = 0;
-    osd_input_region(0);
+    menu_present = 0; /* Keep modal input until the manager publishes the next frame. */
     fprintf(stderr, "OSD_MENU_TAP row=%d x=%.1f y=%.1f\n", row, x, y);
   } else if (row == -2) {
     button_line("menu-close");
     haptic_line("navigation");
-    menu_present = 0;
-    osd_input_region(0);
+    menu_present = 0; /* Keep modal input until the manager publishes the next frame. */
     fprintf(stderr, "OSD_MENU_DISMISS outside x=%.1f y=%.1f\n", x, y);
   }
 }
@@ -466,7 +515,9 @@ static void touch_down_cb(void *d, struct wl_touch *t, uint32_t serial,
                           uint32_t time, struct wl_surface *surf, int32_t id,
                           wl_fixed_t x, wl_fixed_t y) {
   (void)d; (void)t; (void)serial; (void)time; (void)surf; (void)id;
-  if (!menu_present) return;
+  if (!menu_present || touch_active) return;
+  touch_id = id;
+  touch_row = menu_row_at(wl_fixed_to_double(x), wl_fixed_to_double(y));
   touch_active = 1;
   touch_x = wl_fixed_to_double(x);
   touch_y = wl_fixed_to_double(y);
@@ -474,13 +525,15 @@ static void touch_down_cb(void *d, struct wl_touch *t, uint32_t serial,
 static void touch_up_cb(void *d, struct wl_touch *t, uint32_t serial,
                         uint32_t time, int32_t id) {
   (void)d; (void)t; (void)serial; (void)time; (void)id;
-  if (!touch_active) return;
+  if (!touch_active || id != touch_id) return;
   touch_active = 0;
+  if (touch_row != menu_row_at(touch_x, touch_y)) return;
   menu_activate(touch_x, touch_y);
 }
 static void touch_motion_cb(void *d, struct wl_touch *t, uint32_t time, int32_t id,
                             wl_fixed_t x, wl_fixed_t y) {
-  (void)d; (void)t; (void)time; (void)id;
+  (void)d; (void)t; (void)time;
+  if (!touch_active || id != touch_id) return;
   touch_x = wl_fixed_to_double(x); touch_y = wl_fixed_to_double(y);
 }
 static void touch_frame_cb(void *d, struct wl_touch *t) { (void)d; (void)t; }
@@ -570,65 +623,53 @@ int main(void) {
   char json[32768];
   int last_visible = 0;
   int last_interactive = -1;
-  double last_change = 0;
+  char boot[37] = "";
+  read_file("/proc/sys/kernel/random/boot_id", boot, sizeof boot);
   for (;;) {
     while (wl_display_prepare_read(display) != 0) {
       if (wl_display_dispatch_pending(display) < 0) return 0;
     }
     wl_display_flush(display);
     struct pollfd pf = { .fd = wl_display_get_fd(display), .events = POLLIN };
-    int pr = poll(&pf, 1, 150);
-    if (pr < 0) { wl_display_cancel_read(display); if (errno == EINTR) continue; return 0; }
-    if (pr == 0) {
-      wl_display_cancel_read(display);
-      read_file(OSD_FILE, json, sizeof json);
-      char kind[64] = ""; double ts = 0, idx = 0;
-      jstr(json, "kind", kind, sizeof kind);
-      jnum(json, "ts", &ts); jnum(json, "index", &idx);
-      char labs[MAX_ENTRIES][96];
-      int n = !strcmp(kind, "power-menu") ? labels(json, labs) : 0;
-      double age = time(NULL) - ts;
-      int visible;
-      if (!strcmp(kind, "power-menu")) visible = n > 0 || age < 7.0;
-      else if (!strcmp(kind, "boost-prompt")) visible = 1;   /* until answered */
-      else visible = strstr(json, "\"text\"") != NULL && age < 3.2;
-      double now = (double)time(NULL);
-      int changed = strcmp(json, last_draw) != 0;
-      if (changed) {
-        strncpy(last_draw, json, sizeof last_draw - 1);
-        last_draw[sizeof last_draw - 1] = 0;
-        shown_at = now;
-        last_change = now;
-      }
-      /* Redraw on a state change, on the first visible frame, and exactly once
-         when a toast expires (the transparent frame clears the old pixels). */
-      if (changed || (visible && now - last_change > .0 &&
-                      (!last_visible || !strcmp(kind, "power-menu"))) ||
-          (!visible && last_visible)) {
-        draw_osd(json);
-        {
-          int interactive = menu_present || prompt_present;
-          if (interactive != last_interactive) {
-            osd_input_region(interactive);
-            last_interactive = interactive;
-            fprintf(stderr, "OSD_INPUT interactive=%d prompt=%d rows=%d row_h=%.1f cols=%d rows_per_col=%d\n", interactive, prompt_present, menu_rows, menu_row_h, menu_cols, menu_rows_per_col);
-          }
-        }
-        last_visible = visible;
-      } else if (visible && (!strcmp(kind, "power-menu") || !strcmp(kind, "boost-prompt")) &&
-                 (n > 0 || !strcmp(kind, "boost-prompt"))) {
-        /* Keep the selected row current while hardware volume keys move it
-         * (power menu and the two-row boost confirmation alike). */
-        static double last_idx = -1;
-        if (idx != last_idx) { last_idx = idx; draw_osd(json);
-          int interactive = menu_present || prompt_present;
-          if (interactive != last_interactive) { osd_input_region(interactive); last_interactive = interactive; } }
-      }
-    } else if (pf.revents & POLLIN) {
+    int pr = poll(&pf, 1, 80);
+    if (pr > 0 && (pf.revents & POLLIN)) {
       if (wl_display_read_events(display) < 0) return 0;
       if (wl_display_dispatch_pending(display) < 0) return 0;
     } else {
       wl_display_cancel_read(display);
+      if (pr < 0 && errno == EINTR) continue;
+      if (pr != 0) return 0;
+    }
+
+    /* Process publications even during a continuous stream of input events. */
+    read_file(OSD_FILE, json, sizeof json);
+    char kind[64] = "";
+    double ts = 0;
+    jstr(json, "kind", kind, sizeof kind);
+    jnum(json, "ts", &ts);
+    double age = time(NULL) - ts;
+    int visible = 0;
+    if (!strcmp(kind, "power-menu") && strstr(json, "\"entries\"")) {
+      char owner[37] = "";
+      double pid = 0;
+      jstr(json, "boot", owner, sizeof owner);
+      jnum(json, "pid", &pid);
+      visible = *boot && !strcmp(owner, boot) && pid > 1 && pid <= INT32_MAX &&
+                kill((pid_t)pid, 0) == 0;
+    } else if (!strcmp(kind, "boost-prompt")) visible = 1;
+    else if (strstr(json, "\"text\""))
+      visible = age >= 0 && age < (!strcmp(kind, "power-menu") ? 7 : 3.2);
+    if (!visible) json[0] = 0;
+    if (configured && (visible != last_visible || strcmp(json, last_draw))) {
+      strcpy(last_draw, json);
+      last_visible = visible;
+      draw_osd(json);
+      int interactive = menu_present || prompt_present;
+      if (interactive != last_interactive) {
+        osd_input_region(interactive);
+        last_interactive = interactive;
+        fprintf(stderr, "OSD_INPUT interactive=%d rows=%d\n", interactive, menu_rows);
+      }
     }
   }
 }

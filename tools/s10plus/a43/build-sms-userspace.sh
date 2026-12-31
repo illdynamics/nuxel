@@ -24,9 +24,8 @@ mkdir -p "$OUT"
 
 RADIOD_DIR="$ROOT/tools/s10plus/s5000ap-05/src"
 PHONE_DATA="$ROOT/shell/nuxel-shell/nuxel-phone-data"
-COMMON="$ROOT/shell/nuxel-shell/nuxel-common"
-CFLAGS_BASE=(-O2 -Wall -Wextra -Werror -std=gnu11 -D_GNU_SOURCE
-             -I "$RADIOD_DIR" -I "$PHONE_DATA" -I "$COMMON")
+CFLAGS_BASE=(-O2 -Wall -Wextra -Werror -std=gnu11
+             -I "$RADIOD_DIR" -I "$PHONE_DATA")
 
 build() {
     local out="$1" pkgs="$2"; shift 2
@@ -37,17 +36,17 @@ build() {
     file "$OUT/$out"
 }
 
-build nuxel-radiod "libsystemd sqlite3" \
-    "$RADIOD_DIR/radiod.c" \
-    "$RADIOD_DIR/sms_service.c" "$RADIOD_DIR/sms_store.c" "$RADIOD_DIR/sms_pdu.c" \
-    "$RADIOD_DIR/fmt_sms.c" "$RADIOD_DIR/fmt_tx.c"
+# Use the production source list and real voice codecs. A partial SMS-only
+# link omits transport, calling, IMS and audio dependencies.
+echo "[sms-userspace] nuxel-radiod"
+bash "$RADIOD_DIR/../build-radiod.sh" "$OUT/nuxel-radiod"
+file "$OUT/nuxel-radiod"
 
 build nuxel-radio-bridge "gio-2.0 glib-2.0" \
     "$ROOT/services/nuxel-radio-bridge/nuxel-radio-bridge.c"
 
 build nuxel-messages "gtk4 libadwaita-1 json-glib-1.0" \
     "$ROOT/shell/nuxel-shell/nuxel-messages/main.c" \
-    "$PHONE_DATA/nuxel-phone-data.c" "$PHONE_DATA/nuxel-radio-client.c" \
-    "$COMMON/nuxel-topbar.c"
+    "$PHONE_DATA/nuxel-phone-data.c" "$PHONE_DATA/nuxel-radio-client.c"
 
 echo "[sms-userspace] built 3 binaries into $OUT"

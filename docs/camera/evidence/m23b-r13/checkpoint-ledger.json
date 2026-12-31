@@ -1,0 +1,47 @@
+{
+  "mission": "M23B R13",
+  "branch": "cs/pwn-cam-m23",
+  "entry_and_origin": "fb153e5d36df1e0e2e9bf35732805180cad408c8",
+  "boot": "88f0728b-1744-4c4e-bef5-2b2ae0afbc0d",
+  "runtime_manifest_commit": "a3ecd4c9",
+  "runtime_manifest_sha256": "8796a66a710ae889ba1915241cda7fcf330d6474b14c32738c0b1f91edc0b62d",
+  "verified_entries": 22,
+  "matrix": "../../mission23b-r13-final-acceptance.md",
+  "gates": {
+    "G1": "PASS",
+    "G2": "PASS",
+    "G3": "PASS",
+    "G4": "PASS",
+    "G5": "BLOCKED",
+    "G6": "BLOCKED"
+  },
+  "pending": [
+    "owner unlock and Default Keyring setup on handset",
+    "G5 normal-profile Chrome WebRTC matrix",
+    "G6 Chrome integration and post-test release"
+  ],
+  "MISSION_23B_NON_POWER_GATES_COMPLETE": "NO",
+  "matrix_checkpoint": "c605838b",
+  "exit": {
+    "checked_at": "2026-12-31T10:52:19+01:00",
+    "locked": true,
+    "timeout_ms": 300000,
+    "never": false,
+    "lock_after_off_ms": 5000,
+    "original_grant_and_state_matches": 6,
+    "torch": 0,
+    "role": "front_main",
+    "provider": 121433,
+    "restarts": 0,
+    "owner": 121436,
+    "source": 12055,
+    "peers": 0,
+    "csis_suspended": 4,
+    "streamoff_cet": "10:48:59",
+    "failed_units": 0,
+    "runtime_verified": 22,
+    "diagnostic_processes": 0,
+    "chrome_pre_capture_exit": 0,
+    "chrome_transient_unit": "timeout after cgroup emptied"
+  }
+}
