@@ -1,6 +1,6 @@
 {
   "schema": "nuxel.qualification-results.v1",
-  "generated_at": "2026-12-31T15:16:51.661667+00:00",
+  "generated_at": "2026-12-31T16:27:29.667228+00:00",
   "scope": "offline only; no handset execution",
   "tests": [
     {
@@ -194,12 +194,55 @@
       "check": "bash syntax",
       "passed": true,
       "stderr": ""
+    },
+    {
+      "path": "scripts/camera/nuxel_camera_caps.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/nuxel_camera_prefs.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/camera/nuxel_camera_switch.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/boot/nuxel-cpbootd-manifest-check.sh",
+      "check": "bash syntax + safety review",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/networking/nuxel-zerotier-trust.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/audio/nuxel-cs35.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": ""
+    },
+    {
+      "path": "scripts/gpu/nuxel-fb-snap.py",
+      "check": "python3 syntax + safety review",
+      "passed": true,
+      "stderr": ""
     }
   ],
   "summary": {
-    "total": 32,
-    "passed": 32,
+    "total": 39,
+    "passed": 39,
     "failed": 0,
-    "physical_qualification": false
+    "physical_qualification": false,
+    "scope": "offline only; no handset execution"
   }
 }

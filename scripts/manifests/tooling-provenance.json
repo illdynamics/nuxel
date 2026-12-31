@@ -451,6 +451,91 @@
       "original_permissions": "0o700",
       "classification": "reusable-engineering-tool",
       "near_duplicate_of": null
+    },
+    {
+      "path": "scripts/camera/nuxel_camera_caps.py",
+      "sha256": "baaa7af0699065a55eb9a1e344498e6c80e237120a847e385b9dddbd40ac7254",
+      "source_device": "nuxel-s10",
+      "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py",
+      "source_commit": null,
+      "collected_at": "2026-12-31T16:27:29.667228+00:00",
+      "original_permissions": "0o600",
+      "classification": "reusable-engineering-tool",
+      "near_duplicate_of": null,
+      "transformation": "verbatim-private-original-preserved"
+    },
+    {
+      "path": "scripts/camera/nuxel_camera_prefs.py",
+      "sha256": "d17d2c55505c3bae5b711f191aa315e6a4568744a46ec981fd62e36a8c3c1cd9",
+      "source_device": "nuxel-s10",
+      "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_prefs.py",
+      "source_commit": null,
+      "collected_at": "2026-12-31T16:27:29.667228+00:00",
+      "original_permissions": "0o600",
+      "classification": "reusable-engineering-tool",
+      "near_duplicate_of": null,
+      "transformation": "verbatim-private-original-preserved"
+    },
+    {
+      "path": "scripts/camera/nuxel_camera_switch.py",
+      "sha256": "f0f8386dfce55c7f9c34c9be4fc4786f84a2556f72ffb11fe2ab480d236760a9",
+      "source_device": "nuxel-s10",
+      "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_switch.py",
+      "source_commit": null,
+      "collected_at": "2026-12-31T16:27:29.667228+00:00",
+      "original_permissions": "0o600",
+      "classification": "reusable-engineering-tool",
+      "near_duplicate_of": null,
+      "transformation": "verbatim-private-original-preserved"
+    },
+    {
+      "path": "scripts/boot/nuxel-cpbootd-manifest-check.sh",
+      "sha256": "4219c018b220695367c69129e0d60ed6197805af0c04e1ca4b7bc13d9927b234",
+      "source_device": "nuxel-s10",
+      "source_path": "/usr/libexec/nuxel/nuxel-cpbootd-manifest-check.sh",
+      "source_commit": null,
+      "collected_at": "2026-12-31T16:27:29.667228+00:00",
+      "original_permissions": "0o600",
+      "classification": "reusable-engineering-tool",
+      "near_duplicate_of": null,
+      "transformation": "verbatim-private-original-preserved"
+    },
+    {
+      "path": "scripts/networking/nuxel-zerotier-trust.py",
+      "sha256": "dbf7c4b024b670a9311fabde2a438ee3569eaf526f69845e7542a738090f9a49",
+      "source_device": "nuxel-s10",
+      "source_path": "/usr/libexec/nuxel/nuxel-zerotier-trust.py",
+      "source_commit": null,
+      "collected_at": "2026-12-31T16:27:29.667228+00:00",
+      "original_permissions": "0o600",
+      "classification": "reusable-engineering-tool",
+      "near_duplicate_of": null,
+      "transformation": "verbatim_except_zerotier_dry_run_default"
+    },
+    {
+      "path": "scripts/audio/nuxel-cs35.py",
+      "sha256": "30865cb04d6985d36cd72deb8e0ea371729093efc40c359d6531f1c9bcbb8b78",
+      "source_device": "nuxel-s10",
+      "source_path": "/usr/local/bin/nuxel-cs35.py",
+      "source_commit": null,
+      "collected_at": "2026-12-31T16:27:29.667228+00:00",
+      "original_permissions": "0o600",
+      "classification": "reusable-engineering-tool",
+      "near_duplicate_of": null,
+      "transformation": "verbatim-private-original-preserved"
+    },
+    {
+      "path": "scripts/gpu/nuxel-fb-snap.py",
+      "sha256": "e04a16e87edc98950aa88aa81b6c98da5277648b4f20fafb140cdaa2c3455177",
+      "source_device": "nuxel-s10",
+      "source_path": "/usr/local/bin/nuxel-fb-snap.py",
+      "source_commit": null,
+      "collected_at": "2026-12-31T16:27:29.667228+00:00",
+      "original_permissions": "0o600",
+      "classification": "reusable-engineering-tool",
+      "near_duplicate_of": null,
+      "transformation": "verbatim-private-original-preserved"
     }
-  ]
+  ],
+  "generated_at": "2026-12-31T16:27:29.667228+00:00"
 }

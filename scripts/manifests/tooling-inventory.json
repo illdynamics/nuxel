@@ -1,8 +1,8 @@
 {
   "schema": "nuxel.tooling-inventory.v1",
-  "mission": "SCOOPAGEDDON-R1",
-  "generated_at": "2026-12-31T15:16:47.258921+00:00",
-  "scope": "bounded rescue; not universal",
+  "mission": "SCOOPAGEDDON-R1B",
+  "generated_at": "2026-12-31T16:27:29.667228+00:00",
+  "scope": "bounded rescue plus final handset source/config delta; not universal",
   "tools": [
     {
       "path": "scripts/fingerprint/a80-fingerprint-enroll",
@@ -454,11 +454,96 @@
       "physical_qualification": false,
       "safety_class": "reviewed-source; live actions require explicit device+confirmation",
       "status": "active"
+    },
+    {
+      "path": "scripts/camera/nuxel_camera_caps.py",
+      "category": "camera",
+      "size_bytes": 9316,
+      "sha256": "baaa7af0699065a55eb9a1e344498e6c80e237120a847e385b9dddbd40ac7254",
+      "kind": "py",
+      "verification": "offline-validated",
+      "physical_qualification": false,
+      "safety_class": "SAFE_OFFLINE_LIBRARY",
+      "status": "active",
+      "purpose": "Loads and validates the shared schema-v2 camera capability model used across native, GTK, PWA, and bridge camera implementations."
+    },
+    {
+      "path": "scripts/camera/nuxel_camera_prefs.py",
+      "category": "camera",
+      "size_bytes": 8734,
+      "sha256": "d17d2c55505c3bae5b711f191aa315e6a4568744a46ec981fd62e36a8c3c1cd9",
+      "kind": "py",
+      "verification": "offline-validated",
+      "physical_qualification": false,
+      "safety_class": "SAFE_LOCAL_STATE",
+      "status": "active",
+      "purpose": "Versioned per-role camera preference store with schema validation, invalid-state recovery, and atomic writes."
+    },
+    {
+      "path": "scripts/camera/nuxel_camera_switch.py",
+      "category": "camera",
+      "size_bytes": 25667,
+      "sha256": "f0f8386dfce55c7f9c34c9be4fc4786f84a2556f72ffb11fe2ab480d236760a9",
+      "kind": "py",
+      "verification": "offline-validated",
+      "physical_qualification": false,
+      "safety_class": "REVIEW_REQUIRED_HARDWARE_TRANSACTION",
+      "status": "active",
+      "purpose": "Seventeen-boundary transactional camera mode-switch state machine with deterministic rollback and injectable hardware doubles."
+    },
+    {
+      "path": "scripts/boot/nuxel-cpbootd-manifest-check.sh",
+      "category": "boot",
+      "size_bytes": 2022,
+      "sha256": "4219c018b220695367c69129e0d60ed6197805af0c04e1ca4b7bc13d9927b234",
+      "kind": "sh",
+      "verification": "offline-validated",
+      "physical_qualification": false,
+      "safety_class": "SAFE_READ_ONLY_DEFAULT",
+      "status": "active",
+      "purpose": "Read-only preflight that verifies a caller-supplied Stage-04 execution manifest digest before nuxel-cpbootd can be invoked."
+    },
+    {
+      "path": "scripts/networking/nuxel-zerotier-trust.py",
+      "category": "networking",
+      "size_bytes": 2683,
+      "sha256": "dbf7c4b024b670a9311fabde2a438ee3569eaf526f69845e7542a738090f9a49",
+      "kind": "py",
+      "verification": "offline-validated",
+      "physical_qualification": false,
+      "safety_class": "REVIEW_REQUIRED_SYSTEM_FIREWALL",
+      "status": "active",
+      "purpose": "Computes and applies narrowly scoped nftables Trust exceptions for authorized ZeroTier interfaces; dry-run by default, changes only with --apply."
+    },
+    {
+      "path": "scripts/audio/nuxel-cs35.py",
+      "category": "audio",
+      "size_bytes": 2162,
+      "sha256": "30865cb04d6985d36cd72deb8e0ea371729093efc40c359d6531f1c9bcbb8b78",
+      "kind": "py",
+      "verification": "offline-validated",
+      "physical_qualification": false,
+      "safety_class": "REVIEW_REQUIRED_HARDWARE_IO",
+      "status": "active",
+      "purpose": "CS35L40/41 I2C register diagnostic helper for reading and writing the audio codec; root and explicit target hardware required."
+    },
+    {
+      "path": "scripts/gpu/nuxel-fb-snap.py",
+      "category": "gpu",
+      "size_bytes": 1497,
+      "sha256": "e04a16e87edc98950aa88aa81b6c98da5277648b4f20fafb140cdaa2c3455177",
+      "kind": "py",
+      "verification": "offline-validated",
+      "physical_qualification": false,
+      "safety_class": "REVIEW_REQUIRED_HARDWARE_READ",
+      "status": "active",
+      "purpose": "Read-only framebuffer snapshot converter to PNG for offline GPU/display diagnosis; explicit source and output arguments."
     }
   ],
   "summary": {
-    "tools": 41,
+    "tools": 48,
     "device_collected_files": 163,
-    "device_collected_bytes": 2396236
+    "device_collected_bytes": 2396236,
+    "r1b_new_imports": 7
   }
 }

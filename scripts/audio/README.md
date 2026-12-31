@@ -1,14 +1,14 @@
-# Audio tools
+# Audio tooling
 
-Recovered and categorized Nuxel audio engineering material.
+Recovered audio diagnostics and source for USB-C, Bluetooth, 3.5 mm, earpiece,
+speaker, microphones, ALSA, PipeWire, WirePlumber, and call routing.
 
-Supported target: Galaxy S10+ beyond2lte/SM-G975F (primary, source-backed/physical identity verified); Galaxy S10 beyond1ltexx (secondary, source-backed only).
+## Tools
 
-## Safety
-Treat recovered scripts as untrusted engineering source. Inspect before use, select an explicit device, prefer dry-run/preflight, preserve backups, and require confirmation for any destructive or flashing operation. This mission only performed read-only extraction and offline validation.
+- `nuxel-audio-diag.sh` — read-oriented audio diagnostics; live commands require explicit device/context review.
+- `nuxel-cs35.py` — CS35L40/41 I2C codec register helper; `/dev/i2c-11`, root, and explicit target required. Writes are contained to explicit arguments but are hardware mutations; do not run during rescue.
+- Existing audio routing/session source is preserved from R1 and architecture modules.
 
 ## Verification
-See `scripts/manifests/tooling-inventory.json`, `tooling-provenance.json`, and `qualification-results.json`. Verification level is recorded per tool; no physical qualification is implied by local checks.
 
-## Limitations
-Directory scope is bounded by the staged rescue inventory. Device-specific proprietary binaries, secrets, protected storage, large images, and inaccessible vendor stages remain in the restricted local vault and are intentionally excluded from Git.
+Syntax and static review only. No ALSA/PipeWire/WirePlumber configuration change, service restart, or hardware audio transaction was executed.

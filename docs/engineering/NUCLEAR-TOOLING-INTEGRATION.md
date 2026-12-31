@@ -1,15 +1,24 @@
-# NUCLEAR tooling integration proposal
+# NUCLEAR release / integration opportunities
 
-## Reusable inputs
-Introduce a device profile object instead of hardcoded S10 paths: `device_id`, `codename`, `hardware`, `root_device`, `root_partuuid`, `serial policy`, `capability list`, and `safety class`. Primary profile: `beyond2lte` / `exynos9820`; secondary: `beyond1ltexx` / `exynos9820` (source-backed only).
+This catalog keeps three source classes separate so future autonomous agents can
+select the correct implementation instead of flattening newer and historical
+variants:
 
-## Proposed adapters
-1. **Boot discovery**: call `scripts/boot/inspection/` and emit a normalized boot report; keep Samsung vendor stages opaque and label evidence confidence.
-2. **Inventory**: use a read-only hardware/service probe with explicit allowlist and bounded output.
-3. **Kernel/DT**: make kernel config and DTS inspection profile-driven; compare checksums before any replacement.
-4. **Firmware requirements**: turn subsystem diagnostics into capability/package manifests, never into automatic flashing.
-5. **Qualification**: expose camera/audio/GNSS/NFC/GPU/power tests as isolated runners with dry-run, timeout, structured JSON, and explicit physical-qualification status.
-6. **Recovery/deployment**: preserve preflight, identity check, backup, rollback plan, and human confirmation as separate gates; NUXEL must not call destructive paths by default.
+1. **Production repository tools** under `scripts/camera`, `scripts/fingerprint`,
+   `scripts/gnss`, `scripts/nfc`, `scripts/audio`, `scripts/telephony`,
+   `scripts/gpu`, `scripts/sensors`, `scripts/networking`, `scripts/power`,
+   `scripts/diagnostics`, `scripts/qualification`, `scripts/maintenance`, and
+   `scripts/boot`.
+2. **Platform-specific host tools** under `scripts/fedora/` and
+   `scripts/nuxel-adb-flash-pack/` / `scripts/s10plus-debug-pack/`; Fedora
+   Linux, macOS host, and Samsung device assumptions are documented in their
+   local READMEs and provenance rows.
+3. **Historical private vaults** under `~/x/nuxel-scavenge-vault/`; raw
+   originals, old variants, and unsafe/unbounded helpers stay outside Git.
 
-## Non-goals
-Do not port unrelated devices, mutate the NUCLEAR repository, execute recovered tooling against handsets, or imply source-backed support is physically qualified. The integration contract is a proposal only; NUCLEAR changes are out of this mission.
+For a future NUCLEAR integration use these rules: inspect the provenance and
+safety class first; prefer exact SHA-256 matches; preserve source-backed
+hardware variants; never replace a qualified current main implementation with
+an archival copy; and route device-mutating or service-mutating helpers through
+explicit authorization, dry-run, backup, and rollback gates. VM material is
+preserved as historical documentation only and is out of scope for SCOOP01B.

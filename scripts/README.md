@@ -83,3 +83,33 @@ Primary: Galaxy S10+ (`beyond2lte`, SM-G975F). Secondary source-backed: Galaxy S
 
 ## Provenance and limitations
 Each tool's original device path, collection timestamp, SHA-256, and classification is in `scripts/manifests/`. Large binaries, raw partition images, EFS/RPMB/secure-storage contents, credentials, and vendor-opaque bootloader stages are intentionally kept out of Git. Collection was bounded and staged; universal handset completeness is not claimed.
+
+## R1B final handset delta additions
+
+The final bounded handset delta sweep added seven active source tools whose
+contents were unique against the R1 vault and current repository:
+
+- [`camera/nuxel_camera_caps.py`](camera/nuxel_camera_caps.py) — shared schema-v2
+  camera capability model loader.
+- [`camera/nuxel_camera_prefs.py`](camera/nuxel_camera_prefs.py) — versioned
+  per-role camera preference store.
+- [`camera/nuxel_camera_switch.py`](camera/nuxel_camera_switch.py) — seventeen
+  ordered camera switch boundaries with injectable hardware doubles.
+- [`boot/nuxel-cpbootd-manifest-check.sh`](boot/nuxel-cpbootd-manifest-check.sh)
+  — read-only manifest SHA-256 preflight.
+- [`networking/nuxel-zerotier-trust.py`](networking/nuxel-zerotier-trust.py) —
+  scoped ZeroTier nftables helper; dry-run by default.
+- [`audio/nuxel-cs35.py`](audio/nuxel-cs35.py) — CS35L40/41 I2C diagnostic
+  helper.
+- [`gpu/nuxel-fb-snap.py`](gpu/nuxel-fb-snap.py) — framebuffer snapshot to PNG.
+
+Every imported tool's source path, SHA-256, safety class, and verification
+record is in `scripts/manifests/tooling-provenance.json`,
+`scripts/manifests/tooling-inventory.json`, `scripts/tooling-manifest.tsv`, and
+`scripts/manifests/cross-source-rescue-manifest.json`.
+
+The Fedora archive was safely extracted into an isolated staging directory,
+reconciled 90/90 inventory rows, and preserved privately under
+`~/x/nuxel-scavenge-vault/fedora/` without overwriting originals. The original
+archive and staging directory are ignored and were not committed. VM
+reconstruction is out of scope for SCOOP01B.

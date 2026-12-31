@@ -1,14 +1,14 @@
-# Camera tools
+# Camera tooling
 
-Recovered and categorized Nuxel camera engineering material.
+Recovered camera source and qualification utilities spanning the S10+ five-sensor stack, CSI/ISP, RAW/expbuf/DMA-BUF paths, preview/recording, orientation, privacy gates, and M18–M24 engineering helpers.
 
-Supported target: Galaxy S10+ beyond2lte/SM-G975F (primary, source-backed/physical identity verified); Galaxy S10 beyond1ltexx (secondary, source-backed only).
+## Tools
 
-## Safety
-Treat recovered scripts as untrusted engineering source. Inspect before use, select an explicit device, prefer dry-run/preflight, preserve backups, and require confirmation for any destructive or flashing operation. This mission only performed read-only extraction and offline validation.
+- M21 helpers: `bench.sh`, `cpumeasure.sh`, `dump.sh`, `fivesensor.sh`, `lifecycle.sh`, `reconnect.sh`, `expbuf-egl.c`, `expbuf-probe.c`, `hashspeed.c`, `memcpyspeed.c`, `nuxel-tone-curve.h`.
+- M23B capture/evidence utilities: `ref2.py`, `ref3.py`, `ref4.py`, `refdemosaic.py`.
+- M24 shared capability/switch modules: `nuxel_camera_caps.py`, `nuxel_camera_prefs.py`, `nuxel_camera_switch.py` (source-only switch logic with injectable hardware doubles; physical qualification remains pending).
+- `install-camera-provider.sh` is a device-mutating deployment helper and must not be run during rescue.
 
-## Verification
-See `scripts/manifests/tooling-inventory.json`, `tooling-provenance.json`, and `qualification-results.json`. Verification level is recorded per tool; no physical qualification is implied by local checks.
+## Dependencies and safety
 
-## Limitations
-Directory scope is bounded by the staged rescue inventory. Device-specific proprietary binaries, secrets, protected storage, large images, and inaccessible vendor stages remain in the restricted local vault and are intentionally excluded from Git.
+Python 3, libc/DRM/EGL/V4L2 headers and a live beyond2lte device are required where applicable. No captured image or hardware execution was performed here; treat all hardware helpers as reviewed source requiring explicit target selection, permissions review, dry-run/preflight, and authorization before use.
