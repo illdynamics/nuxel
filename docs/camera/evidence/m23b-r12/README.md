@@ -281,3 +281,25 @@ R11 root daemon restart result does not qualify a UID 1000 daemon restart.
   decisions host/COSMIC yes and Snapshot no. Restored R8 grant/state
   timestamps after verifying only timestamps differed. Host native 5/5,
   GTK 9/9, wiring 7/7 and PWA 16/16.
+
+## G4 final clean exit · d892a4f2
+
+Same R11 Firefox RPM, UID 1000, fresh disposable default profile with
+no seed or preference changes. Normal Allow on 127.0.0.1:18743 after
+one hidden camera enumerated at 10:15:12. Same R9 harness and R12
+[loopback logging](serve.py) as above. Secure context true, one
+Nuxel-Camera. Direct, upright unmirrored WebRTC video after front source
+change. Both streams 1080×1920. Reused the permission and crash checks above.
+
+| Role / owner / source / peer | RAW sequence/hash | currentTime / presented | Decoded frame / SHA256 prefix |
+|---|---|---|---|
+| S5K4HA 48ab 113922 / 11279 / 11986 | 191/8e5c2e37 → 290/3d42591b | 3.093/69 → 7.179/164 | 45/e1c826fdabe4f334 → 142/4028c270a8d27960 |
+| S5K3J1 30a1 121436 / 12055 / 12061 | 6/1400a745 → 250/4987eb4c | 1.045/344 → 9.269/539 | 319/1f5941e241675ecb → 515/48cd77b544f30754 |
+
+Stop ended at 10:15:34 (13.856 s), guarded switch, Start, Stop ended
+10:15:48 (9.355 s). Same element retained cumulative presented count but
+time restarted, generation changed and pixels advanced. GUI close returned
+process status 0 at :50. STREAMOFF :53, no Firefox PID, zero links and
+four suspended receivers at :55. This resolves the earlier wrapper timeout
+for the browser shutdown row. Firefox callback mediaTime remains zero,
+HTMLMediaElement.currentTime demonstrates advancing playback.
