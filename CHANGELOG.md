@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## v1.0.0 — 2026-12-31
+
+The owner cleared release with suspend/resume and physical power-cycle qualification
+**DEFERRED_BY_OWNER**. No reboot or cold boot pass is claimed. Earlier release
+holds and test instructions below are historical.
+
+M18 orders the approved camera runtime, bounded recovery and provider at startup.
+M24A integrates permission checks, mirrored preview and saved media handling,
+exposure controls and transactional camera switching across native and web clients.
+M24B physical validation remains open. M12 remains deferred and hardware codecs
+remain outside camera qualification.
 
 - Order read-only EFS before CP and fingerprint startup and wait for ZeroTier address events. Retain main’s graphics stack. Defer the experimental boot handover and NFC kernel change.
 
