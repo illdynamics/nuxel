@@ -55,6 +55,7 @@ enum rtp_audio_route audio_call_current_route(const struct audio_call *a);
 bool audio_call_route_verified(const struct audio_call *a);
 void audio_call_cm_set_mute(void *user, bool mute);
 void audio_call_cm_set_codec(void *user, int wb);
+unsigned audio_call_volume(const struct audio_call *a);
 void audio_call_cm_set_volume(void *user, int percent);
 void audio_call_cm_set_ring(void *user, bool on);
 bool audio_call_cm_pull_mic(void *user, int16_t *pcm, size_t samples);

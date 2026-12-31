@@ -1012,7 +1012,7 @@ dialer_initiate_call(NuxelDialer *dialer)
         return;
     }
     if (getenv("NUXEL_DIALER_TRACE"))
-        g_message("[DialerProbe] initiate number=%s modem_ready=%d pending=%d", number, dialer->modem_ready, dialer->command_pending);
+        g_message("[DialerProbe] initiate modem_ready=%d pending=%d", dialer->modem_ready, dialer->command_pending);
     native_command(dialer, "Dial", g_variant_new("(s)", number), "call:initiate");
 }
 

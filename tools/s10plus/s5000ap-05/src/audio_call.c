@@ -1605,6 +1605,11 @@ void audio_call_cm_set_mute(void *user, bool mute)
     if (a) a->mute = mute;
 }
 
+unsigned audio_call_volume(const struct audio_call *a)
+{
+    return a ? atomic_load(&a->volume) : 0;
+}
+
 void audio_call_cm_set_volume(void *user, int percent)
 {
     struct audio_call *a = user;

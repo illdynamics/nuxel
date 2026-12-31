@@ -3410,8 +3410,9 @@ class NuxelBridgeService(dbus.service.Object):
             return json.dumps({'success': False, 'error': 'call volume rejected', 'level': level})
         # Match the route method: an acknowledgement alone is not a state.
         status = self._radio_call('GetVoiceStatus')
-        confirmed = isinstance(status, dict) and str(
-            status.get('audio_route_verified', '')).lower() == 'true'
+        confirmed = (isinstance(status, dict) and status.get('calls') == 'active'
+                     and status.get('audio_route_verified') == 'true'
+                     and status.get('audio_volume') == str(level))
         if not confirmed:
             return json.dumps({'success': False, 'error': 'verified call audio unavailable'})
         return json.dumps({'success': True, 'level': level})

@@ -60,7 +60,9 @@ RestrictRealtime=true
 LockPersonality=true
 MemoryDenyWriteExecute=true
 SystemCallArchitectures=native
-# Only the SIPC endpoints + boot status node (read) are reachable.
+# Call mixer and WDMA1 capture on beyondmadera. Playback remains on Pulse.
+DeviceAllow=/dev/snd/controlC0 rw
+DeviceAllow=/dev/snd/pcmC0D13c rw
 DeviceAllow=/dev/umts_ipc0 rw
 DeviceAllow=/dev/umts_rfs0 rw
 DeviceAllow=/dev/umts_boot0 r

@@ -253,7 +253,9 @@ def _run_mock_mobile_radio():
     _ = (radio, name)
 
 
-class DbusIntegrationTests(unittest.TestCase):
+class PrivateBuses(unittest.TestCase):
+    guarded = False
+
     @classmethod
     def setUpClass(cls):
         if not sys.platform.startswith("linux"):
@@ -297,6 +299,9 @@ class DbusIntegrationTests(unittest.TestCase):
                    cls.system_addr, "nl.nuxel.Radio1")
 
         bridge_env = os.environ.copy()
+        bridge_env.pop("NUXEL_EAR_TEST", None)
+        if cls.guarded:
+            bridge_env["NUXEL_EAR_TEST"] = "1"
         bridge_env["NUXEL_ROOT_BUS"] = cls.root_addr
         bridge_env["NUXEL_SYSTEM_BUS"] = cls.system_addr
         cls._spawn("radio-bridge", [str(cls.tmp_path / "nuxel-radio-bridge")],
@@ -424,6 +429,25 @@ class DbusIntegrationTests(unittest.TestCase):
                          result.stderr + "\n" + self._diagnostics())
         return result.stdout.strip()
 
+
+class GuardedBridgeTests(PrivateBuses):
+    guarded = True
+
+    def test_cli_cannot_originate_via_either_bridge(self):
+        for name, path, iface, method, args in (
+            ("nl.nuxel.Radio1Control", "/nl/nuxel/Radio1Control", "nl.nuxel.Radio1", "Dial", ("s", "1200")),
+            ("nl.nuxel.Radio1Control", "/nl/nuxel/Radio1Control", "nl.nuxel.Radio1", "DialWithId", ("s", "1200")),
+            ("org.ofono", "/nuxel0", "org.ofono.VoiceCallManager", "Dial", ("ss", "1200", "default")),
+        ):
+            result = self.call(self.system_addr, name, path, iface, method, *args)
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("Acoustic test guard", result.stderr)
+        idle = self.assert_call_ok(self.system_addr, "nl.nuxel.Radio1Bridge",
+                                   "/nl/nuxel/Radio1", "nl.nuxel.Radio1", "GetCalls")
+        self.assertEqual(idle, "a(ussb) 0")
+
+
+class DbusIntegrationTests(PrivateBuses):
     def test_radio_bridge_call_control_and_volume_contract(self):
         # Prove the mobile-only system-bus owner is really present, then make
         # sure full call/audio calls still reach the root-bus full vtable.

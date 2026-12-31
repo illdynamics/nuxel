@@ -7,7 +7,6 @@ import subprocess
 import sys
 import time
 import json
-from pathlib import Path
 
 OWNER_DECISION_SECONDS = 30
 GUI_APPS = ("nuxel-phone", "gnome-calls")
@@ -54,14 +53,15 @@ def matches_event(line, ident, round_no, route, candidate):
     return None
 
 def remote(args):
-    ssh = ["ssh", "-i", os.getenv("NUXEL_SSH_KEY", str(Path.home() / ".ssh/nuxel-tri-link_ed25519")),
-           "-o", "ConnectTimeout=8", "-o", "BatchMode=yes",
-           "-o", "StrictHostKeyChecking=yes",
-           os.getenv("NUXEL_SSH_USER", "root") + "@" + os.getenv("NUXEL_SSH_HOST", "10.11.12.99")]
+    ssh = ["ssh", "-o", "ConnectTimeout=5", "-o", "BatchMode=yes",
+           "-o", "StrictHostKeyChecking=yes", "nuxel-s10"]
     return subprocess.run(ssh + [shlex.join(args)], check=True, capture_output=True,
                           text=True, timeout=15).stdout.strip()
 
 def bus(method, *args):
+    if method not in {"GetVoiceStatus", "GetCalls", "AcceptanceBegin",
+                      "AcceptanceEnd", "HangupCallById"}:
+        raise ValueError("Method outside acceptance scope")
     endpoint = BUS
     if method in ("GetVoiceStatus", "GetCalls"):
         endpoint = ["busctl", "--system", "call", "nl.nuxel.Radio1Bridge",
@@ -72,9 +72,66 @@ def require_true(method, *args):
     if bus(method, *args) != "b true":
         raise RuntimeError(method + " did not return true")
 
+def check_receiver(app):
+    status = parse_status(bus("GetVoiceStatus"))
+    if (status.get("ear_guard") != "1200-only" or status.get("ear_origin") != app or
+            status.get("calls") != "active" or status.get("audio_route") != "earpiece" or
+            status.get("audio_route_verified") != "true" or status.get("audio_volume") != "20"):
+        return False
+    # Fresh independent readback. Never force a route, volume or PCM state.
+    remote(["bash", "-ec", """
+        test "$(cat /proc/asound/card0/id)" = beyondmadera
+        check() {
+            local result
+            result=$(amixer -c0 cget "name=$1")
+            test "$(sed -n 's/^ *: values=//p' <<<"$result")" = "$2"
+        }
+        check 'Left AMP Mute' 1
+        check 'Right AMP Mute' 0
+        check 'Left AMP Enable Switch' on
+        check 'Right AMP Enable Switch' off
+        check 'Left AMP PCM Gain' 4
+        check 'Left Digital PCM Volume' 789
+        check 'HPOUT1 Digital Switch' off,off
+        check 'HPOUT2 Digital Switch' off,off
+        check 'SPKDAT1 Digital Switch' on,on
+        check 'ABOX RDMA1_EN' 1
+        check 'ABOX NSRC0' 9
+        pcm=/proc/asound/card0/pcm1p/sub0/status
+        pointer() { awk '/^hw_ptr/ {print $NF}' "$pcm"; }
+        before=$(pointer)
+        sleep 0.25
+        test "$(pointer)" -gt "$before"
+    """])
+    return True
+
+
+def cleanup(ident, armed):
+    # A failed disarm must never prevent an attempted hangup. Do not touch
+    # an unrelated incoming or replacement call.
+    try:
+        if ident is not None:
+            calls = parse_calls(bus("GetCalls"), expected_number="1200")
+            if len(calls) == 1 and calls[0][0] == ident:
+                require_true("HangupCallById", "u", ident)
+            elif calls:
+                raise RuntimeError("Call changed")
+            for _ in range(10):
+                if not parse_calls(bus("GetCalls")) and parse_status(
+                        bus("GetVoiceStatus")).get("calls") == "idle":
+                    if remote(["bash", "-c", "if test ! -e /run/nuxel-radio/call-audio.state "
+                               "&& test ! -e /run/nuxel-call-audio.state; then echo cleared; fi"]) == "cleared":
+                        return
+                time.sleep(0.5)
+            raise RuntimeError("Teardown not confirmed")
+    finally:
+        if armed:
+            require_true("AcceptanceEnd")
+
+
 def main():
-    if len(sys.argv) not in (3, 4) or sys.argv[1] not in ("1", "2", "3") or sys.argv[2] not in ("speaker", "earpiece"):
-        print("usage: NUXEL_OWNER_PRESENT=1 acceptance-controller.sh 1|2|3 speaker|earpiece [candidate]", file=sys.stderr)
+    if len(sys.argv) not in (3, 4) or sys.argv[1] not in ("1", "2", "3") or sys.argv[2] != "earpiece":
+        print("usage: NUXEL_OWNER_PRESENT=1 acceptance-controller.sh 1|2|3 earpiece [candidate]", file=sys.stderr)
         return 2
     if os.getenv("NUXEL_OWNER_PRESENT") != "1":
         print("Owner must be present for acoustic acceptance.", file=sys.stderr)
@@ -85,16 +142,15 @@ def main():
         print("Invalid candidate token (max 48 characters).", file=sys.stderr)
         return 2
     app = os.getenv("NUXEL_ACCEPTANCE_APP", "")
-    if app and app not in GUI_APPS:
+    if app not in GUI_APPS:
         print("Invalid NUXEL_ACCEPTANCE_APP", file=sys.stderr)
         return 2
-    candidate = base + "-" + (app + "-" if app else "") + str(time.time_ns())
+    candidate = base + "-" + app + "-" + str(time.time_ns())
     if len(candidate) >= 80:
         print("Candidate including app and nonce is too long; use a short commit hash.", file=sys.stderr)
         return 2
     ident = None
     armed = False
-    dial_attempted = False
     result = "ERROR"
     try:
         status = parse_status(bus("GetVoiceStatus"))
@@ -102,12 +158,13 @@ def main():
             raise RuntimeError("IMS voice is not ready")
         if parse_calls(bus("GetCalls")):
             raise RuntimeError("Existing call: refusing to dial")
-        if app:
-            print("Owner/agent: open " + app + " in foreground and dial 1200 from its UI now. Do not select Speaker.", flush=True)
-        else:
-            dial_attempted = True
-            require_true("Dial", "s", "1200")
-        deadline = time.monotonic() + (90 if app else 40)
+        if status.get("ear_guard") != "1200-only" or status.get("calls") != "idle":
+            raise RuntimeError("Guard or idle state missing")
+        # A separate, owner-approved one-shot permit is required on the device.
+        # This observer never creates or refreshes one.
+        remote(["test", "-s", "/run/nuxel-radio/ear-allow"])
+        print("Use " + app + " in foreground for the approved 1200 call. Keep the phone away from your ear. Wait for the keypad prompt.", flush=True)
+        deadline = time.monotonic() + 90
         while time.monotonic() < deadline:
             calls = parse_calls(bus("GetCalls"), expected_number="1200")
             if len(calls) > 1 or (calls and calls[0][2]):
@@ -126,31 +183,35 @@ def main():
             time.sleep(1)
         else:
             raise RuntimeError("Timed out waiting for active call")
-        # GUI acceptance must prove the default; forcing it would mask a bug.
-        if not app:
-            require_true("SetAudioRoute", "s", route)
-        # Async media open may still be completing. Observe, never force a GUI default.
         route_deadline = time.monotonic() + 10
         while True:
-            status = parse_status(bus("GetVoiceStatus"))
-            if (status.get("audio_route") == route and status.get("calls") == "active"
-                    and status.get("audio_route_verified") == "true"):
+            if check_receiver(app):
                 break
             if time.monotonic() >= route_deadline:
                 raise RuntimeError("Active call route not confirmed")
             time.sleep(0.5)
+        if parse_calls(bus("GetCalls"), expected_number="1200") != [(ident, "active", False)]:
+            raise RuntimeError("Call changed before arming")
         require_true("AcceptanceBegin", "uuss", round_no, ident, route, candidate)
         armed = True
-        print("Owner: listen on " + route + "; press * for PASS or # for FAIL within 30 seconds; silence/timeout is not a PASS.", flush=True)
+        print("Press * only for clear top receiver and silent bottom speaker, or # for failure within 30 seconds.", flush=True)
         deadline = time.monotonic() + OWNER_DECISION_SECONDS
         result = "TIMEOUT"
         while True:
             # Final poll also accepts an on-time event delivered just after the
             # local deadline; radiod rejects decisions at/after its own 30 s limit.
-            lines = remote(["journalctl", "-u", "nuxel-radiod", "--no-pager", "-o", "cat", "--since=-5min"]).splitlines()
+            # journalctl --grep returns 1 for an empty match set. Filter on the
+            # handset with sed so an empty interval keeps the window open.
+            lines = remote(["bash", "-o", "pipefail", "-c",
+                            "journalctl -b -u nuxel-radiod --no-pager -o cat --since=-1min | "
+                            "sed -n '/owner_audio_acceptance/p'"]).splitlines()
             for line in lines:
                 decision = matches_event(line, ident, round_no, route, candidate)
                 if decision:
+                    if decision == "PASS" and (
+                            parse_calls(bus("GetCalls"), expected_number="1200") != [(ident, "active", False)]
+                            or not check_receiver(app)):
+                        raise RuntimeError("Receiver no longer verified")
                     result = decision
                     break
             if result != "TIMEOUT" or time.monotonic() >= deadline:
@@ -165,17 +226,7 @@ def main():
         result = "ERROR"
     finally:
         try:
-            if armed:
-                require_true("AcceptanceEnd")
-            if dial_attempted and ident is None:
-                if parse_calls(bus("GetCalls")):
-                    raise RuntimeError("Unidentified call after dial; inspect handset")
-            if ident is not None:
-                calls = parse_calls(bus("GetCalls"))
-                if len(calls) == 1 and calls[0][0] == ident and not calls[0][2]:
-                    require_true("HangupCallById", "u", ident)
-                elif any(c[0] == ident for c in calls):
-                    raise RuntimeError("Ambiguous cleanup: owner intervention required")
+            cleanup(ident, armed)
         except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
             print("Cleanup not confirmed; inspect handset before retry.", file=sys.stderr)
             result = "ERROR"

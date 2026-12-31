@@ -38,6 +38,7 @@
  *            $(pkg-config --libs gio-2.0)
  */
 #include <gio/gio.h>
+#include "ear-gui.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -308,6 +309,19 @@ handle_method_call(GDBusConnection *connection, const char *sender,
     if (method_is_sensitive(method_name) &&
         !caller_privileged(connection, sender, invocation))
         return;
+    if (g_getenv("NUXEL_EAR_TEST") &&
+        (!strcmp(method_name, "Dial") || !strcmp(method_name, "DialWithId") ||
+         !strcmp(method_name, "SendDtmf"))) {
+        const gchar *value;
+        g_variant_get(parameters, "(&s)", &value);
+        gboolean dtmf = !strcmp(method_name, "SendDtmf");
+        if ((!dtmf && (strcmp(method_name, "Dial") || strcmp(value, "1200"))) ||
+            !ear_gui_origin(invocation, TRUE)) {
+            g_dbus_method_invocation_return_dbus_error(invocation,
+                "nl.nuxel.Radio1.Error.AccessDenied", "Acoustic test guard");
+            return;
+        }
+    }
     /* Forward SYNCHRONOUSLY on the main loop: radiod's a{ss}/call replies are
      * small, and this keeps the method's life linked to this process's
      * lifetime (the previous async form could answer "connection closed"

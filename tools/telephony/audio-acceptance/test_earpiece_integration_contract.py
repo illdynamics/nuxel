@@ -240,8 +240,15 @@ class ApiAndServiceContractTests(unittest.TestCase):
             if method == "SetCallVolume":
                 return True
             if method == "GetVoiceStatus":
-                return {"audio_route_verified": "true", "audio_route": "earpiece"}
+                return {"audio_route_verified": "true", "audio_route": "earpiece",
+                        "calls": "active", "audio_volume": "72"}
             return {"success": False}
+        def wrong_volume(method, *args):
+            if method == "SetCallVolume":
+                return True
+            return {"audio_route_verified": "true", "calls": "active", "audio_volume": "20"}
+        svc._radio_call = wrong_volume
+        self.assertFalse(json.loads(svc.CallSetVolume("app", 72))["success"])
         svc._radio_call = ok_volume
         reply = json.loads(svc.CallSetVolume("app", 72))
         self.assertEqual(reply, {"success": True, "level": 72})

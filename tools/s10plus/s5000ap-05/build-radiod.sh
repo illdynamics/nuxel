@@ -92,7 +92,7 @@ if ! "$CC" "${SYSROOT_FLAGS[@]}" "${CFLAGS_BASE[@]}" \
  "$H/src/rfs_proto.c" "$H/src/rfs_respond.c" "$H/src/fmt_tx.c" \
  "$H/src/fmt_rx.c" "$H/src/data_session.c" "$H/src/mbim_tx.c" "$H/src/rfs_nv.c" "$H/src/efs_nv.c" "$H/src/nv_items.c" \
  "$H/src/fmt_sms.c" "$H/src/sms_pdu.c" "$H/src/sms_store.c" "$H/src/sms_service.c" \
- "$H/src/fmt_call.c" "$H/src/call_service.c" "$H/src/call_manager.c" "$H/src/ims_dialog.c" "$H/src/sdp.c" "$H/src/amr_codec.c" "$H/src/rtp_media.c" "$H/src/audio_call.c" "$H/src/cellular_link.c" "$H/src/mobile_data.c" \
+ "$H/src/fmt_call.c" "$H/src/call_service.c" "$H/src/call_manager.c" "$H/src/ims_dialog.c" "$H/src/sdp.c" "$H/src/amr_codec.c" "$H/src/rtp_media.c" "$H/src/pcm_codec.c" "$H/src/audio_call.c" "$H/src/cellular_link.c" "$H/src/mobile_data.c" \
  "$H/src/ims_pdn.c" "$H/src/ims_service.c" "$H/src/ims_init.c" \
  "$H/src/ims_iil.c" "$H/src/ims_iil_rx.c" "$H/src/iil_pdn.c" "$H/src/iil_auth.c" \
  "$H/src/ims_sdm.c" "$H/src/ims_msisdn.c" \

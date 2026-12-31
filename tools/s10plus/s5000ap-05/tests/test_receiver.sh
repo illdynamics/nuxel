@@ -78,7 +78,7 @@ C
 CC_BIN=${CC:-gcc}
 "$CC_BIN" -Wall -Wextra -Werror -std=gnu11 -Isrc -DNUXEL_AMR_STUB \
     -DNUXEL_RADIO_DIR='"."' -DNUXEL_CARD_ID='"card"' \
-    "$work/probe.c" src/rtp_media.c src/amr_codec.c -pthread -lm -o "$work/probe"
+    "$work/probe.c" src/rtp_media.c src/amr_codec.c src/pcm_codec.c -pthread -lm -o "$work/probe"
 cd "$work"
 echo beyondmadera >card
 unset NUXEL_CALL_DEFAULT_ROUTE

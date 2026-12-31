@@ -21,6 +21,7 @@
  */
 
 #include <gio/gio.h>
+#include "../nuxel-radio-bridge/ear-gui.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -391,6 +392,12 @@ vcm_dial(Bridge *b, GDBusMethodInvocation *inv, GVariant *params)
     const gchar *number, *hide;
     g_variant_get(params, "(&s&s)", &number, &hide);
     (void)hide;
+    if (g_getenv("NUXEL_EAR_TEST") &&
+        (strcmp(number, "1200") || !ear_gui_origin(inv, FALSE))) {
+        g_dbus_method_invocation_return_dbus_error(inv,
+            "org.ofono.Error.NotAllowed", "Acoustic test guard");
+        return;
+    }
     /* Atomic Dial-with-id: the native backend reports the exact created call
      * id, so this facade binds its object path to the real call without a
      * post-hoc GetCalls heuristic that could select a concurrent offer. */
@@ -475,6 +482,12 @@ vcm_send_tones(Bridge *b, GDBusMethodInvocation *inv, GVariant *params)
 {
     const gchar *tones;
     g_variant_get(params, "(&s)", &tones);
+    if (g_getenv("NUXEL_EAR_TEST") &&
+        (strlen(tones) != 1 || !ear_gui_origin(inv, FALSE))) {
+        g_dbus_method_invocation_return_dbus_error(inv,
+            "org.ofono.Error.NotAllowed", "Acoustic test guard");
+        return;
+    }
     GError *err = NULL;
     /* Forward each tone as a SendDtmf call (radiod sends one digit per call;
      * oFono SendTones sends a string). */
