@@ -1,3 +1,11 @@
+# BATTERYAGEDDON R2 • 31 December 2026
+
+Applied only the tracked access filter to the installed HTTP bridge, preserving unrelated live changes. The enabled nuxel-http-bridge service restarted successfully. Installed api.py SHA-256 is afc86dea332462eef43e41559e29b9e520e695fde82275ebb2bdfe73c4871a4a. The full file differs from main. The private backup retains the original b0f95af9 prefix. Restore the backup to /usr/lib/nuxel/nuxel-bridge/api.py and restart nuxel-http-bridge for rollback.
+
+Three authenticated GETs returned 200 before and after deployment. Journal entries fell from three to zero. A real 401 produced one entry in each window. Wi-Fi connected, radio, Wayland, audio and camera provider active, zero failed units. Four collector tests and one access test passed. Reboot persistence awaits M18B.
+
+The S10+ kernel builders enumerate patches/*.patch including 0037-nuxel-spi-clock-debug.patch. Activation requires a compatible qualified rebuild and flash, deferred by owner. No kernel changes on device. R1 estimates around 32,000 fewer messages/hour with both fixes. External power connected, discharge and endurance unmeasured. R1 observations below are historical.
+
 # BATTERYAGEDDON R1 • 31 December 2026
 
 **Hold for discharge testing and integrated telephony qualification.** Four unchanged 60 s diagnostics on live BEYOND2LTE rev 26, kernel 4.14.253-g73727632c863-dirty. No device writes, restarts, forced screen changes, suspend, flashing or reboot by this mission. BOOTAGEDDON-R7 held the lock during A and part of B. C and D showed no owner. No clearance for interrupting call qualification. The handset stayed externally powered throughout. A and D are comparable brightness observations only. SSH, other mission activity and uncontrolled user activity confound them.
