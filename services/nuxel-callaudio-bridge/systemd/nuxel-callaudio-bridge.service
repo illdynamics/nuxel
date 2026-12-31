@@ -5,6 +5,10 @@ Documentation=file:/usr/share/doc/nuxel/TELEPHONY.md
 After=nuxel-wayland.service nuxel-radiod.service nuxel-ofono-bridge.service
 Wants=dbus.service nuxel-radiod.service
 
+# The session explicitly starts us after creating the uid 1000 bus.
+# Phoc itself becomes active before the runtime directory even exists.
+ConditionPathExists=/run/user/1000/bus
+
 [Service]
 Type=simple
 ExecStart=/usr/bin/python3 /usr/libexec/nuxel/nuxel-callaudio-bridge.py

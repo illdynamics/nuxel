@@ -10,6 +10,10 @@ Wants=dbus.service nuxel-notifications.service
 After=dbus.service nuxel-notifications.service nuxel-audio-session.service
 Before=nuxel-portal.service
 
+# The session explicitly starts us after creating the uid 1000 bus.
+# Phoc itself becomes active before the runtime directory even exists.
+ConditionPathExists=/run/user/1000/bus
+
 [Service]
 Type=simple
 ExecStart=/usr/bin/python3 /usr/lib/nuxel/nuxel-consent/nuxel_consentd.py
