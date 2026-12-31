@@ -531,7 +531,7 @@ check("linear modifier is explicit in the offer", "DRM_FORMAT_MOD_LINEAR" in isp
 check("buffer count is bounded (no unbounded pool)",
       re.search(r"SPA_PARAM_BUFFERS_buffers,\s*SPA_POD_CHOICE_RANGE_Int\(gpu_dma \? 16 : 8, 2, gpu_dma \? 16 : 32\)", isp) is not None)
 check("add_buffer is bounded to the fixed pool",
-      "gpu_addbuf_idx++" in isp and "if (idx >= GPUBUF_N) return;" in isp
+      "gpu_addbuf_idx++" in isp and "if (idx >= GPUBUF_PW_N) return;" in isp
       and "if (idx >= 8) return;" in isp)
 check("producer keys frames by stream generation (producer restart drops stale)",
       "generation" in isp and "rawq[tail & (RAWQ_SLOTS - 1)].generation != generation" in isp)
