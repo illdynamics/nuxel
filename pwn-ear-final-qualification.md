@@ -1,5 +1,7 @@
 # Receiver finishing and inbound integration gates
 
+**2026-12-31** · [R6 physical evidence](docs/ear-r6/physical-qualification.md) · The ARM64 build, idle preflight and private file restore rehearsal passed. Live deployment, both GUI verdicts, network duplex and persistence remain open.
+
 Status: offline preparation only; no physical PASS implied. PR #132 remains draft.
 
 ## Preflight

@@ -1,5 +1,7 @@
 # Handset receiver qualification handoff
 
+**2026-12-31** · [R6 physical evidence](docs/ear-r6/physical-qualification.md) · The Fedora 43 candidate was built on the handset. The live speaker override remains in effect. No calls were placed.
+
 2026-12-27 · SM-G975F · beyond2lte rev 26 · offline candidate only
 
 Branch cs/pwn-ear-final started at bd7948c45c2d59e043657b34758a40065c68b234. Implementation 9ae567c99e5523ccf1b2572f54f8dc1bb106ac94. This handoff is a separate documentation commit.
