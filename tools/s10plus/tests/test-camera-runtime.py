@@ -43,6 +43,32 @@ class Runtime(unittest.TestCase):
             with self.assertRaises(ProcessLookupError):
                 os.kill(int(lease.read()), 0)
 
+    def test_shared_receiver_active_peer_survives_unbind(self):
+        driver = ROOT / 'drivers/s10-camera-v4l2'
+        src = (driver / 'exynos9820-csis.c').read_text()
+        self.assertIn('c->active_remote = next_active;', src)
+        binary = self.root / 'csis-route-index-test'
+        subprocess.run(['cc', '-std=c99', '-Wall', '-Wextra', '-Werror',
+                        '-I', str(driver), '-o', str(binary),
+                        str(ROOT / 'tools/s10plus/tests/test-csis-route-index.c')], check=True)
+        subprocess.run([str(binary)], check=True)
+
+    def test_runtime_rejects_stale_loaded_module(self):
+        old_module = runtime.MODULE
+        self.addCleanup(setattr, runtime, 'MODULE', old_module)
+        runtime.MODULE = self.root / 'sys_module'
+        note_path = runtime.MODULE / 'exynos9820_csis/notes/.note.gnu.build-id'
+        note_path.parent.mkdir(parents=True)
+        first = struct.pack('<III4s', 4, 20, 3, b'GNU\0') + bytes(range(20))
+        second = struct.pack('<III4s', 4, 20, 3, b'GNU\0') + bytes(range(1, 21))
+        installed = self.root / 'exynos9820-csis.ko'
+        installed.write_bytes(b'ELF-module' + first)
+        note_path.write_bytes(first)
+        runtime.verify_loaded_module_identity('exynos9820-csis', installed)
+        note_path.write_bytes(second)
+        with self.assertRaisesRegex(ValueError, 'loaded build ID differs'):
+            runtime.verify_loaded_module_identity('exynos9820-csis', installed)
+
     def test_render(self):
         root = self.root
         (root / 'model').write_bytes(runtime.MODEL)

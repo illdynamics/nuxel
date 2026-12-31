@@ -80,7 +80,7 @@ int main(int argc, char **argv){
 
     struct v4l2_requestbuffers rb={0}; rb.count=NB; rb.type=V4L2_BUF_TYPE_VIDEO_CAPTURE; rb.memory=V4L2_MEMORY_MMAP;
     if(ioctl(vfd,VIDIOC_REQBUFS,&rb)) die("REQBUFS");
-    void *maps[NB]; 
+    void *maps[NB];
     for(int i=0;i<NB;i++){ struct v4l2_buffer b={0}; b.type=V4L2_BUF_TYPE_VIDEO_CAPTURE; b.memory=V4L2_MEMORY_MMAP; b.index=i;
         if(ioctl(vfd,VIDIOC_QUERYBUF,&b)) die("QUERYBUF");
         maps[i]=mmap(NULL,b.length,PROT_READ|PROT_WRITE,MAP_SHARED,vfd,b.m.offset);

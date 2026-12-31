@@ -15,7 +15,7 @@ matrix = importlib.machinery.SourceFileLoader(
 ).load_module()
 
 
-def build():
+def build(live=None, evidence=None):
     modes = json.loads((ROOT / "docs/camera/mission22-capability-matrix.json").read_text())["modes"]
     ids = [m["id"] for m in modes]
     if len(ids) != 61 or len(set(ids)) != 61:
@@ -39,19 +39,75 @@ def build():
               for s in ("PASS_R5", "PARTIAL", "FAIL", "SOURCE_GATED")}
     if len(candidates) != 56 or sum(counts.values()) != 56:
         raise ValueError("candidate dispositions must total 56")
-    rows = [{"id": m["id"], "role": m["role"],
-             "primary_disposition": "BASELINE_PASS_R5" if m["id"] in baselines else statuses[m["id"]],
-             "historical_failed_subtest": m["id"] == "3M3-A06",
-             "gates_pending_live_identity_check": matrix.gates(m)} for m in modes]
-    return {"total_unique_modes": 61, "baselines": 5, "candidates": 56,
-            "candidate_counts": counts, "identity_verified": False, "modes": rows}
+    history = matrix.history()
+    if live is not None and not matrix.loaded_modules_match_files(live):
+        raise ValueError("loaded CIS/CSIS build IDs differ from installed module files")
+    physical = matrix.records(evidence) if evidence is not None else []
+    rows = []
+    verified_count = 0
+    missing_count = 0
+    reused_count = 0
+    for mode in modes:
+        mode_id = mode["id"]
+        required = matrix.gates(mode)
+        historical = history[mode_id]["raw_gates_claimed"]
+        if mode_id == "3M3-A06":
+            historical = [f"capture_{n}" for n in matrix.SHORT]
+        pending = [] if statuses[mode_id] == "SOURCE_GATED" else [g for g in required if g not in historical]
+        row = {"id": mode_id, "role": mode["role"],
+                     "primary_disposition": "BASELINE_PASS_R5" if mode_id in baselines else statuses[mode_id],
+                     "historical_failed_subtest": mode_id == "3M3-A06",
+                     "historical_raw_gates_conditional_on_live_identity": sorted(historical),
+                     "raw_gates_remaining_after_identity_match": pending}
+        if live is not None:
+            reused = set()
+            if matrix.r5_raw_matches(live):
+                reused.update(history[mode_id]["raw_gates_claimed"])
+            if mode_id == "3M3-A06" and matrix.module_hashes_match(live, matrix.R7_A06_HASHES):
+                reused.update(f"capture_{n}" for n in matrix.SHORT)
+            observed = {r["gate"] for r in physical
+                        if r.get("mode") == mode_id and r.get("pass") is True and
+                        r.get("gate") in required and matrix.same_artifacts(r.get("identity") or {}, live)}
+            complete = reused | observed
+            missing = [] if statuses[mode_id] == "SOURCE_GATED" else [g for g in required if g not in complete]
+            available = (statuses[mode_id] != "SOURCE_GATED" and matrix.gate_armed(mode) and
+                         (mode_id != "3M3-A06" or matrix.module_hashes_match(live, matrix.R7_A06_HASHES)))
+            row.update({"raw_gates_reused": sorted(reused), "raw_gates_physical_pass": sorted(observed),
+                        "raw_gates_missing_live": missing, "live_executable": available})
+            verified_count += len(complete & set(required))
+            reused_count += len(reused & set(required))
+            missing_count += len(missing)
+        rows.append(row)
+    result = {"total_unique_modes": 61, "baselines": 5, "candidates": 56,
+            "candidate_counts": counts, "identity_verified": False,
+            "historical_raw_subtests_conditional": sum(len(r["historical_raw_gates_conditional_on_live_identity"])
+                                                       for r in rows),
+            "raw_subtests_remaining_after_identity_match": sum(len(r["raw_gates_remaining_after_identity_match"])
+                                                            for r in rows),
+            "modes": rows}
+    if live is not None:
+        raw_complete = [row for row in rows if row["primary_disposition"] != "SOURCE_GATED" and
+                        not row["raw_gates_missing_live"]]
+        result.update({"identity_verified": True, "live_identity": {
+            "boot_id": live["boot_id"], "kernel": live["kernel"], "artifacts": live["artifacts"]},
+            "raw_subtests_verified_live": verified_count,
+            "raw_subtests_reused_live": reused_count,
+            "raw_subtests_missing_live": missing_count,
+            "raw_complete_modes_live": len(raw_complete),
+            "raw_complete_baselines_live": sum(row["primary_disposition"] == "BASELINE_PASS_R5"
+                                               for row in raw_complete),
+            "raw_complete_candidates_live": sum(row["primary_disposition"] != "BASELINE_PASS_R5"
+                                                for row in raw_complete)})
+    return result
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--output", type=Path)
+    ap.add_argument("--live", action="store_true", help="verify the running device and installed artifacts")
+    ap.add_argument("--evidence", type=Path, help="append-only physical JSONL records")
     args = ap.parse_args()
-    result = build()
+    result = build(matrix.snapshot() if args.live else None, args.evidence)
     data = json.dumps(result, separators=(",", ":"), sort_keys=True) + "\n" if args.output else json.dumps(result, indent=2, sort_keys=True) + "\n"
     if args.output:
         args.output.write_text(data)

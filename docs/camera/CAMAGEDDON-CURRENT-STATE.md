@@ -1,14 +1,16 @@
 # CAMAGEDDON — Authoritative Current State (single source of truth)
 
-**Last updated 2026-12-30. [M23B R10](mission23b-r10-final-acceptance.md) is incomplete.**
-The R10 entry record and R9 matrix supersede earlier camera results where retested.
+**2026-12-31 · [M23B R14](mission23b-r14-final-acceptance.md) passed all six non-power gates.** M18B power qualification remains pending. M12 is deferred.
 
-### Historical M22B R7 checkpoint
+### Historical M22B R11 checkpoint
 
-R7 source adds an opt-in GPU-to-MemFd path and a resumable RAW gate runner;
-neither has been deployed or physically qualified. Both known handset SSH
-endpoints timed out. The exact work, evidence limits and next executable
-actions are in `mission22b-r7-delta-ledger.md`. The MemFd 30 FPS guard remains.
+The M22B physical qualification is **complete on the preserved corrected R9D
+kernel** (`4.14.253-g73727632c863-dirty #2`, boot ID `cbfbe345-e691-4050-bc43-3ca294fb8821`,
+no reboot/flash/TWRP). All 457/457 RAW gates and 60/60 streamable modes are
+qualified (2L4-A00 is ENUM_ONLY by design), the 10-cycle + 60 s + 600 s
+CameraPWA recording matrix passed, and production configuration is restored.
+The 1080p60 recording path remains unavailable under the MemFd 30 FPS guard and
+MFC/FIMG2D remain DEFERRED_OUTSIDE_CAMAGEDDON. See `mission22b-r11-delta-ledger.md`.
 
 This is the single authoritative current-state document for the CAMAGEDDON
 camera programme. Historical mission ledgers (`pwn-cam-final-current-state.md`,

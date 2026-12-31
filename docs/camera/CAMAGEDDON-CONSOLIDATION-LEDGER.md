@@ -382,3 +382,26 @@ remains pending and M12 artistic calibration stays deferred.
 
 See the [R14 acceptance matrix](mission23b-r14-final-acceptance.md) and
 [physical handover](mission23b-physical-handover.md#m23b-r14--2026-12-31).
+
+## M22B R11 checkpoint — 2026-12-29 (FLASHBRAIN, final finisher)
+
+See [R11 delta ledger](mission22b-r11-delta-ledger.md). On the preserved corrected
+R9D kernel `4.14.253-g73727632c863-dirty #2` (boot ID `cbfbe345-e691-4050-bc43-3ca294fb8821`,
+no reboot, no flash, no TWRP) R11 closed every remaining inherited RAW gate:
+
+- Module-parameter blocker: `rear_main_60`/`maximum_modes` are `module_param(..., 0444)`
+  and copied into `modes[].stream_mode` only at probe. A clean reload
+  (`stop provider → rmmod exynos9820-csis,s5k-cis → modprobe s5k-cis rear_main_60=1
+  maximum_modes=1 → modprobe exynos9820-csis → start runtime/provider`) was used, never forced.
+- RAW **457/457** gates, **60/60** streamable modes fully qualified (2L4-A00 ENUM_ONLY excluded by design):
+  2L4-A01 `lens_transitions`; 4HA-A06 `cycles_20`,`immediate_restarts_10`,`transitions_30_60`,
+  `lens_transitions`; 3M3-A06 all seven gates with the exact R7 CIS/CSIS pair
+  (`4d3c3bc3`,`06833864`) — no reset/panic. 3M3-A07 requalified too.
+- Recording: bridge `--max-seconds` raised 300→bounded 900 (tracked + deployed
+  `fce59b43…`). 10/10 CameraPWA REST lifecycle cycles PASS; 60 s PASS; 600 s PASS
+  (599.61 s, 310 MB, VP8 1080p + Opus 48 kHz stereo, 0 decode errors, monotonic PTS).
+- Production restored: `rear_main_60=N maximum_modes=N`, baseline modules, five-camera
+  switch regression PASS, recording smoke PASS, Wi-Fi/ZeroTier/USB SSH active, no leak.
+- M22B completion: every mandatory gate closed; see the R11 ledger for the residual
+  out-of-scope items (1080p60 unavailable under the 30 fps guard; MFC/FIMG2D deferred;
+  2L4-A00 ENUM_ONLY by design).

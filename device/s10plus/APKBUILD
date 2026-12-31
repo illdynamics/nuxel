@@ -1,7 +1,7 @@
 # Maintainer: Nuxel Project <nuxel@nuxel.org>
 #
 # Nuxel device package — Samsung Galaxy S10+ (SM-G975F, Exynos 9820)
-# Codename: beyond2lte   |   Device key: s10plus
+# Codename: beyond2lte   |   Device key: beyond2lte
 #
 # Verified hardware facts only (see phones/s10plus/s10plus-requirements.md §4). Nothing is
 # copied from any other device package. Camera and sensor
@@ -14,7 +14,7 @@
 # shellcheck shell=bash
 # shellcheck disable=SC2034,SC2148,SC2154
 pkgname="device-samsung-beyond2lte"
-pkgver="0.9.90-beta"
+pkgver="0.9.92-beta"
 pkgrel="0"
 pkgdesc="Samsung Galaxy S10+ (beyond2lte, Exynos 9820) — Nuxel Phone OS"
 url="https://nuxel.org"
@@ -144,7 +144,7 @@ install_initfs() {
 
 	cat > "$_dest/initramfs-s10plus.conf" <<'INITFS'
 # Nuxel initramfs config — Samsung Galaxy S10+ (beyond2lte)
-NUXEL_DEVICE=s10plus
+NUXEL_DEVICE=beyond2lte
 NUXEL_INITRAMFS_SOURCE=../boot/initramfs
 NUXEL_BOOT_IMAGE=legacy-v1-page-2048
 NUXEL_FLASH_METHOD=twrp-adb

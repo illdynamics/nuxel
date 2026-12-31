@@ -900,3 +900,25 @@ See [R6 delta ledger](mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is 
   remaining after idle. The native recorder source and PWA helper/API were
   updated with exact hashes in the R7 ledger. This is a short application-path
   probe, not a 60 s/600 s or 1080p60 recording qualification.
+
+## M22B R11 completion — 2026-12-29 (FLASHBRAIN)
+
+See [R11 delta ledger](mission22b-r11-delta-ledger.md) for the full delta. On the
+preserved corrected R9D kernel `4.14.253-g73727632c863-dirty #2` (boot ID
+`cbfbe345-e691-4050-bc43-3ca294fb8821`, no reboot/flash/TWRP):
+
+- **RAW 457/457 gates, 60/60 streamable modes fully qualified.** The module
+  parameters `rear_main_60`/`maximum_modes` are `0444` and read only at probe;
+  a clean module reload armed them. Closed: 2L4-A01 `lens_transitions`; 4HA-A06
+  four lifecycle gates; 3M3-A06 seven gates with the exact R7 CIS/CSIS pair
+  (`4d3c3bc3`,`06833864`, no reset/panic). 3M3-A07 requalified.
+- **Recording matrix PASS**: 10/10 CameraPWA REST lifecycle cycles; 60 s (two
+  clean runs) and 600 s (599.61 s, 310 MB) VP8 1920x1080 + Opus 48 kHz stereo
+  WebM, 0 decode errors, monotonic PTS, provider restored each time. Bridge
+  `--max-seconds` raised 300→bounded 900.
+- **Production restored**: `rear_main_60=N maximum_modes=N`, baseline module
+  hashes, five-camera switch regression PASS, recording smoke PASS, Wi-Fi/
+  ZeroTier/USB SSH active, `camlinks=0`, `csis_active=0`, no CMA leak.
+- Residual, out-of-scope by design: 2L4-A00 ENUM_ONLY (§39 stock conflict);
+  1080p60 recording unavailable under the MemFd 30 FPS guard; MFC/FIMG2D
+  DEFERRED_OUTSIDE_CAMAGEDDON.

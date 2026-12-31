@@ -65,9 +65,20 @@ class Tests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             old, new = Path(d)/'old', Path(d)/'new'
             old.write_text('CONFIG_VIDEO_EXYNOS_FIMC_IS2=y\nCONFIG_OTHER=y\n')
-            new.write_text(old.read_text()+''.join(f'CONFIG_{k}={v}\n' for k,v in stage.REQUIRED.items()))
+            new.write_text('CONFIG_VIDEO_EXYNOS_FIMC_IS2=n\nCONFIG_OF_OVERLAY=y\nCONFIG_OTHER=y\n'+
+                           ''.join(f'CONFIG_{k}={v}\n' for k,v in stage.REQUIRED.items()))
             stage.verify_config(old, new)
             good = new.read_text()
+            new.write_text(good.replace('CONFIG_VIDEO_EXYNOS_FIMC_IS2=n',
+                                        'CONFIG_VIDEO_EXYNOS_FIMC_IS2=y'))
+            with self.assertRaises(ValueError):
+                stage.verify_config(old, new)
+            new.write_text(good.replace('CONFIG_OF_OVERLAY=y', 'CONFIG_OF_OVERLAY=n'))
+            with self.assertRaises(ValueError):
+                stage.verify_config(old, new)
+            new.write_text(good + 'CONFIG_SND_EXYNOS_USB_AUDIO=y\n')
+            with self.assertRaises(ValueError):
+                stage.verify_config(old, new)
             new.write_text(good.replace('CONFIG_MUX_GPIO=m', '# CONFIG_MUX_GPIO is not set'))
             with self.assertRaises(ValueError):
                 stage.verify_config(old, new)

@@ -105,7 +105,8 @@ def main(argv=None):
     donor = Path(a.donor).read_bytes()
     if donor[:8] != MAGIC:
         raise SystemExit("donor is not an Android boot image")
-    if b"nuxel.device=s10plus" not in donor[64:576]:
+    devices = [arg for arg in donor[64:576].split(b"\0", 1)[0].split() if arg.startswith(b"nuxel.device=")]
+    if devices not in ([b"nuxel.device=beyond2lte"], [b"nuxel.device=s10plus"]):
         raise SystemExit("donor is not a Nuxel S10+ boot image")
     kstart, rstart, rlen, ramdisk, dtb_at = locate(donor)
     (klen0, kaddr, rlen0, raddr) = struct.unpack_from("<IIII", donor, 8)
