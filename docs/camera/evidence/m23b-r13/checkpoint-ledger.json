@@ -1,0 +1,20 @@
+{
+  "mission": "M23B R13",
+  "branch": "cs/pwn-cam-m23",
+  "entry_and_origin": "fb153e5d36df1e0e2e9bf35732805180cad408c8",
+  "boot": "88f0728b-1744-4c4e-bef5-2b2ae0afbc0d",
+  "runtime_manifest_commit": "a3ecd4c9",
+  "runtime_manifest_sha256": "8796a66a710ae889ba1915241cda7fcf330d6474b14c32738c0b1f91edc0b62d",
+  "verified_entries": 22,
+  "matrix": "../../mission23b-r13-final-acceptance.md",
+  "gates": {
+    "G1": "PASS",
+    "G2": "PASS",
+    "G3": "PASS",
+    "G4": "PASS",
+    "G5": "BLOCKED",
+    "G6": "BLOCKED"
+  },
+  "pending": ["owner keyring setup", "Chrome WebRTC", "exit verification and restoration"],
+  "MISSION_23B_NON_POWER_GATES_COMPLETE": "NO"
+}

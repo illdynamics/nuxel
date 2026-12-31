@@ -592,3 +592,9 @@ R9 supersedes the R8 gate summary. Front auxiliary remains the production label.
 | 6 Regression | BLOCKED | C 50edb1f3 five physical roles and f8da3bca front captures. Native and browser rows open. |
 
 See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).
+
+## M23B R13 · 2026-12-31
+
+The [R13 matrix](mission23b-r13-final-acceptance.md) supersedes the R9
+summary. It consolidates the R12 correction and application evidence,
+the verified runtime manifest and the remaining browser dependency.
