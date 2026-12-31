@@ -240,8 +240,15 @@ static void call_audio_state_clear(void)
     }
     fclose(f);
     if (pid == (long)getpid()) {
-        if (internal_card()) route_restore_multimedia();
+        /* Remove telephony ownership first, then ask the single route owner
+         * to restore the multimedia crossbar/amp gates.  This is synchronous
+         * so media restoration is attempted immediately on hangup rather than
+         * waiting for a timer or a later unrelated health pass. */
         unlink(NUXEL_CALL_AUDIO_STATE);
+        if (internal_card()) {
+            route_restore_multimedia();
+            (void)system("/usr/lib/nuxel/nuxel-audio-route.sh >/dev/null 2>&1");
+        }
     }
 }
 
@@ -2411,6 +2418,10 @@ bool audio_call_cm_open(void *user)
      * workers; it lets a subsequent call recover after one audio failure. */
     a->io_stop = false;
 #endif
+    /* Claim the audio route before the asynchronous PipeWire/ALSA open runs,
+     * otherwise the periodic multimedia health pass can unmute the bottom
+     * speaker between the call's route write and the open worker completing. */
+    if (!loopback_mode) (void)call_audio_state_mark("switching");
     /* (Re)open the call media streams now (call start), not at daemon boot.
      * The open is ASYNCHRONOUS: the Pulse/PipeWire connect can take a couple
      * of seconds, and doing it synchronously on Dial stalled the radio loop

@@ -49,6 +49,7 @@
 #define RING_PLAYER "/usr/bin/pw-play"
 #define RING_WORKER "/usr/libexec/nuxel/nuxel-incoming-call-watch"
 #define PHONE_PRESENTER "/usr/libexec/nuxel/nuxel-present-incoming-phone"
+#define LOCK_STATE "/run/nuxel/security/lock-state.json"
 
 #define RING_FREQ_HZ  425.0
 #define RING_AMP      6000
@@ -77,6 +78,7 @@ typedef struct {
     guint presentation_generation;
     GPid presentation_pid;
     gint64 presentation_retry_at;
+    gboolean locked_presentation;
     gboolean reconcile_inflight;
     gboolean reconcile_again;
     guint radio_generation;
@@ -315,12 +317,38 @@ static void presentation_done(GPid pid, gint status, gpointer user)
     g_spawn_close_pid(pid);
 }
 
+static gboolean confirmed_locked(void)
+{
+    gchar *text = NULL;
+    gsize len = 0;
+    if (!g_file_get_contents(LOCK_STATE, &text, &len, NULL)) return FALSE;
+    gboolean locked = FALSE;
+    const char *p = strstr(text, "\"locked\"");
+    if (p) {
+        p += 8;
+        while (*p == ' ' || *p == '\t') p++;
+        if (*p == ':') {
+            p++;
+            while (*p == ' ' || *p == '\t') p++;
+            locked = g_str_has_prefix(p, "true");
+        }
+    }
+    g_free(text);
+    return locked;
+}
+
 static void present_offer(void)
 {
+    /* The native Phone is the sole presenter.  When locked, pass the
+     * explicit wake-only mode so the helper can wake the locked surface
+     * without minting a launcher token or opening the native app; the helper
+     * remains fail-closed on unknown lock state. */
     if (!W.offer_id || W.presented_id == W.offer_id || W.presentation_pid ||
         g_get_monotonic_time() < W.presentation_retry_at) return;
+    W.locked_presentation = confirmed_locked();
     gchar *id = g_strdup_printf("%u", W.offer_id);
-    gchar *argv[] = { PHONE_PRESENTER, id, NULL };
+    gchar *argv[] = { PHONE_PRESENTER, id,
+        W.locked_presentation ? "--wake-only" : "--allow-launch", NULL };
     GError *error = NULL;
     W.presentation_id = W.offer_id;
     W.presentation_generation = W.radio_generation;
@@ -421,6 +449,7 @@ static void reset_radio_generation(void)
     W.reconcile_again = FALSE;
     W.offer_id = W.presented_id = 0;
     W.presentation_retry_at = 0;
+    W.locked_presentation = FALSE;
     ring_stop();
     notify_clear();
     W.call_active = FALSE;

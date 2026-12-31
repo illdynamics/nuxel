@@ -302,7 +302,7 @@ handle_method_call(GDBusConnection *connection, const char *sender,
                 method_name, sender ? sender : "-");
     fflush(stderr);
     /* Resolve the bus that actually owns Radio1 right now.  The root session
-     * vtable is authoritative for every IMES/SMS/call method.  The system-bus
+     * vtable is authoritative for every IMS/SMS/call method.  The system-bus
      * owner is the mobile-only fallback and is never used for call controls. */
     gboolean mobile = !strcmp(method_name, "GetSimState") ||
         !strcmp(method_name, "GetDataSessionState") ||

@@ -736,8 +736,15 @@ bool ims_sip_header(const void *msg,size_t n,const char *name,char *out,size_t c
 {
     size_t len=0;const uint8_t *v=ragain_header(msg,n,name,&len);
     if (!v || !len || len>=cap) return false;
-    for(size_t i=0;i<len;i++) if(v[i]<32 && v[i]!='\t') return false;
-    memcpy(out,v,len);out[len]=0;return true;
+    /* A header value inside the request body may be terminated by a
+     * whitespace/CR/LF boundary; stop at the first line break. */
+    size_t vlen = 0;
+    while (vlen < len && v[vlen] != '\r' && v[vlen] != '\n') {
+        if (v[vlen] < 32 && v[vlen] != '\t') return false;
+        vlen++;
+    }
+    if (!vlen) return false;
+    memcpy(out,v,vlen);out[vlen]=0;return true;
 }
 /* Parse the leading sequence number of a "CSeq: <n> <METHOD>" value. */
 static bool sip_cseq_number(const char *v,unsigned *out)
@@ -1315,8 +1322,19 @@ static bool echo_request_headers(struct buf *r, const struct ims_sip_vreq *q,
             if (ims_sip_addr_tag(val, existing, sizeof existing)) {
                 if (!addn(r, p, (size_t)(nl + 1 - p))) return false;
             } else if (to_tag && to_tag[0]) {
-                int k = snprintf(to, sizeof to, "To: %s;tag=%s\r\n", val, to_tag);
-                if (k < 0 || (size_t)k >= sizeof to) return false;
+                /* The incoming To is a bare URI (the local tag is ours), so
+                 * append the tag at the URI/address end per RFC 3261. */
+                const char *end = val + vl;
+                while (end > val && (end[-1] == ' ' || end[-1] == '\t')) end--;
+                if (strchr(val, '<') && end > val && end[-1] == '>') {
+                    int k = snprintf(to, sizeof to, "To: %.*s;tag=%s\r\n",
+                                     (int)(end - val), val, to_tag);
+                    if (k < 0 || (size_t)k >= sizeof to) return false;
+                } else {
+                    int k = snprintf(to, sizeof to, "To: %.*s;tag=%s\r\n",
+                                     (int)(end - val), val, to_tag);
+                    if (k < 0 || (size_t)k >= sizeof to) return false;
+                }
                 if (!add(r, to)) return false;
             } else if (!addn(r, p, (size_t)(nl + 1 - p))) {
                 return false;

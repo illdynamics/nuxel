@@ -1163,11 +1163,14 @@ bool ims_dialog_answer(struct ims_dialog_engine *E0, unsigned handle,
         d->invite_tx->state != IMS_TX_PROCEEDING) return false;
     /* If the media owner prepared an answer during the INVITE dispatch it is
      * already on the dialog; an explicit body here overrides it. */
-    if (!sdp_answer && d->answer_len) {
-        incoming_answer(E, d, d->answer_body, d->answer_len);
-        return true;
-    }
-    incoming_answer(E, d, sdp_answer, sdp_len);
+    /* During INVITE dispatch the media callback stores the selected answer
+     * in d->answer; the caller can answer either with no explicit body or
+     * with that exact body.  Accept both without emitting a duplicate 200. */
+    const void *body = NULL; size_t body_len = 0;
+    if (sdp_answer && sdp_len) { body = sdp_answer; body_len = sdp_len; }
+    else if (d->answer_len) { body = d->answer_body; body_len = d->answer_len; }
+    else return false;
+    incoming_answer(E, d, body, body_len);
     return true;
 }
 

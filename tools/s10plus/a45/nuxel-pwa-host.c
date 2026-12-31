@@ -2307,6 +2307,84 @@ static gboolean trusted_local_uri(const char *uri, const char *origin) {
   return c == 0 || c == '/' || c == '?' || c == '#';
 }
 
+/* Restricted lockscreen call controls.  Only fixed verbs cross this API;
+ * the system-bus controller performs the kernel-verified UID check and the
+ * Dialer/bridge remains the authority for caller data.  No numbers or names
+ * are read, returned or logged here. */
+typedef struct { WebKitWebView *view; char *id; char *verb; guint id_arg; } LockCallRequest;
+static void lock_call_finish(LockCallRequest *r, int ok, const char *payload) {
+  host_reply(r->view, r->id, ok, payload);
+  g_object_unref(r->view); g_free(r->id); g_free(r->verb); g_free(r);
+}
+static void lock_call_result(GObject *src, GAsyncResult *res, gpointer data) {
+  LockCallRequest *r = data; GError *e = NULL;
+  GVariant *v = g_dbus_connection_call_finish(G_DBUS_CONNECTION(src), res, &e);
+  if (!v) { g_clear_error(&e); lock_call_finish(r, 0, "{\"success\":false,\"error\":\"radio_unavailable\"}"); return; }
+  const char *requested = !strcmp(r->verb, "status") ? "GetCalls" :
+      !strcmp(r->verb, "answer") ? "AnswerCallById" :
+      !strcmp(r->verb, "hangup") ? "HangupCallById" : NULL;
+  if (!requested || !strcmp(requested, "GetCalls")) {
+    GVariant *arr = NULL; g_variant_get(v, "(a(ussb))", &arr);
+    GVariantIter it; g_variant_iter_init(&it, arr);
+    guint id; const char *state, *who; gboolean incoming;
+    GString *out = g_string_new("{\"success\":true,\"calls\":[");
+    int n = 0;
+    while (g_variant_iter_loop(&it, "(u&s&sb)", &id, &state, &who, &incoming)) {
+      static const char *const keep[] = {
+        "incoming", "ringing", "dialing", "alerting", "active", "held",
+        "connecting", "outgoing", "proceeding", "disconnecting", "waiting"
+      };
+      gboolean allowed = FALSE;
+      for (size_t k = 0; k < G_N_ELEMENTS(keep); k++)
+        if (!strcmp(state, keep[k])) { allowed = TRUE; break; }
+      if (allowed) {
+        char *escaped = g_strescape(state, NULL);
+        g_string_append_printf(out, "%s{\"id\":%u,\"state\":\"%s\",\"incoming\":%s}",
+          n++ ? "," : "", id, escaped, incoming ? "true" : "false");
+        g_free(escaped);
+      }
+    }
+    g_string_append(out, "]}"); g_variant_unref(arr); g_variant_unref(v);
+    if (!requested) {
+      lock_call_finish(r, 0, "{\"success\":false,\"error\":\"unsupported_control\"}");
+      g_string_free(out, TRUE); return;
+    }
+    lock_call_finish(r, 1, out->str); g_string_free(out, TRUE); return;
+  }
+  gboolean ok = FALSE; g_variant_get(v, "(b)", &ok); g_variant_unref(v);
+  lock_call_finish(r, ok ? 1 : 0, ok ? "{\"success\":true}" :
+                   "{\"success\":false,\"error\":\"control_unavailable\"}");
+}
+static void lock_call_bus(GObject *src, GAsyncResult *res, gpointer data) {
+  (void)src; LockCallRequest *r = data; GError *e = NULL;
+  GDBusConnection *bus = g_bus_get_finish(res, &e);
+  if (!bus) { g_clear_error(&e); lock_call_finish(r, 0, "{\"success\":false,\"error\":\"bus_unavailable\"}"); return; }
+  const char *method = !strcmp(r->verb, "status") ? "GetCalls" :
+      !strcmp(r->verb, "answer") ? "AnswerCallById" :
+      !strcmp(r->verb, "hangup") ? "HangupCallById" : NULL;
+  if (!method) { g_object_unref(bus); lock_call_finish(r, 0, "{\"success\":false,\"error\":\"unsupported_control\"}"); return; }
+  GVariant *args = !strcmp(r->verb, "status") ? NULL : g_variant_new("(u)", r->id_arg);
+  g_dbus_connection_call(bus, "nl.nuxel.Radio1Control", "/nl/nuxel/Radio1Control",
+      "nl.nuxel.Radio1", method, args,
+      !strcmp(r->verb, "status") ? G_VARIANT_TYPE("(a(ussb))") : G_VARIANT_TYPE("(b)"),
+      G_DBUS_CALL_FLAGS_NO_AUTO_START, 3000, NULL, lock_call_result, r);
+  g_object_unref(bus);
+}
+
+static void lock_call_request(WebKitWebView *view, const char *id, const char *verb,
+                              guint call_id) {
+  /* Only the main launcher view owning the locked surface may call this.
+   * There is no follow-up launch or URI operation. */
+  if (!view || view != g_main_view) return;
+  if (!id || !*id || strlen(id) > 15 || strspn(id, "0123456789") != strlen(id)) return;
+  if (!verb || strcmp(verb, "status") && strcmp(verb, "answer") && strcmp(verb, "hangup")) return;
+  if (strcmp(verb, "status") && strcmp(verb, "hangup") && !call_id) return;
+  LockCallRequest *r = g_new0(LockCallRequest, 1);
+  r->view = g_object_ref(view); r->id = g_strdup(id); r->verb = g_strdup(verb);
+  r->id_arg = call_id;
+  g_bus_get(G_BUS_TYPE_SYSTEM, NULL, lock_call_bus, r);
+}
+
 static void on_host_message(WebKitUserContentManager *m, WebKitJavascriptResult *r, gpointer d) {
   (void)m;
   WebKitWebView *v = WEBKIT_WEB_VIEW(d);
@@ -2317,6 +2395,14 @@ static void on_host_message(WebKitUserContentManager *m, WebKitJavascriptResult 
   json_str(js, "id", id, sizeof id);
   json_str(js, "method", method, sizeof method);
   json_str(js, "name", name, sizeof name);
+  if (g_str_has_prefix(method, "lock-call.")) {
+    unsigned long call_id = 0;
+    const char *vp = strstr(js, "\"call_id\"");
+    if (vp) { vp = strchr(vp, ':'); if (vp) call_id = strtoul(vp + 1, NULL, 10); }
+    if (call_id > 0xffffffffUL) call_id = 0;
+    lock_call_request(v, id, method + 10, (guint)call_id);
+    g_free(js); return;
+  }
   json_str(js, "action", action, sizeof action);
 
   if (!strcmp(method, "config.get") || !strcmp(method, "status.read")) {

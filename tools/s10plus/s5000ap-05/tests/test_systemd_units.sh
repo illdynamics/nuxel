@@ -22,7 +22,6 @@ install_u() { install -m 0644 "$1" "$SYSTEMD/$(basename "$1")"; }
 install_u "$ROOT_REPO/tools/s10plus/s5000ap-05/nuxel-radiod.service"
 install_u "$ROOT_REPO/services/nuxel-radio-bridge/systemd/nuxel-radio-bridge.service"
 install_u "$ROOT_REPO/services/nuxel-ofono-bridge/systemd/nuxel-ofono-bridge.service"
-install_u "$ROOT_REPO/services/nuxel-callaudio-bridge/systemd/nuxel-callaudio-bridge.service"
 for f in \
   "$ROOT_REPO"/services/nuxel-s10/systemd/nuxel-audio-route.service \
   "$ROOT_REPO"/services/nuxel-s10/systemd/nuxel-audio-route-retry.service \
@@ -78,7 +77,6 @@ UNITS=(
   /etc/systemd/system/nuxel-radiod.service
   /etc/systemd/system/nuxel-radio-bridge.service
   /etc/systemd/system/nuxel-ofono-bridge.service
-  /etc/systemd/system/nuxel-callaudio-bridge.service
   /etc/systemd/system/nuxel-audio-route.service
   /etc/systemd/system/nuxel-audio-route-retry.service
   /etc/systemd/system/nuxel-audio-route.timer

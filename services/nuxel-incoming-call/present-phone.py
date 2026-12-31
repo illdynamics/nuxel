@@ -75,13 +75,18 @@ def post(path, body, headers, timeout):
 def main():
     try:
         call_id = int(sys.argv[1])
-        if call_id <= 0:
+        if call_id <= 0 or sys.argv[2:] not in (["--allow-launch"], ["--wake-only"]):
             return 2
-        if not unlocked():
-            # Unknown lock state remains fail-closed. A confirmed lock may
-            # wake to its restricted surface, never to the native app.
+        wake_only = sys.argv[2:] == ["--wake-only"]
+        if wake_only:
+            # Explicit locked-surface wake only: never mint a launcher token
+            # or open the native app, even if the lock state races unlocked.
             if confirmed_locked() and offered(call_id):
                 wake_screen()
+            return 2
+        if not unlocked():
+            # Unknown lock state remains fail-closed; a confirmed lock is
+            # handled only by the explicit wake-only mode above.
             return 2
         if not offered(call_id):
             return 2

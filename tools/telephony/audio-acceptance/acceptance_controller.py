@@ -9,7 +9,7 @@ import time
 import json
 
 OWNER_DECISION_SECONDS = 30
-GUI_APPS = ("nuxel-phone", "gnome-calls")
+GUI_APPS = ("nuxel-phone",)  # Nuxel Phone is the sole persistent call presenter; legacy GNOME Calls is retired
 
 BUS = ["busctl", "--system", "call", "nl.nuxel.Radio1Control",
        "/nl/nuxel/Radio1Control", "nl.nuxel.Radio1"]

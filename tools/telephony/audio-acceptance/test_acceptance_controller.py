@@ -9,7 +9,7 @@ from acceptance_controller import parse_calls, parse_status, matches_event, OWNE
 class AcceptanceTests(unittest.TestCase):
     def test_earpiece_acceptance_policy(self):
         self.assertEqual(OWNER_DECISION_SECONDS, 30)
-        self.assertEqual(GUI_APPS, ("nuxel-phone", "gnome-calls"))
+        self.assertEqual(GUI_APPS, ("nuxel-phone",))
 
     def test_no_gui_or_missing_guard_stops_before_prompt(self):
         with patch.object(controller.sys, "argv", ["test", "1", "earpiece"]), \

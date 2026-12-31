@@ -246,8 +246,9 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
                 char *p = tmp + 7;
                 char *end = NULL;
                 unsigned long pt = strtoul(p, &end, 10);
-                if (end && *end == ' ' && pt <= 127) {
-                    p = end + 1;
+                if (end && (*end == ' ' || *end == '\t') && pt <= 127) {
+                    p = end;
+                    while (*p == ' ' || *p == '\t') p++;
                     char *slash = strchr(p, '/');
                     if (slash) {
                         *slash = 0;
@@ -308,20 +309,23 @@ bool sdp_parse(const char *buf, size_t len, struct sdp_session *out)
                 if (!parse_fmtp_pt(tmp2, &pt, &params)) return false;
                 int idx = -1;
                 for (unsigned i = 0; i < out->ncodecs; i++)
-                    if (out->codecs[i].pt == (uint8_t)pt &&
-                        (out->codecs[i].id == SDP_CODEC_AMR_NB ||
-                         out->codecs[i].id == SDP_CODEC_AMR_WB))
+                    if (out->codecs[i].pt == (uint8_t)pt)
                         { idx = (int)i; break; }
-                if (idx >= 0) {
+                /* fmtp for a codec not present in m=audio is not an offer;
+                 * do not let it create or alter a codec. */
+                if (idx < 0) {
+                    /* Preserve unknown fmtp for later entries but do not fail
+                     * or invent a codec. */
+                } else if (out->codecs[idx].id == SDP_CODEC_PCMA ||
+                           out->codecs[idx].id == SDP_CODEC_TELEPHONE_EVENT) {
+                    /* PCMA/G.711 and telephone-event have no fmtp semantics
+                     * in Nuxel's MTSI profile. */
+                } else {
                     if (!copy_str(out->codecs[idx].fmtp, sizeof out->codecs[idx].fmtp,
                                   params, strlen(params))) return false;
-                    /* RTP/AVP AMR defaults to bandwidth-efficient; the media
-                     * engine only speaks octet-aligned. Carriers normally mark
-                     * it explicitly (KPN: octet-align=1), so default to the
-                     * RTP/AVP default (0) when the parameter is absent and let
-                     * pick_codecs() refuse it rather than claim alignment. */
-                    /* Entries without octet-align=1 stay visible to
-                     * negotiation but are never selected. */
+                    /* AMR defaults to bandwidth-efficient when octet-align is
+                     * absent; fmtp_has_octet_align records an explicit
+                     * octet-aligned framing. */
                     out->codecs[idx].octet_align = fmtp_has_octet_align(params);
                     unsigned red = fmtp_max_red(params);
                     if (out->codecs[idx].id == SDP_CODEC_AMR_NB) {
@@ -632,7 +636,7 @@ bool sdp_negotiate_incoming(const struct sdp_session *offer,
     acfg->port = caps->port;
     acfg->ipv6 = caps->ipv6;
     acfg->ptime = offer->ptime ? offer->ptime : (caps->ptime ? caps->ptime : 20);
-    if (acfg->ptime < 10 || acfg->ptime > 60) acfg->ptime = 20;
+    if (acfg->ptime < 10 || acfg->ptime > 120) acfg->ptime = 20;
     res->ptime = acfg->ptime;
     dirs_from_session(offer, caps->dir, res);
     acfg->dir = res->local_dir;
@@ -651,15 +655,20 @@ bool sdp_negotiate_outgoing(const struct sdp_session *answer,
     if (!answer || !acfg || !res) return false;
     memset(acfg, 0, sizeof *acfg);
     memset(res, 0, sizeof *res);
-    /* The answer must select exactly what we offered; accept only AMR-NB/WB
-     * with octet-align already validated by the parser. */
+    /* The answer must select one codec we offered.  PCMA is accepted and
+     * selected alone; legacy AMR remains the fallback for older peers. */
     for (unsigned i = 0; i < answer->ncodecs; i++) {
-        if (answer->codecs[i].id != SDP_CODEC_AMR_NB && answer->codecs[i].id != SDP_CODEC_AMR_WB)
+        if (answer->codecs[i].id != SDP_CODEC_AMR_NB &&
+            answer->codecs[i].id != SDP_CODEC_AMR_WB &&
+            answer->codecs[i].id != SDP_CODEC_PCMA)
             continue;
+        /* PCMA must be the single selected codec when the peer chose it;
+         * never keep advertising AMR as a second selected codec. */
+        if (acfg->naccept >= SDP_MAX_CODECS) break;
         acfg->accept[acfg->naccept++] = answer->codecs[i];
         res->chosen[res->nchosen++] = answer->codecs[i];
         res->chosen_codec = answer->codecs[i].id;
-        if (acfg->naccept >= SDP_MAX_CODECS) break;
+        if (answer->codecs[i].id == SDP_CODEC_PCMA) break;
     }
     if (!acfg->naccept) return false;
     acfg->ptime = answer->ptime ? answer->ptime : 20;

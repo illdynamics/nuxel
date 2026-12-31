@@ -68,6 +68,11 @@ static bool h_route(void *u, enum rtp_audio_route r)
 {
     (void)u; route_last = r; return !route_refuse;
 }
+static int h_codec_wb = -1;
+static void h_codec(void *u, int wb)
+{
+    (void)u; h_codec_wb = wb;
+}
 static void h_mute(void *u, bool m) { (void)u; (void)m; }
 static void h_vol(void *u, int v) { (void)u; (void)v; }
 static void h_ring(void *u, bool on) { struct harness *h = u; h->ring_on = on ? 1 : 0; }
@@ -125,6 +130,7 @@ static void h_setup(struct harness *h, bool amr_wb)
          * the harness to the heap for sanitizer builds with larger stacks. */
     }
     memset(h, 0, sizeof *h);
+    h_codec_wb = -1;
     h->now = 1700000000000ull;
     if (getenv("VOLTE_BASE")) h->now = strtoull(getenv("VOLTE_BASE"), NULL, 10);
     CHECK(peer_open(&h->peer) == 0);
@@ -160,6 +166,7 @@ static void h_setup(struct harness *h, bool amr_wb)
     ops.audio.set_mute = h_mute;
     ops.audio.set_volume = h_vol;
     ops.audio.set_ring = h_ring;
+    ops.audio.set_codec = h_codec;
     ops.audio.pull_mic = h_mic;
     ops.audio.push_speaker = h_spk;
     ops.audio.open_media_fd = h_media_fd;
@@ -626,11 +633,11 @@ static void test_incoming_answer_and_bye(void)
         h->sip_port, peer_port(&h->peer), to, cid);
     CHECK(peer_send_to(&h->peer, bye, strlen(bye), "127.0.0.1", h->sip_port));
     bool got200bye = false;
-    for (unsigned i = 0; i < 200; i++) {
+    struct peer_msg x;
+    for (unsigned i = 0; i < 200 && !got200bye; i++) {
         h_step(h);
-        struct peer_msg x;
-        while (h_next_sip(h, &x))
-            if (!strncmp((char *)x.data, "SIP/2.0 200", 11)) got200bye = true;
+        if (h_next_sip(h, &x) && !strncmp((char *)x.data, "SIP/2.0 200", 11))
+            got200bye = true;
     }
     CHECK(got200bye);
     CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 0);
@@ -985,11 +992,10 @@ static void test_outgoing_busy(void)
     if (!got) { h_teardown(h); free(h); return; }
     CHECK(peer_reply(&h->peer, &inv, 486, "Busy Here", "", NULL, 0));
     bool have_ack = false;
-    for (unsigned i = 0; i < 200; i++) {
+    struct peer_msg x;
+    for (unsigned i = 0; i < 200 && !have_ack; i++) {
         h_step(h);
-        struct peer_msg x;
-        while (h_next_sip(h, &x))
-            if (!strncmp((char *)x.data, "ACK ", 4)) have_ack = true;
+        if (h_next_sip(h, &x) && !strncmp((char *)x.data, "ACK ", 4)) have_ack = true;
     }
     CHECK(have_ack);
     const struct cm_call_info *le = cm_last_ended(h->cm);
@@ -1016,11 +1022,10 @@ static void test_cancel_outgoing(void)
     h_step(h);
     CHECK(cm_hangup(h->cm, 1));
     bool have_cancel = false;
-    for (unsigned i = 0; i < 200; i++) {
+    struct peer_msg x;
+    for (unsigned i = 0; i < 200 && !have_cancel; i++) {
         h_step(h);
-        struct peer_msg x;
-        while (h_next_sip(h, &x))
-            if (!strncmp((char *)x.data, "CANCEL ", 7)) have_cancel = true;
+        if (h_next_sip(h, &x) && !strncmp((char *)x.data, "CANCEL ", 7)) have_cancel = true;
     }
     CHECK(have_cancel);
     CHECK(cm_list(h->cm, (struct cm_call_info[CM_MAX_CALLS]){{0}}, CM_MAX_CALLS) == 0);
@@ -1074,10 +1079,10 @@ static void test_audio_route_confirmed(void)
     CHECK(an > 0);
     CHECK(peer_reply(&h->peer, &inv, 100, "Trying", "", NULL, 0));
     CHECK(peer_reply(&h->peer, &inv, 200, "OK", "", ans, an));
-    for (unsigned i = 0; i < 200; i++) {
+    struct peer_msg m;
+    for (unsigned i = 0; i < 20; i++) {
         h_step(h);
-        struct peer_msg m;
-        while (h_next_sip(h, &m));
+        if (h_next_sip(h, &m) && !strncmp((char *)m.data, "ACK ", 4)) break;
     }
     struct cm_call_info info[CM_MAX_CALLS];
     CHECK(cm_list(h->cm, info, CM_MAX_CALLS) == 1);
@@ -1301,6 +1306,7 @@ static void test_incoming_dynamic_amr_pt(void)
     unsigned id = info[0].id;
     CHECK(info[0].state == CM_INCOMING);
     CHECK(cm_answer(h->cm, id));
+    CHECK(h_codec_wb == 0);
     struct peer_msg ok = {{0}, 0};
     bool got200 = false;
     for (unsigned i = 0; i < 300 && !got200; i++) {
@@ -1320,6 +1326,35 @@ static void test_incoming_dynamic_amr_pt(void)
         CHECK(strstr((char *)ok.data, "a=rtpmap:8 PCMA/8000/1") == NULL);
         CHECK(strstr((char *)ok.data, "octet-align=1") == NULL);
         CHECK(strstr((char *)ok.data, "to-tag") == NULL);
+
+        /* Once the peer confirms with a matching ACK, the first RTP packet
+         * must use the negotiated PT 8 and a raw 160-byte A-law payload, not
+         * an inherited AMR packetizer. */
+        size_t ans_len = 0;
+        const char *ans_sdp = msg_body(&ok, &ans_len);
+        CHECK(ans_sdp && peer_learn_rtp_from_sdp(&h->peer, ans_sdp, ans_len));
+        char cid[256] = {0}, to[512] = {0};
+        CHECK(ims_sip_header(ok.data, ok.len, "Call-ID", cid, sizeof cid));
+        CHECK(ims_sip_header(ok.data, ok.len, "To", to, sizeof to));
+        char ack[1024];
+        snprintf(ack, sizeof ack,
+            "ACK sip:204080000000001@127.0.0.1:%u SIP/2.0\r\n"
+            "Via: SIP/2.0/UDP 127.0.0.1:%u;branch=z9hG4bKpcmaack\r\n"
+            "Max-Forwards: 70\r\nFrom: <sip:+31611111111@ims.test>;tag=Alice\r\n"
+            "To: %s\r\nCall-ID: %s\r\nCSeq: 1 INVITE\r\nContent-Length: 0\r\n\r\n",
+            h->sip_port, peer_port(&h->peer), to, cid);
+        CHECK(peer_send_to(&h->peer, ack, strlen(ack), "127.0.0.1", h->sip_port));
+        for (unsigned i = 0; i < 400 && cm_state_of(h->cm, id) != CM_ACTIVE; i++)
+            h_step(h);
+        CHECK(cm_state_of(h->cm, id) == CM_ACTIVE);
+        uint8_t packet[256];
+        int packet_len = peer_rtp_recv(&h->peer, packet, sizeof packet, 200);
+        CHECK(packet_len >= 12);
+        if (packet_len >= 12) {
+            CHECK((packet[1] & 0x7f) == 8);
+            CHECK(packet_len == 12 + 160);
+            CHECK((packet[1] & 0x80) != 0); /* first voice talkspurt marker */
+        }
     }
     h_teardown(h);
     free(h);

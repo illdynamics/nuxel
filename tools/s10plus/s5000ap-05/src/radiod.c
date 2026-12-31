@@ -5403,6 +5403,7 @@ static bool volte_boot(void)
     ops.audio.set_mute = audio_call_cm_set_mute;
     ops.audio.set_volume = audio_call_cm_set_volume;
     ops.audio.set_ring = audio_call_cm_set_ring;
+    ops.audio.set_codec = audio_call_cm_set_codec;
     ops.audio.stats = audio_call_cm_stats;
     ops.audio.metrics = audio_call_cm_metrics;
     ops.audio.inject_mic = audio_call_cm_inject_mic;
@@ -5929,10 +5930,14 @@ static int method_set_audio_route(sd_bus_message *m,void *u,sd_bus_error *e)
     struct cm_call_info info[CM_MAX_CALLS];
     unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
     /* The API has no leg ID. Never fan an explicit speaker request out
-     * to a held call or to an unanswered incoming offer. */
+     * to a held call or to an unanswered incoming offer.  An incoming call
+     * accepted locally is still CM_CONNECTING until the carrier ACK; the
+     * owner must be able to choose the route for it before that ACK arrives. */
     unsigned target = 0;
     for (unsigned i = 0; i < n; i++) {
-        if (info[i].direction == CM_DIR_INCOMING && info[i].state == CM_RINGING) continue;
+        if (info[i].direction == CM_DIR_INCOMING &&
+            (info[i].state == CM_INCOMING || info[i].state == CM_RINGING))
+            continue;
         switch (info[i].state) {
         case CM_DIALING: case CM_PROCEEDING: case CM_RINGING:
         case CM_CONNECTING: case CM_ACTIVE:

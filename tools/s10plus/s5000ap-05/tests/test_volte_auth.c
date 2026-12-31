@@ -172,12 +172,6 @@ static void test_401_resume(void)
              "WWW-Authenticate: Digest realm=\"ims.mnc008.mcc204.3gppnetwork.org\", "
              "nonce=\"%s\", algorithm=AKAv1-MD5, qop=\"auth\"\r\n",
              nonce);
-    /* The peer only needs to emit a 401 with that header. */
-    char r[4096];
-    snprintf(r, sizeof r,
-        "SIP/2.0 401 Unauthorized\r\nVia: %.*s\r\nFrom: %.*s\r\nTo: %.*s\r\n"
-        "Call-ID: %s\r\nCSeq: %s\r\n%sContent-Length: 0\r\n\r\n",
-        0, "", 0, "", 0, "", cid, cseq, extra);
     /* Build a proper response with a read-back of the request headers. */
     char via[512], from[512], to[512];
     CHECK(ims_sip_header(inv.data, inv.len, "Via", via, sizeof via));

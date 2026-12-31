@@ -319,6 +319,10 @@ def targets_for(source: str):
         return [("/usr/libexec/nuxel/nuxel-incoming-call-watch.c", 0o644)]
     if source == "services/nuxel-incoming-call/nuxel-incoming-call-watch.service":
         return [("/etc/systemd/system/nuxel-incoming-call-watch.service", 0o644)]
+    if source in ("tools/telephony/monitor-call-state.py",
+                  "tools/telephony/monitor-call-methods.py",
+                  "tools/telephony/filter-call-journal.py"):
+        return [("/usr/local/libexec/nuxel/" + os.path.basename(source), 0o755)]
     if source.startswith("services/nuxel-sound/"):
         name = os.path.basename(source)
         if source == "services/nuxel-sound/nuxel_audio_outputs.py":

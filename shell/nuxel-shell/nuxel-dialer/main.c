@@ -346,6 +346,7 @@ native_calls(GVariant *reply, const GError *error, gpointer user)
                     !strcmp(dialer->native_state, "connecting") && !dialer->call_connected_us;
             dialer->answer_submitted_id = 0;
             dialer->in_call = FALSE; dialer->incoming = FALSE; dialer->call_id = 0; dialer->offer_id = 0;
+            dialer_reset_call_audio_state(dialer);
             g_clear_pointer(&dialer->native_state, g_free);
             dialer_stop_duration(dialer);
             g_clear_pointer(&dialer->dtmf_digits, g_free);
@@ -391,6 +392,10 @@ native_status(GVariant *reply, const GError *error, gpointer user)
     dialer->refresh_status_inflight = FALSE;
     if (!reply || error) {
         dialer->modem_ready = FALSE;
+        /* The status request is advisory; do not tear down a fresh call list
+         * snapshot on a transient status timeout.  Still invalidate an audio
+         * operation reply that belongs to a now-unknown generation. */
+        dialer_reset_call_audio_state(dialer);
         /* The status request is advisory; do not tear down a fresh call list
          * snapshot on a transient status timeout. */
         if (getenv("NUXEL_DIALER_TRACE"))

@@ -54,9 +54,15 @@ def poll():
         iface = dbus.Interface(obj, 'nl.nuxel.Radio1')
         calls = [{'id': int(c[0]), 'state': str(c[1]), 'incoming': bool(c[3])}
                  for c in iface.GetCalls(timeout=1)]
-        if calls != state['last']:
-            emit('snapshot', calls=calls)
-            state['last'] = calls
+        voice = iface.GetVoiceStatus(timeout=1)
+        media = iface.GetDiagnostics(timeout=1)
+        snap = {'calls': calls, 'voice': {str(k): str(v) for k, v in voice.items() if str(k) in (
+            'registration','call_list','pending','calls','audio_route','audio_route_verified',
+            'volte','audio_volume','ear_guard')}, 'rtp': {str(k): int(v) for k, v in media.items()
+            if str(k).startswith(('VoiceRtp','VoiceRtcp','VoiceMedia'))}}
+        if snap != state['last']:
+            emit('snapshot', **snap)
+            state['last'] = snap
     except Exception as ex:
         # Include SystemError: dbus-python surfaces name-owner churn that way.
         state['root'] = None
