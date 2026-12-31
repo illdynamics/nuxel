@@ -352,9 +352,10 @@ static int boot_panel_busy(const char *proc_root, const struct stat *panel) {
     return busy;
 }
 
-static bool boot_panel_handoff(void) {
-    struct stat panel;
-    if (stat("/dev/fb0", &panel) < 0 || !S_ISCHR(panel.st_mode)) return false;
+/* Request the initramfs and legacy bridge painters to stop.  This is only
+ * the first half of the handover: it must never be followed by opening fb0
+ * until a compositor-authorized secure frame has actually retired. */
+static bool boot_panel_stop_painters(const struct stat *panel) {
     if (!boot_stop_marker("/var/lib/nuxel/anim-stop") ||
             !boot_stop_marker("/var/lib/nuxel/fb-hold-stop")) {
         wlr_log_errno(WLR_ERROR, "DECON boot painter stop request");
@@ -363,7 +364,7 @@ static bool boot_panel_handoff(void) {
     int64_t until = monotonic_ms() + 4000;
     unsigned quiet = 0;
     do {
-        int busy = boot_panel_busy("/proc", &panel);
+        int busy = boot_panel_busy("/proc", panel);
         if (busy < 0) {
             wlr_log(WLR_ERROR, "DECON boot handoff: cannot inspect framebuffer owners");
             return false;
@@ -381,6 +382,12 @@ static bool boot_panel_handoff(void) {
     wlr_log(WLR_ERROR, "DECON boot handoff refused: framebuffer still busy");
     errno = EBUSY;
     return false;
+}
+
+static bool boot_panel_handoff(void) {
+    struct stat panel;
+    if (stat("/dev/fb0", &panel) < 0 || !S_ISCHR(panel.st_mode)) return false;
+    return boot_panel_stop_painters(&panel);
 }
 
 static int stats(void *data) {

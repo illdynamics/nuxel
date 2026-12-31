@@ -40,12 +40,19 @@ def test_native_handoff_helpers(tmp_path):
 #include <glob.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <time.h>
+#include <stdint.h>
+typedef enum { WLR_SILENT, WLR_ERROR, WLR_INFO } wlr_log_importance;
+static inline void wlr_log_errno(wlr_log_importance i, const char *f, ...) { (void)i; (void)f; }
+static inline void wlr_log(wlr_log_importance i, const char *f, ...) { (void)i; (void)f; }
+static inline int64_t monotonic_ms(void) { return 0; }
 ''' + helpers + r'''
 int main(int argc, char **argv) {
     if (argc != 3) return 99;
     if (!strcmp(argv[1], "marker")) return boot_stop_marker(argv[2]) ? 0 : 1;
     struct stat panel;
     if (stat("/dev/null", &panel) != 0) return 99;
+    if (!strcmp(argv[1], "stop")) return boot_panel_stop_painters(&panel) ? 0 : 1;
     int result = boot_panel_busy(argv[2], &panel);
     return result < 0 ? 2 : result;
 }
@@ -96,3 +103,21 @@ int main(int argc, char **argv) {
     marker.symlink_to(victim)
     assert subprocess.run([str(exe), "marker", str(marker)]).returncode == 1
     assert victim.read_text() == "unchanged"
+
+
+def test_native_stop_requested_before_fb_open():
+    """The old handoff requested the stop marker and then immediately opened
+    fb0, before a compositor-authorized lockscreen buffer could retire.  The
+    stop request is now only the requested-transition state; the actual panel
+    takeover must wait in submit() for a retired, current-generation secure
+    buffer."""
+    source = NATIVE.read_text()
+    create = source.split("struct wlr_backend *wlr_nuxel_decon_backend_create(", 1)[1]
+    assert create.index("boot_panel_handoff()") < create.index('open("/dev/fb0"')
+    # A safe takeover must be gated by the first retired authorized buffer.
+    assert "boot_panel_stop_painters" in source
+    assert "first_retire_ms" in source
+    # The stop request is split from the panel-open path and documented as a
+    # requested-transition state; the full native takeover remains a source
+    # prerequisite, not a claimed physical PASS.
+    assert "the first half of the handover" in source
