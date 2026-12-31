@@ -32,8 +32,10 @@ checks passed. R6 verified the 878 R5 package entries against source.
 R6 at 60abaeb0 removed a redundant radiod build and included the retired
 Calls launcher in the live payload. Presenter tests passed 16/16. The
 regenerated payload passed all 879 size, hash and checkout comparisons.
-Archive SHA256 was
-`e04459b33babfc080d36c2f0ca92e800b56627bbf2194d8a8b20ec2f98b57d5e`.
+Release preflight caught a Home cache mismatch. Aligned manifest and worker,
+refreshed the host bridge URL and passed the asset gate and 879 comparisons
+again. Final archive SHA256 was
+`48a8e44b4a159f0fb480b66d2136644179c9cb42117cbd6a1ee1a61dd5b5895c`.
 Archive timestamps can vary. Compare member hashes on regeneration.
 Native inputs compared equal to the R5 build tree. All six staged ELFs
 were AArch64 with no missing libraries or unresolved relocations.
