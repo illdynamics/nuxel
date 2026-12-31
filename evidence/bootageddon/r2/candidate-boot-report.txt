@@ -1,0 +1,75 @@
+### build-candidate: base boot-kernel6-c14943d7.img
+### sha256(base) = c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3
+### ramdisk container mode = lzma, dev nodes = 0, init = /Users/wicked/x/nuxel-daily-driver-boot-optimize/boot/initramfs/init.sh
+{
+  "source": "/Users/wicked/x/nuxel/.recovery/perf18d/boot-kernel6-c14943d7.img",
+  "source_sha256": "c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3",
+  "header": {
+    "kernel_size": 45848584,
+    "kernel_addr": "0x10008000",
+    "ramdisk_size": 2424832,
+    "ramdisk_addr": "0x11000000",
+    "tags_addr": "0x10000100",
+    "page_size": 2048,
+    "header_field40": 1,
+    "os_version": "0x18000171"
+  },
+  "offsets": {
+    "kernel": 2048,
+    "ramdisk": 45852672,
+    "dtb": 48277504
+  },
+  "ramdisk_container": "lzma-alone",
+  "ramdisk_uncompressed_size": 8794052,
+  "dtb_size": 9394176,
+  "kernel_sha256": "ad774ca6e2b804d5a78a61774c6467fa0a977ae4ec6df51777d0d5c3f0cbeeb6",
+  "initramfs_cpio_sha256": "0164497a722e044b87edacb311d05b9964d984c2ce672f607c2e81558c74d526",
+  "appended_dtb_sha256": "49e9aba181b05fa1107d396a6b85ea2a2eb31628bf2fddb09a0de0220a6cc1c7",
+  "cpio_records": 84
+}
+8728516
+### /init <- /Users/wicked/x/nuxel-daily-driver-boot-optimize/boot/initramfs/init.sh (80226 bytes, sha256 ebd7da0ca2dbca3c9686ad11888b2e65e4a32934da501e9a4d4b547717a6d438)
+newc: wrote /var/folders/33/tdmn2xhs2mz2tchkmfzqkk080000gn/T//nuxel-cand.t4ifhr/initramfs.cpio.new (8728516 bytes, logical end 8728516)
+### initramfs cpio: 0164497a722e044b87edacb311d05b9964d984c2ce672f607c2e81558c74d526 -> 0164497a722e044b87edacb311d05b9964d984c2ce672f607c2e81558c74d526 (8794052 bytes incl. padding)
+### ramdisk container (lzma): 2424832 bytes, sha256 69a232d15392b4a40d5283d1c04dea664a8e031407acb0fa10e4ecd1ed167aae
+pack-boot-v1: load addresses (explicit): kernel=0x10008000 ramdisk=0x11000000 tags=0x10000100
+pack-boot-v1: wrote /tmp/nuxel-r2/candidate/nuxel-beyond2lte-boot-bootageddon-r2.img
+  kernel_size=45848584 kernel_addr=0x10008000
+  ramdisk_size=2424832 ramdisk_addr=0x11000000
+  dt_size=9394176 tags_addr=0x10000100 page_size=2048
+  header_version=1 os_version=0x18000171 header_size=1648
+  name=nuxel-s10plus cmdline='buildvariant=userdebug nuxel.device=s10plus root=/dev/block/platform/13d60000.ufs/by-name/userdata rootfstype=ext4 rootwait rw'
+### release gate
+== /tmp/nuxel-r2/candidate/nuxel-beyond2lte-boot-bootageddon-r2.img : PASS
+   size:                      57671680
+   sha256:                    aea86bb758315caba6014fc66b1acb90af44327894da2834b21f86ebb4ecbe72
+   header_field40:            1
+   header_size:               1648
+   kernel_size:               45848584
+   kernel_sha256:             55b55b63fb0bbb557a3cf36684db551126053ce8055cee01f8cb63babfe546ef
+   kernel_headers:            {'text_offset': '0x80000', 'image_size': '0x3391000', 'flags': '0xa'}
+   ramdisk_size:              2424832
+   ramdisk_format:            lzma-alone/eos-marker/dict=0x800000
+   ramdisk_uncompressed_size: 8794052
+   ramdisk_sha256:            69a232d15392b4a40d5283d1c04dea664a8e031407acb0fa10e4ecd1ed167aae
+   cpio:                      {'records': 84, 'trailer_offset': 8728392, 'logical_end': 8728516, 'init': {'mode': '0o100755', 'size': 80226, 'interpreter': '/bin/sh'}}
+   dtb_offset:                48277504
+   dtb_size:                  376101
+   partition_slack:           0
+   WARN  appended FDT has bootloader-initialized linux,initrd-start; validate merged tree
+   WARN  appended FDT has bootloader-initialized linux,initrd-end; validate merged tree
+   note  arm64 Image image_size 0x3391000 exceeds the 45848584-byte payload (BSS is not stored in the file) — expected
+   note  arm64 Image flags=0xa (bit0 endian, bit1 page size, bit2/3 placement)
+   note  ramdisk: /bin/sh -> toybox
+   note  appended DTB: sec-nfc@27 present at I2C 0x27 with ven/firm/irq GPIOs
+build-candidate report
+  base            = /Users/wicked/x/nuxel/.recovery/perf18d/boot-kernel6-c14943d7.img
+  base sha256     = c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3
+  kernel          = /tmp/nuxel-r2/prod-out/Image  sha256 55b55b63fb0bbb557a3cf36684db551126053ce8055cee01f8cb63babfe546ef
+  dtb             = /var/folders/33/tdmn2xhs2mz2tchkmfzqkk080000gn/T//nuxel-cand.t4ifhr/base/appended.dtb  size 9394176  sha256 49e9aba181b05fa1107d396a6b85ea2a2eb31628bf2fddb09a0de0220a6cc1c7
+  initramfs cpio  = 0164497a722e044b87edacb311d05b9964d984c2ce672f607c2e81558c74d526 -> 0164497a722e044b87edacb311d05b9964d984c2ce672f607c2e81558c74d526
+  ramdisk mode    = lzma (aligned to 65536)
+  ramdisk sha256  = 69a232d15392b4a40d5283d1c04dea664a8e031407acb0fa10e4ecd1ed167aae
+  out             = /tmp/nuxel-r2/candidate/nuxel-beyond2lte-boot-bootageddon-r2.img
+  out size        = 57671680
+  out sha256      = aea86bb758315caba6014fc66b1acb90af44327894da2834b21f86ebb4ecbe72

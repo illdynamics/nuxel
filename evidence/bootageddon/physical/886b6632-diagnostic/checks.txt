@@ -1,0 +1,15 @@
+........................................................................ [ 79%]
+...................                                                      [100%]
+91 passed in 13.21s
+systemd 258 (258.11-1.fc43)
+units=23
+verified
+PASS post_setup does not duplicate CORE_RESET/CORE_INIT (1/1)
+PASS post_setup cold takeover is single-shot (budget 1)
+PASS boot-time auto bring-up is off by default (0 dev_up calls in 5 work runs)
+PASS bounded retry budget: 3 attempts, 3 dev_up, no unbounded loop
+PASS failed controller is rate limited (-EBUSY) and budget-exhausted (-EHOSTDOWN)
+s3fwrn5_sm_user: PASS
+native backend: retire-only, absent-release, remained=0, ioctl-fail, unsignalled, fence-error, timeout, duplicate, black, front-preservation, reuse, generation, commit ordering, pacing PASS
+.................................................................        [100%]
+65 passed in 3.75s

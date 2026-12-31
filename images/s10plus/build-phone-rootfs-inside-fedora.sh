@@ -1072,6 +1072,17 @@ install -d "$STAGE/etc/systemd/system/avahi-daemon.service.d"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/avahi-daemon.service.d/10-nuxel-boot-order.conf \
     "$STAGE/etc/systemd/system/avahi-daemon.service.d/10-nuxel-boot-order.conf"
 install -d "$STAGE/etc/systemd/system/zerotier-one.service.d"
+install -Dm0755 /nuxel/services/nuxel-remote-access/bin/nuxel-wait-zerotier \
+    "$STAGE/usr/libexec/nuxel/nuxel-wait-zerotier"
+install -Dm0644 /nuxel/services/nuxel-remote-access/systemd/sshd.service.d/30-nuxel-zerotier.conf \
+    "$STAGE/etc/systemd/system/sshd.service.d/30-nuxel-zerotier.conf"
+# Only the native CP and fingerprint consumers pull in the shared EFS gate.
+install -Dm0755 /nuxel/tools/fingerprint/runtime/nuxel-efs-readonly \
+    "$STAGE/usr/libexec/nuxel/nuxel-efs-readonly"
+install -Dm0644 /nuxel/tools/fingerprint/runtime/nuxel-efs-readonly.service \
+    "$STAGE/etc/systemd/system/nuxel-efs-readonly.service"
+install -Dm0644 /nuxel/tools/fingerprint/runtime/20-efs-ordering.conf \
+    "$STAGE/etc/systemd/system/nuxel-fp-ree-runtime.service.d/20-efs-ordering.conf"
 install -m 0644 /nuxel/services/nuxel-s10/systemd/zerotier-one.service.d/10-nuxel-tun.conf \
     "$STAGE/etc/systemd/system/zerotier-one.service.d/10-nuxel-tun.conf"
 install -m 0644 /nuxel/services/nuxel-bridge/systemd/nuxel-geoclue-agent.service \

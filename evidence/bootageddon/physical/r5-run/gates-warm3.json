@@ -1,0 +1,18 @@
+{
+ "old_bootid": "ae782a2c-d98d-4fa0-80e6-fc8ee7df16f4",
+ "reboot_request_epoch": 1798741194.055951,
+ "new_boot": [
+  "8c69df48-43f4-46ac-a75e-b8a1d6fb6c9e",
+  "42.57",
+  "# nuxel-bootmode-guard v1  2026-12-31T18:21:48Z",
+  "BOOTMODE=NORMAL",
+  "active"
+ ],
+ "gates": {
+  "bootid": "ae782a2c-d98d-4fa0-80e6-fc8ee7df16f4",
+  "cap": "100",
+  "temp": "281",
+  "status": "Full"
+ },
+ "ssh_new_boot_epoch": 1798741272.482388
+}

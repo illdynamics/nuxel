@@ -1,0 +1,22 @@
+{
+  "boot": "f41ec8b8-99dc-4613-b146-4450374fd499",
+  "monotonic_us": 1013000512,
+  "home": {
+    "pid": 6276,
+    "surface_id": 41,
+    "generation": 15,
+    "client_start_ticks": 1117,
+    "home_toplevel": true,
+    "current_imported_dmabuf": true,
+    "dmabuf_commits": 565,
+    "shm_commits": 0,
+    "unknown_commits": 0,
+    "imported_commits": 565,
+    "import_failures": 0,
+    "draws": 2,
+    "completed": 0,
+    "discarded": 1,
+    "dmabuf_draws": 2,
+    "dmabuf_completed": 0
+  }
+}

@@ -1,0 +1,71 @@
+Samsung BEYOND2LTE EUR OPEN 26 board based on EXYNOS9820
+androidboot.revision=26
+androidboot.hardware=exynos9820
+androidboot.em.model=SM-G975F
+4.14.253-g73727632c863-dirty #2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026
+886b6632-40cd-4a06-84fb-1e3fad83e558
+not attached
+Id=local-fs-pre.target
+ActiveState=active
+UnitFileState=static
+InactiveExitTimestampMonotonic=7156511
+ActiveEnterTimestampMonotonic=7156511
+JobRunningTimeoutUSec=infinity
+
+Id=local-fs.target
+ActiveState=active
+UnitFileState=static
+InactiveExitTimestampMonotonic=52062991
+ActiveEnterTimestampMonotonic=52062991
+JobRunningTimeoutUSec=infinity
+
+Id=dev-sda3.device
+ActiveState=activating
+UnitFileState=
+InactiveExitTimestampMonotonic=53718514
+ActiveEnterTimestampMonotonic=0
+JobRunningTimeoutUSec=45s
+
+Id=mnt-vendor-efs.mount
+ActiveState=active
+UnitFileState=enabled
+InactiveExitTimestampMonotonic=53718893
+ActiveEnterTimestampMonotonic=53718893
+JobRunningTimeoutUSec=infinity
+
+Id=systemd-udevd.service
+ActiveState=inactive
+UnitFileState=masked
+InactiveExitTimestampMonotonic=0
+ActiveEnterTimestampMonotonic=0
+JobRunningTimeoutUSec=infinity
+ExecMainStartTimestampMonotonic=0
+
+Id=nuxel-efs-readonly.service
+ActiveState=active
+UnitFileState=static
+InactiveExitTimestampMonotonic=53497283
+ActiveEnterTimestampMonotonic=53748206
+JobRunningTimeoutUSec=infinity
+ExecMainStartTimestampMonotonic=53491572
+
+Id=nuxel-fp-ree-runtime.service
+ActiveState=inactive
+UnitFileState=enabled
+InactiveExitTimestampMonotonic=0
+ActiveEnterTimestampMonotonic=0
+JobRunningTimeoutUSec=infinity
+ExecMainStartTimestampMonotonic=0
+
+Id=nuxel-wayland.service
+ActiveState=active
+UnitFileState=enabled
+InactiveExitTimestampMonotonic=53881772
+ActiveEnterTimestampMonotonic=53920186
+JobRunningTimeoutUSec=infinity
+ExecMainStartTimestampMonotonic=53918360
+/dev/sda3 ext4 ro,nosuid,nodev,noexec,relatime,seclabel,norecovery
+Wants=mnt-vendor-efs.mount tmp.mount systemd-remount-fs.service
+After=systemd-fsck-root.service tmp.mount run-user-1000-doc.mount systemd-quotacheck-root.service mnt-vendor-efs.mount local-fs-pre.target systemd-remount-fs.service
+Before=local-fs.target nuxel-fp-ree-runtime.service umount.target
+After=-.mount dev-sda3.device systemd-journald.socket blockdev@dev-sda3.target system.slice local-fs-pre.target

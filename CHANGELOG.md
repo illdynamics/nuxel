@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Order read-only EFS before CP and fingerprint startup and wait for ZeroTier address events. Retain main’s graphics stack. Defer the experimental boot handover and NFC kernel change.
+
 ## [v0.9.92-beta] — 2026-12-31 — SCOOPAGEDDON final three-host rescue
 
 - Consolidate the completed R1 Galaxy S10+ handset, R2 MacBook M1 Max and R3

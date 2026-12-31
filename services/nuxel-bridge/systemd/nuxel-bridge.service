@@ -46,6 +46,9 @@ Environment=NUXEL_PATHS_CONF=/etc/nuxel/paths.conf
 Restart=on-failure
 RestartSec=5
 RestartMaxDelaySec=30
+# BOOTAGEDDON: systemd 258 ignores RestartMaxDelaySec unless RestartSteps is
+# set (verify: "has RestartMaxDelaySec= but no RestartSteps= setting").
+RestartSteps=5
 
 # Security hardening
 User=nuxel-bridge
@@ -81,7 +84,10 @@ MemoryDenyWriteExecute=true
 RestrictRealtime=true
 RestrictNamespaces=true
 SystemCallArchitectures=native
-SystemCallFilter=@system-service @dbus
+# BOOTAGEDDON: @dbus is not a systemd syscall group (verify: "Unknown
+# system call group, ignoring: @dbus"); the bridge speaks to D-Bus over a
+# unix socket, which @system-service already permits.
+SystemCallFilter=@system-service
 SystemCallErrorNumber=EPERM
 LockPersonality=true
 PrivateDevices=true

@@ -1,0 +1,3 @@
+#ifndef _NUXEL_FAKE_WORKQUEUE_H
+#define _NUXEL_FAKE_WORKQUEUE_H
+#endif

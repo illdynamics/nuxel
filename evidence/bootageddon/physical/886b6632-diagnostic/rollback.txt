@@ -1,0 +1,19 @@
+== BOOT.img : PASS
+   size:                      57671680
+   sha256:                    a9697b31c8feb7110eec4882ea50fdf434dc851379db13d6f116ede7d229d4ad
+   header_field40:            1
+   header_size:               1648
+   kernel_size:               43898888
+   kernel_sha256:             b82f4a96077c4656c18c24aa6090e5f9a54147add786cfc3bb4e9ce56f1a190a
+   kernel_headers:            {'text_offset': '0x80000', 'image_size': '0x2fe9000', 'flags': '0xa'}
+   ramdisk_size:              2424832
+   ramdisk_format:            lzma-alone/eos-marker/dict=0x800000
+   ramdisk_uncompressed_size: 8794052
+   ramdisk_sha256:            69a232d15392b4a40d5283d1c04dea664a8e031407acb0fa10e4ecd1ed167aae
+   cpio:                      {'records': 84, 'trailer_offset': 8728392, 'logical_end': 8728516, 'init': {'mode': '0o100755', 'size': 80226, 'interpreter': '/bin/sh'}}
+   partition_slack:           0
+   note  arm64 Image image_size 0x2fe9000 exceeds the 43898888-byte payload (BSS is not stored in the file) — expected
+   note  arm64 Image flags=0xa (bit0 endian, bit1 page size, bit2/3 placement)
+   note  ramdisk: /bin/sh -> toybox
+   note  signed live merged FDT (separate DT source): sec-nfc@27 present at I2C 0x27 with ven/firm/irq GPIOs
+   note  separate DTB, selected DTBO entry and live merged FDT verified by SHA256; bootloader active-source proof still requires trusted live manifest

@@ -273,6 +273,7 @@ items.update({
     'services/nuxel-s10/systemd/nuxel-flatpak-pulse-relay.service',
     'configs/nuxel/browser/firefox.json',
     'tools/s10plus/a45/nuxel-session.sh',
+    'services/nuxel-remote-access/bin/nuxel-wait-zerotier',
     'tools/s10plus/a45/nuxel-shell-chrome.sh',
     # A85: publishes the boot lock state before the nav dock/launcher start.
     'tools/s10plus/a45/nuxel-security-state-rpc',

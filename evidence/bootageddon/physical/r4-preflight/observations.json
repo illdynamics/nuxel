@@ -1,0 +1,330 @@
+{
+  "baseline-cold-1": {
+    "boot_id": "07a5dc8e-8cb4-47be-99ab-8c858c95a9b9",
+    "previous_id": "69de0a44-7f37-4dc2-a731-0313be4cf1b4",
+    "boot_mode": "CHARGER_LPM",
+    "touchscreen_registered": true,
+    "pre_boot_partition_sha256": "a9697b31c8feb7110eec4882ea50fdf434dc851379db13d6f116ede7d229d4ad",
+    "profile_thermal_millidegrees": {
+      "thermal_zone0": 49000,
+      "thermal_zone1": 45000,
+      "thermal_zone2": 45000,
+      "thermal_zone3": 41000,
+      "thermal_zone4": 42000,
+      "thermal_zone5": 37600,
+      "thermal_zone6": 30900
+    },
+    "request": "poweroff",
+    "request_host_monotonic_ns": 65814764290916,
+    "request_host_epoch_s": 1798731719.2767649,
+    "kernel_markers_s": {
+      "initramfs": 2.263352,
+      "root_mounted": 2.357467,
+      "console_ready": 2.526529,
+      "console_observed": 3.477434,
+      "animation_commit": 3.916189,
+      "animation_observed": 4.50654,
+      "animation_stopped": 55.249872
+    },
+    "journal_monotonic_s": {
+      "wayland": [
+        55.567924
+      ],
+      "phoc_output": [
+        56.021011
+      ],
+      "phoc_timeout": [
+        63.354139,
+        77.33919
+      ],
+      "wifi_start": [
+        59.049727,
+        59.535507
+      ],
+      "wifi_term": [
+        59.525426
+      ],
+      "wifi_abort": [],
+      "wifi_done": [
+        60.01494
+      ],
+      "sda3_wait": [
+        7.518279
+      ],
+      "sda3_timeout": [
+        52.145148
+      ]
+    }
+  },
+  "baseline-warm-1": {
+    "boot_id": "610b7ff9-a2e5-4c42-8f2b-c16b92bc54de",
+    "previous_id": "886b6632-40cd-4a06-84fb-1e3fad83e558",
+    "boot_mode": "NORMAL",
+    "touchscreen_registered": true,
+    "pre_boot_partition_sha256": "a9697b31c8feb7110eec4882ea50fdf434dc851379db13d6f116ede7d229d4ad",
+    "profile_thermal_millidegrees": {
+      "thermal_zone0": 44000,
+      "thermal_zone1": 43000,
+      "thermal_zone2": 41000,
+      "thermal_zone3": 38000,
+      "thermal_zone4": 38000,
+      "thermal_zone5": 34000,
+      "thermal_zone6": 28000
+    },
+    "request": "reboot",
+    "request_host_monotonic_ns": 65267454966416,
+    "request_host_epoch_s": 1798731171.96489,
+    "kernel_markers_s": {
+      "initramfs": 2.268846,
+      "root_mounted": 2.36913,
+      "console_ready": 2.540889,
+      "console_observed": 3.491266,
+      "animation_commit": 3.81453,
+      "animation_observed": 4.518259,
+      "animation_stopped": 54.950738
+    },
+    "journal_monotonic_s": {
+      "wayland": [
+        55.246522
+      ],
+      "phoc_output": [
+        55.621337
+      ],
+      "phoc_timeout": [
+        63.63407
+      ],
+      "wifi_start": [
+        59.476339,
+        75.018056
+      ],
+      "wifi_term": [
+        59.917875
+      ],
+      "wifi_abort": [
+        75.006531
+      ],
+      "wifi_done": [
+        75.640995
+      ],
+      "sda3_wait": [
+        7.491011
+      ],
+      "sda3_timeout": [
+        52.051113
+      ]
+    }
+  },
+  "baseline-warm-2": {
+    "boot_id": "d0fc1526-5898-460b-857a-2cbf9fdf130b",
+    "previous_id": "610b7ff9-a2e5-4c42-8f2b-c16b92bc54de",
+    "boot_mode": "NORMAL",
+    "touchscreen_registered": true,
+    "pre_boot_partition_sha256": "a9697b31c8feb7110eec4882ea50fdf434dc851379db13d6f116ede7d229d4ad",
+    "profile_thermal_millidegrees": {
+      "thermal_zone0": 48000,
+      "thermal_zone1": 44000,
+      "thermal_zone2": 44000,
+      "thermal_zone3": 41000,
+      "thermal_zone4": 42000,
+      "thermal_zone5": 36700,
+      "thermal_zone6": 29100
+    },
+    "request": "reboot",
+    "request_host_monotonic_ns": 65506667350250,
+    "request_host_epoch_s": 1798731411.178389,
+    "kernel_markers_s": {
+      "initramfs": 2.280889,
+      "root_mounted": 2.382273,
+      "console_ready": 2.555555,
+      "console_observed": 3.505573,
+      "animation_commit": 3.780068,
+      "animation_observed": 4.535566,
+      "animation_stopped": 55.447127
+    },
+    "journal_monotonic_s": {
+      "wayland": [
+        55.831707
+      ],
+      "phoc_output": [
+        56.309971
+      ],
+      "phoc_timeout": [
+        63.43896
+      ],
+      "wifi_start": [
+        59.021186,
+        59.678114
+      ],
+      "wifi_term": [],
+      "wifi_abort": [],
+      "wifi_done": [
+        59.567842,
+        60.100967
+      ],
+      "sda3_wait": [
+        7.563014
+      ],
+      "sda3_timeout": [
+        52.154481
+      ]
+    }
+  },
+  "baseline-warm-3": {
+    "boot_id": "69de0a44-7f37-4dc2-a731-0313be4cf1b4",
+    "previous_id": "d0fc1526-5898-460b-857a-2cbf9fdf130b",
+    "boot_mode": "NORMAL",
+    "touchscreen_registered": true,
+    "pre_boot_partition_sha256": "a9697b31c8feb7110eec4882ea50fdf434dc851379db13d6f116ede7d229d4ad",
+    "profile_thermal_millidegrees": {
+      "thermal_zone0": 50000,
+      "thermal_zone1": 47000,
+      "thermal_zone2": 49000,
+      "thermal_zone3": 42000,
+      "thermal_zone4": 43000,
+      "thermal_zone5": 37500,
+      "thermal_zone6": 30200
+    },
+    "request": "reboot",
+    "request_host_monotonic_ns": 65653070013208,
+    "request_host_epoch_s": 1798731557.581734,
+    "kernel_markers_s": {
+      "initramfs": 2.28525,
+      "root_mounted": 2.385286,
+      "console_ready": 2.556093,
+      "console_observed": 3.505501,
+      "animation_commit": 4.080214,
+      "animation_observed": 4.530472,
+      "animation_stopped": 55.080618
+    },
+    "journal_monotonic_s": {
+      "wayland": [
+        55.413305
+      ],
+      "phoc_output": [
+        55.897482
+      ],
+      "phoc_timeout": [
+        63.270806,
+        66.434253
+      ],
+      "wifi_start": [
+        58.708803,
+        59.358268
+      ],
+      "wifi_term": [],
+      "wifi_abort": [],
+      "wifi_done": [
+        59.1983,
+        59.815294
+      ],
+      "sda3_wait": [
+        7.445445
+      ],
+      "sda3_timeout": [
+        52.030225
+      ]
+    }
+  },
+  "r4-preflight": {
+    "boot_id": "0383304d-e329-4013-8247-570a58ff647a",
+    "previous_id": "07a5dc8e-8cb4-47be-99ab-8c858c95a9b9",
+    "boot_mode": "NORMAL",
+    "touchscreen_registered": true,
+    "pre_boot_partition_sha256": "a9697b31c8feb7110eec4882ea50fdf434dc851379db13d6f116ede7d229d4ad",
+    "profile_thermal_millidegrees": {
+      "thermal_zone0": 60000,
+      "thermal_zone1": 44000,
+      "thermal_zone2": 44000,
+      "thermal_zone3": 37000,
+      "thermal_zone4": 38000,
+      "thermal_zone5": 29700,
+      "thermal_zone6": 26200
+    },
+    "request": "reboot",
+    "request_host_monotonic_ns": 66054525173375,
+    "request_host_epoch_s": 1798731959.038765,
+    "kernel_markers_s": {
+      "initramfs": 2.22199,
+      "root_mounted": 2.294447,
+      "console_ready": 2.484149,
+      "console_observed": 3.434357,
+      "animation_commit": 3.879687,
+      "animation_observed": 4.459047,
+      "animation_stopped": 55.213379
+    },
+    "journal_monotonic_s": {
+      "wayland": [
+        55.490335
+      ],
+      "phoc_output": [
+        55.834295
+      ],
+      "phoc_timeout": [
+        64.05313,
+        72.890147,
+        420.726342,
+        1749.919617
+      ],
+      "wifi_start": [
+        59.82491,
+        75.239868
+      ],
+      "wifi_term": [
+        60.217278
+      ],
+      "wifi_abort": [
+        75.229111
+      ],
+      "wifi_done": [
+        75.854017
+      ],
+      "sda3_wait": [
+        7.53578
+      ],
+      "sda3_timeout": [
+        52.228746
+      ]
+    },
+    "excluded": "normal recovery reboot from CHARGER_LPM",
+    "profile_battery": {
+      "capacity": 96,
+      "temp": 262
+    },
+    "time_s": {
+      "kernel_s": 4.489,
+      "userspace_s": 93.745,
+      "systemd_total_s": 98.234,
+      "power_to_responsive_lockscreen_s": null
+    },
+    "nfc": {
+      "autostart_disabled": 0,
+      "available": true,
+      "core_init_rsp": 0,
+      "core_reset_rsp": 0,
+      "irq_read_errors": 0,
+      "nci_runtime_ready": 0,
+      "nci_rx_frames": 0,
+      "persisted_enabled": false,
+      "proprietary_ntf_63f": 0,
+      "rf_discover_rsp": 0,
+      "setup_failed": 0,
+      "setup_suppressed": 0,
+      "source": "journalctl -k -b 0"
+    },
+    "failed_final": [],
+    "restarts": [
+      {
+        "n_restarts": 2,
+        "result": "success",
+        "state": "active",
+        "unit": "nuxel-callaudio-bridge.service"
+      },
+      {
+        "n_restarts": 1,
+        "result": "success",
+        "state": "active",
+        "unit": "nuxel-consent-agent.service"
+      }
+    ]
+  }
+}

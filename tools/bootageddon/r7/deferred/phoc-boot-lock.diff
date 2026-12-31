@@ -1,0 +1,119 @@
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -168,6 +168,7 @@
+ ]
+
+ phoc_deps = [
++  dependency('jansson'),
+   input,
+   drm,
+   gio,
+--- a/src/render.h
++++ b/src/render.h
+@@ -25,6 +25,8 @@
+   float                       alpha;
+   struct wlr_render_pass     *render_pass;
+   enum wlr_scale_filter_mode  tex_filter;
++  bool                        boot_pending;
++  bool                        boot_lock_drawn;
+ } PhocRenderContext;
+
+
+--- a/src/render.c
++++ b/src/render.c
+@@ -133,6 +133,7 @@
+
+ void nuxel_evidence_draw (struct wlr_surface *surface, struct wlr_output *output);
+ void nuxel_evidence_cpu_readback (void);
++bool nuxel_boot_lock_surface (struct wlr_surface *surface);
+
+ static void
+ render_texture (PhocOutput               *output,
+@@ -168,6 +169,8 @@
+       .filter_mode = phoc_output_get_texture_filter_mode (ctx->output),
+     });
+
++  if (ctx->boot_pending)
++    ctx->boot_lock_drawn = true;
+   nuxel_evidence_draw (surface, output->wlr_output);
+
+  buffer_damage_finish:
+@@ -208,6 +211,14 @@
+   alpha_modifier_state = wlr_alpha_modifier_v1_get_surface_state (surface);
+   if (alpha_modifier_state)
+     alpha *= (float)alpha_modifier_state->multiplier;
++
++  /* While the player owns the panel only a full, opaque, locked Home
++   * composition can replace it. Do not mix in other clients or layers. */
++  if (ctx->boot_pending &&
++      (alpha != 1.0f || dst_box.x || dst_box.y ||
++       dst_box.width != wlr_output->width || dst_box.height != wlr_output->height ||
++       !nuxel_boot_lock_surface (surface)))
++    return;
+
+   render_texture (output,
+                   surface,
+--- a/src/output.c
++++ b/src/output.c
+@@ -588,10 +588,13 @@
+   if (G_UNLIKELY (priv->gamma_lut_changed))
+     phoc_output_set_gamma_lut (self, &pending);
+
++  bool boot = wlr_nuxel_decon_boot_pending (wlr_output);
++  if (boot)
++    wlr_damage_ring_add_whole (&self->damage_ring);
+   wlr_output_state_set_damage (&pending, &self->damage_ring.current);
+
+   /* Check if we can delegate the fullscreen surface to the output */
+-  if (self->fullscreen_view)
++  if (!boot && self->fullscreen_view)
+     scanned_out = scan_out_fullscreen_view (self, self->fullscreen_view, &pending);
+
+   if (scanned_out)
+@@ -620,6 +623,7 @@
+   wlr_damage_ring_rotate_buffer (&self->damage_ring, buffer, &buffer_damage);
+
+   render_context = (PhocRenderContext){
++    .boot_pending = boot,
+     .output = self,
+     .damage = &buffer_damage,
+     .alpha = 1.0,
+@@ -640,8 +644,14 @@
+   wlr_output_state_set_buffer (&pending, buffer);
+   wlr_buffer_unlock (buffer);
+
+-  if (wlr_output_is_nuxel_decon (wlr_output) &&
+-      !wlr_nuxel_decon_authorize (wlr_output, buffer, priv->generation)) {
++  if (boot) {
++    /* Keep delivering frame callbacks while the WebView maps. No commit
++     * or presentation feedback for startup clears or incomplete surfaces. */
++    if (!render_context.boot_lock_drawn ||
++        !wlr_nuxel_decon_authorize_boot (wlr_output, buffer, priv->generation))
++      goto out;
++  } else if (wlr_output_is_nuxel_decon (wlr_output) &&
++             !wlr_nuxel_decon_authorize (wlr_output, buffer, priv->generation)) {
+     phoc_output_damage_whole (self);
+     goto out;
+   }
+@@ -650,6 +660,8 @@
+     phoc_output_damage_whole (self);
+     goto out;
+   }
++  if (boot)
++    wlr_damage_ring_add_whole (&self->damage_ring);
+
+  out:
+   wlr_output_state_finish (&pending);
+--- a/src/output-shield.c
++++ b/src/output-shield.c
+@@ -151,6 +151,10 @@
+   if (self->output == NULL || self->output != ctx->output)
+     return;
+
++  /* An unmapped shield starts with alpha 1. Only a mapped shield can
++   * cover the frame. Reject it throughout the entire fade. */
++  if (ctx->boot_pending && phoc_bling_is_mapped (PHOC_BLING (self->color_rect)))
++    ctx->boot_lock_drawn = false;
+   phoc_bling_render (PHOC_BLING (self->color_rect), ctx);
+   if (self->spinner)
+     phoc_bling_render (PHOC_BLING (self->spinner), ctx);

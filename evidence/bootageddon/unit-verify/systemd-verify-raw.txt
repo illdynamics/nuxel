@@ -1,0 +1,66 @@
+=== nuxel-animation.service
+nuxel-animation.service: Command /usr/lib/nuxel/nuxel-animation-claim is not executable: No such file or directory
+nuxel-animation.service: Command /usr/bin/nuxel-anim-player is not executable: No such file or directory
+exit=1
+=== nuxel-audio-route.service
+nuxel-audio-route.service: Command /usr/lib/nuxel/nuxel-audio-route.sh is not executable: No such file or directory
+exit=1
+=== nuxel-audio-session.service
+nuxel-audio-session.service: Command /usr/lib/nuxel/nuxel-audio-session.sh is not executable: No such file or directory
+exit=1
+=== nuxel-bootmode-oneshot.service
+nuxel-bootmode-oneshot.service: Command /usr/local/bin/nuxel-bootmode-oneshot.sh is not executable: No such file or directory
+exit=1
+=== nuxel-bridge.service
+/tmp/nuxel-units/nuxel-bridge.service:84: Unknown system call group, ignoring: @dbus
+nuxel-bridge.service: Service has RestartMaxDelaySec= but no RestartSteps= setting. Ignoring.
+nuxel-bridge.service: Command /usr/bin/nuxel-bridge is not executable: No such file or directory
+exit=1
+=== nuxel-button-manager.service
+nuxel-button-manager.service: Command /usr/lib/nuxel/nuxel-button-manager is not executable: No such file or directory
+exit=1
+=== nuxel-device-permissions.service
+nuxel-device-permissions.service: Command /usr/lib/nuxel/nuxel-device-permissions.sh is not executable: No such file or directory
+exit=1
+=== nuxel-fallback.service
+nuxel-fallback.service: Command /usr/lib/nuxel/nuxel-launcher-ready-wait is not executable: No such file or directory
+nuxel-fallback.service: Command /usr/bin/nuxel-ui is not executable: No such file or directory
+exit=1
+=== nuxel-geoclue-agent.service
+/tmp/nuxel-units/nuxel-bridge.service:84: Unknown system call group, ignoring: @dbus
+nuxel-bridge.service: Service has RestartMaxDelaySec= but no RestartSteps= setting. Ignoring.
+exit=0
+=== nuxel-http-bridge.service
+/tmp/nuxel-units/nuxel-bridge.service:84: Unknown system call group, ignoring: @dbus
+nuxel-bridge.service: Service has RestartMaxDelaySec= but no RestartSteps= setting. Ignoring.
+nuxel-http-bridge.service: Command /usr/bin/nuxel-http-bridge is not executable: No such file or directory
+exit=1
+=== nuxel-incoming-call-watch.service
+nuxel-incoming-call-watch.service: Command /usr/libexec/nuxel/nuxel-incoming-call-watch is not executable: No such file or directory
+exit=1
+=== nuxel-interface-state.service
+nuxel-interface-state.service: Command /usr/lib/nuxel/nuxel-interface-state is not executable: No such file or directory
+exit=1
+=== nuxel-metrics.service
+nuxel-metrics.service: Command /usr/lib/nuxel/nuxel-metricsd is not executable: No such file or directory
+exit=1
+=== nuxel-nfcd.service
+exit=0
+=== nuxel-touch-arm.service
+nuxel-touch-arm.service: Command /usr/lib/nuxel/nuxel-touch-arm is not executable: No such file or directory
+exit=1
+=== nuxel-wayland.service
+nuxel-wayland.service: Command /usr/lib/nuxel/nuxel-wayland-gpu-wrapper.sh is not executable: No such file or directory
+exit=1
+=== nuxel-wifi.service
+nuxel-wifi.service: Command /usr/lib/nuxel/nuxel-wifi-up.sh is not executable: No such file or directory
+exit=1
+=== nuxel-wl-fb.service
+nuxel-wl-fb.service: Command /usr/lib/nuxel/nuxel-wait-wayland is not executable: No such file or directory
+nuxel-wl-fb.service: Command /usr/lib/nuxel/nuxel-wl-fb is not executable: No such file or directory
+exit=1
+=== seatd.service
+seatd.service: Command /usr/bin/seatd is not executable: No such file or directory
+exit=1
+=== nuxel-metrics.socket
+exit=0
