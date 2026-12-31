@@ -1,5 +1,12 @@
 # BOOTAGEDDON R4 physical finisher
 
+## R9 stable configuration
+
+The owner froze the working kernel and restored graphics. Earlier deployment and flash steps below are historical. Install the EFS gate and ZeroTier helper through the image builder. Keep main's native graphics binaries. Do not deploy R7 archives or flash BOOT. For rollback use the matching pre-change backup and check every restored file against its manifest before restarting the session.
+
+See [R9 acceptance](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md#r9-stable-configuration) for evidence and owner deferrals.
+
+
 See [physical acceptance](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md) for the last
 actual readbacks. The archived [R2 procedure](https://github.com/illdynamics/nuxel/blob/955a1f12a42a3f10299858cfd27496e41547d253/docs/performance/BOOTAGEDDON-PHYSICAL-FINISHER.md)
 is historical. Its monolithic image and fallback kernel do not meet the

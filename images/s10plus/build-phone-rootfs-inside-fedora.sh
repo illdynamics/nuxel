@@ -100,7 +100,7 @@ dnf -y --installroot="$STAGE" --releasever=43 --use-host-config \
     python3 python3-pip python3-cryptography python3-dbus python3-gobject phosh phoc stevia stevia-phosh-osk-provider seatd \
     NetworkManager NetworkManager-wifi wpa_supplicant libnl3 libnl3-cli iw wireless-regdb ModemManager geoclue2 geoclue2-demos bluez bluez-deprecated bluez-obexd \
     mesa-dri-drivers mesa-libEGL mesa-libgbm libinput \
-    gtk3 webkit2gtk4.1 jansson gtk4 libadwaita glib-networking libproxy \
+    gtk3 webkit2gtk4.1 gtk4 libadwaita glib-networking libproxy \
     pipewire wireplumber pipewire-utils alsa-lib pulseaudio-libs opencore-amr vo-amrwbenc sqlite-libs mpg123 mpv \
     pipewire-gstreamer gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good \
     flatpak pulseaudio-utils \
@@ -249,16 +249,11 @@ gcc $CFLAGS_COMMON $(pkg-config --cflags wayland-client) \
 # A45 PWA host: the current terminal-window close + host-action fixes, the
 # lockscreen/navdock actions, and the lockhead indicator reader (sysfs + /proc,
 # with an event-driven uevent refresh).  The source is deliberately compiled from
-# tools/s10plus/a45 in development. Release images install the host built
-# with the same boot handoff protocol as the manifest's Phoc and wlroots.
-if [ "$GPU_REQUIRED" = 1 ]; then
-    install -m 0755 "$(dirname "$GPU_MANIFEST")/nuxel-pwa-host" "$B/nuxel-pwa-host"
-else
-    gcc $CFLAGS_COMMON $(pkg-config --cflags gtk+-3.0 webkit2gtk-4.1) \
-        -I /nuxel/tools/s10plus/a45 -I /nuxel/tools/s10plus/a33 -o "$B/nuxel-pwa-host" \
-        /nuxel/tools/s10plus/a45/nuxel-pwa-host.c \
-        $(pkg-config --libs gtk+-3.0 webkit2gtk-4.1) -lutil -lz
-fi
+# tools/s10plus/a45 so the image and the live deployment cannot drift.
+gcc $CFLAGS_COMMON $(pkg-config --cflags gtk+-3.0 webkit2gtk-4.1) \
+    -I /nuxel/tools/s10plus/a45 -I /nuxel/tools/s10plus/a33 -o "$B/nuxel-pwa-host" \
+    /nuxel/tools/s10plus/a45/nuxel-pwa-host.c \
+    $(pkg-config --libs gtk+-3.0 webkit2gtk-4.1) -lutil
 
 # PWNAGE-54000: the three GTK4/libadwaita phone apps are built from the
 # repository source, not copied from a developer machine.  They share the
@@ -932,6 +927,7 @@ done
 install -m 0755 "$B/nuxel-navdock"            "$STAGE/usr/lib/nuxel/nuxel-navdock"
 install -m 0755 "$B/nuxel-osd"                "$STAGE/usr/lib/nuxel/nuxel-osd"
 install -m 0755 "$B/nuxel-statusbar"          "$STAGE/usr/lib/nuxel/nuxel-statusbar"
+install -m 0755 /nuxel/tools/performance/nuxel-smooth-sample.py "$STAGE/usr/lib/nuxel/nuxel-smooth-sample.py"
 install -m 0755 "$B/nuxel-foreign-toplevel"   "$STAGE/usr/lib/nuxel/nuxel-foreign-toplevel"
 install -m 0755 /nuxel/tools/s10plus/a45/nuxel-shell-chrome.sh "$STAGE/usr/lib/nuxel/nuxel-shell-chrome.sh"
 install -m 0755 /nuxel/tools/s10plus/a45/nuxel-security-lock-rpc "$STAGE/usr/lib/nuxel/nuxel-security-lock-rpc"

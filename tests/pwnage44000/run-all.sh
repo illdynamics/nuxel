@@ -13,6 +13,7 @@ run node pwa/nuxel-home/tests/test-qs-wifi-state.js
 run node pwa/nuxel-apps/notes/tests/test-notes-save.js
 run python3 tests/pwnage44000/test_flashlight_provider.py
 run python3 tests/pwnage44000/test_media_thumbnails.py
+run python3 tests/pwnage44000/test_still_thumbnails.py
 run python3 tests/pwnage44000/test_files_send_and_render.py
 run node tools/s10plus/a33/tests/launcher-registry-test.js
 run python3 tools/s10plus/a33/tests/test-button-fsm.py

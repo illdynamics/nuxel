@@ -1,5 +1,12 @@
 # OPERATION BOOTAGEDDON — offline ledger
 
+## R9 stable configuration
+
+The owner froze the working kernel and restored graphics. Earlier deployment and flash steps below are historical. Install the EFS gate and ZeroTier helper through the image builder. Keep main's native graphics binaries. Do not deploy R7 archives or flash BOOT. For rollback use the matching pre-change backup and check every restored file against its manifest before restarting the session.
+
+See [R9 acceptance](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md#r9-stable-configuration) for evidence and owner deferrals.
+
+
 Branch: `cs/daily-driver-boot-optimize`
 Worktree: `~/x/nuxel-daily-driver-boot-optimize`
 Base: `origin/main` = `679daeb3ff9a0e03689d1db96f1559c0c3961659`

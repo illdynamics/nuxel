@@ -21,7 +21,10 @@ jobs:
       - name: Install test dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends python3-pytest python3-pil git
+          sudo apt-get install -y --no-install-recommends python3-pytest python3-pil git \
+            pkg-config build-essential libwayland-bin libwayland-dev libcairo2-dev libpango1.0-dev \
+            python3-gi gir1.2-gstreamer-1.0 gstreamer1.0-plugins-base gstreamer1.0-plugins-good \
+            gstreamer1.0-plugins-bad gstreamer1.0-pipewire libgstreamer1.0-dev libgstreamer-plugins-base1.0-dev
           node --version
           npm --prefix tests ci --ignore-scripts --no-fund --no-audit
       - name: Check both Exynos 9820 targets
@@ -42,6 +45,14 @@ jobs:
           # the release build.
           chmod +x tools/dedupe-assets.sh tools/verify-pwa-assets.sh
           python3 tools/s10plus/a43/test-live-payload-release-gate.py
+      - name: SMOOTHAGEDDON offline graphics/buffer regressions
+        run: |
+          # Offline-only (no device, no /dev/fb0 or /dev/video*): native top-bar
+          # unchanged-repaint skip, the smoothness performance toolkit, and the
+          # DECON/DMA-BUF negotiation + buffer-lifecycle regressions (the DECON
+          # layout() validator and dmabuf-alloc.h are host-compiled).
+          bash tests/smoothageddon/run-all.sh
+          python3 tests/pwnage44000/test_still_thumbnails.py
       - name: Kernel patch format (required patches)
         run: |
           set -euo pipefail

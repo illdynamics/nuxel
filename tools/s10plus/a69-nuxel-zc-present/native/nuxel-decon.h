@@ -8,10 +8,6 @@ struct wlr_output;
 struct wlr_buffer;
 struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop);
 bool wlr_output_is_nuxel_decon(struct wlr_output *output);
-bool wlr_nuxel_decon_boot_pending(struct wlr_output *output);
-/* Only for a composition containing the authenticated Home lock surface. */
-bool wlr_nuxel_decon_authorize_boot(struct wlr_output *output,
-    struct wlr_buffer *buffer, uint64_t generation);
 /* Trusted compositor-only interfaces. A new generation immediately blanks and
  * invalidates pending authorization. Authorize only a buffer the compositor
  * has rendered completely with the current security policy. No Wayland client

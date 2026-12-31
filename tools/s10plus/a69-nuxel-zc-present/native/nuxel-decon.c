@@ -12,10 +12,6 @@
 #include <fcntl.h>
 #include <glob.h>
 #include <inttypes.h>
-#include <poll.h>
-#include <stddef.h>
-#include <sys/socket.h>
-#include <sys/un.h>
 #include <stdlib.h>
 #include <stdio.h>
 #include <string.h>
@@ -77,11 +73,6 @@ struct decon_backend {
     int fb, owner, retire, release, producer, brightness;
     uint32_t commit_seq;
     uint64_t generation, pending_generation, wake, pending_wake;
-    /* First content buffer per backend instance. A fence cannot identify
-     * the surface or prove that lockscreen input is ready. */
-    int64_t first_submit_ms, first_retire_ms;
-    bool boot_pending, boot_transfer;
-    int64_t boot_acquire_ms, boot_lock_ms;
     uint64_t submitted, completed, buffers_seen, reuse, timeouts, failures;
     uint64_t acquire_fences, synchronous_producers;
     /* Bounded rolling presentation pacing (section 14). Timestamps of the last
@@ -263,7 +254,12 @@ static unsigned pace_measure(struct decon_backend *b, int64_t now_ms,
     *p99_ms = gaps[(unsigned)(n * 0.99)];
     return frames;
 }
-/* The boot player owns PAN_DISPLAY until an explicit stop request. */
+/* The initramfs player predates the shared flock and keeps issuing
+ * PAN_DISPLAY until anim-stop exists. The legacy bridge used to perform this
+ * handoff, but exits FB_OWNER_BUSY under native ownership. Stop both early
+ * painters and verify their exit before opening fb0 (even opening/closing it
+ * can perturb Samsung DECON). No PID-file trust, signals or framebuffer I/O.
+ * Run only during backend creation, never in the render event loop. */
 static bool boot_stop_marker(const char *path) {
     int fd = open(path, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0600);
     if (fd < 0) {
@@ -353,9 +349,9 @@ static int boot_panel_busy(const char *proc_root, const struct stat *panel) {
     return busy;
 }
 
-/* No PID-file trust or signals. For an fd transfer the socket queue owns
- * the file while the player exits, so it cannot appear in our own fd scan. */
-static bool boot_panel_stop_painters(const struct stat *panel) {
+static bool boot_panel_handoff(void) {
+    struct stat panel;
+    if (stat("/dev/fb0", &panel) < 0 || !S_ISCHR(panel.st_mode)) return false;
     if (!boot_stop_marker("/var/lib/nuxel/anim-stop") ||
             !boot_stop_marker("/var/lib/nuxel/fb-hold-stop")) {
         wlr_log_errno(WLR_ERROR, "DECON boot painter stop request");
@@ -364,7 +360,7 @@ static bool boot_panel_stop_painters(const struct stat *panel) {
     int64_t until = monotonic_ms() + 4000;
     unsigned quiet = 0;
     do {
-        int busy = boot_panel_busy("/proc", panel);
+        int busy = boot_panel_busy("/proc", &panel);
         if (busy < 0) {
             wlr_log(WLR_ERROR, "DECON boot handoff: cannot inspect framebuffer owners");
             return false;
@@ -375,7 +371,6 @@ static bool boot_panel_stop_painters(const struct stat *panel) {
                 wlr_log(WLR_INFO, "DECON boot handoff: early painters stopped, fb0 quiescent");
                 return true;
             }
-            continue;
         } else quiet = 0;
         struct timespec delay = { .tv_nsec = 50000000 };
         nanosleep(&delay, NULL);
@@ -383,88 +378,6 @@ static bool boot_panel_stop_painters(const struct stat *panel) {
     wlr_log(WLR_ERROR, "DECON boot handoff refused: framebuffer still busy");
     errno = EBUSY;
     return false;
-}
-
-static int boot_panel_listener(void) {
-    const struct sockaddr_un addr = {.sun_family=AF_UNIX, .sun_path="\0nuxel.decon.boot.v1"};
-    int fd = socket(AF_UNIX, SOCK_SEQPACKET | SOCK_CLOEXEC | SOCK_NONBLOCK, 0);
-    if (fd < 0) return -1;
-    if (bind(fd, (const struct sockaddr *)&addr,
-            offsetof(struct sockaddr_un, sun_path) + sizeof("\0nuxel.decon.boot.v1") - 1) ||
-            listen(fd, 1)) close_fd(&fd);
-    return fd;
-}
-
-static int boot_panel_receive(int peer, const struct stat *panel) {
-    struct ucred cred;
-    socklen_t len = sizeof cred;
-    if (getsockopt(peer, SOL_SOCKET, SO_PEERCRED, &cred, &len) ||
-            len != sizeof cred || cred.uid != 0 || cred.pid <= 1) return -1;
-    char tag;
-    struct iovec vec = { &tag, 1 };
-    union { struct cmsghdr align; char data[CMSG_SPACE(sizeof(int))]; } control = {0};
-    struct msghdr msg = { .msg_iov=&vec, .msg_iovlen=1,
-        .msg_control=control.data, .msg_controllen=sizeof control.data };
-    ssize_t n = recvmsg(peer, &msg, MSG_CMSG_CLOEXEC | MSG_DONTWAIT);
-    if (n < 0) return -1;
-    int fd = -1;
-    unsigned count = 0;
-    for (struct cmsghdr *c = CMSG_FIRSTHDR(&msg); c; c = CMSG_NXTHDR(&msg, c)) {
-        if (c->cmsg_level != SOL_SOCKET || c->cmsg_type != SCM_RIGHTS) continue;
-        size_t bytes = c->cmsg_len - CMSG_LEN(0);
-        for (size_t i = 0; i < bytes / sizeof(int); i++) {
-            int got = ((int *)CMSG_DATA(c))[i];
-            if (count++) close(got); else fd = got;
-        }
-    }
-    struct stat st;
-    if (n != 1 || tag != 'F' || count != 1 || (msg.msg_flags & (MSG_TRUNC | MSG_CTRUNC)) ||
-            fstat(fd, &st) || !S_ISCHR(st.st_mode) || st.st_rdev != panel->st_rdev ||
-            (fcntl(fd, F_GETFL) & O_ACCMODE) != O_RDWR) close_fd(&fd);
-    return fd;
-}
-
-static bool boot_panel_handoff(struct decon_backend *b) {
-    struct stat panel;
-    if (stat("/dev/fb0", &panel) < 0 || !S_ISCHR(panel.st_mode)) return false;
-    int listener = -1;
-    if (b->boot_transfer) {
-        listener = boot_panel_listener();
-        if (listener < 0) return false;
-        /* Wait on the transfer itself. No sleep in the normal handoff. */
-        struct pollfd event = { .fd=listener, .events=POLLIN };
-        if (!boot_stop_marker("/var/lib/nuxel/anim-stop") ||
-                poll(&event, 1, 500) != 1 || !(event.revents & POLLIN)) {
-            close(listener);
-            return false;
-        }
-    }
-    if (!boot_panel_stop_painters(&panel)) {
-        close_fd(&listener);
-        return false;
-    }
-    if (listener >= 0) {
-        int peer = accept4(listener, NULL, NULL, SOCK_CLOEXEC);
-        close(listener);
-        if (peer < 0) return false;
-        b->fb = boot_panel_receive(peer, &panel);
-        close(peer);
-    } else {
-        b->fb = open("/dev/fb0", O_RDWR | O_CLOEXEC);
-    }
-    struct fb_var_screeninfo v;
-    if (b->fb < 0 || ioctl(b->fb, FBIOGET_VSCREENINFO, &v) < 0 ||
-            v.xres != PANEL_W || v.yres != PANEL_H) return false;
-    if (b->boot_transfer) {
-        /* Same file description, panel and last frame. Do not blank or pan. */
-        decon_pm_hold();
-    } else {
-        brightness_write(0);
-        if (!decon_assert_on(b, "initial acquisition")) return false;
-    }
-    b->panel_on = b->controller_on = true;
-    b->boot_acquire_ms = monotonic_ms();
-    return true;
 }
 
 static int stats(void *data) {
@@ -480,8 +393,6 @@ static int stats(void *data) {
         unsigned n1 = pace_measure(b, now_ms, 1000, &p50_5, &p95_5, &p99_5);
         unsigned n5 = pace_measure(b, now_ms, 5000, &p50_5, &p95_5, &p99_5);
         fprintf(f, "{\"pid\":%d,\"backend\":\"native-decon\",\"monotonic_ms\":%"PRId64
-            ",\"first_submit_ms\":%"PRId64",\"first_retire_ms\":%"PRId64
-            ",\"boot_acquire_ms\":%"PRId64",\"boot_lock_ms\":%"PRId64",\"boot_fd_transfer\":%s"
             ",\"buffers_seen\":%"PRIu64",\"reuse\":%"PRIu64",\"submitted\":%"PRIu64
             ",\"completed\":%"PRIu64",\"display_owned\":%d,\"fence_timeouts\":%"PRIu64
             ",\"failed_commits\":%"PRIu64",\"lock_generation\":%"PRIu64",\"wake_generation\":%"PRIu64
@@ -489,14 +400,12 @@ static int stats(void *data) {
             ",\"fps_1s\":%u,\"fps_5s\":%u,\"ft_ms_p50_5s\":%"PRId64",\"ft_ms_p95_5s\":%"PRId64",\"ft_ms_p99_5s\":%"PRId64
             ",\"max_gap_ms\":%"PRId64
             ",\"display_on\":%s,\"secure_authorized\":%s,\"wake_pending\":%s,\"fatal\":%s}\n",
-            getpid(), now_ms, b->first_submit_ms, b->first_retire_ms,
-            b->boot_acquire_ms, b->boot_lock_ms, b->boot_transfer && b->boot_acquire_ms ? "true":"false",
-            b->buffers_seen, b->reuse, b->submitted, b->completed,
+            getpid(), now_ms, b->buffers_seen, b->reuse, b->submitted, b->completed,
             !!b->front + !!b->pending, b->timeouts, b->failures, b->generation, b->wake,
             b->acquire_fences, b->synchronous_producers,
             n1, n5 / 5, p50_5, p95_5, p99_5,
             b->max_gap_ms,
-            b->powered && !b->wake_pending && !b->failed?"true":"false", b->generation && !b->boot_pending && !b->failed?"true":"false",
+            b->powered && !b->wake_pending && !b->failed?"true":"false", b->generation && !b->failed?"true":"false",
             b->wake_pending?"true":"false", b->failed?"true":"false");
         fclose(f); rename("/run/nuxel-zc-present.json.tmp", "/run/nuxel-zc-present.json");
     }
@@ -560,14 +469,6 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
     if (buffer && !layout(buffer, &a)) return false;
     struct producer_sync *producer = buffer ? producer_get(buffer) : NULL;
     if (producer && (!producer->prepared || !producer->ready)) return false;
-    if (b->fb < 0 && b->boot_pending) {
-        if (!buffer || !producer || !b->generation || !b->powered ||
-                (b->power_requested && !b->requested_power)) return false;
-        if (!boot_panel_handoff(b)) {
-            fail(b, "boot panel transfer refused");
-            return false;
-        }
-    }
     struct decon_win_config_data wd = { .retire_fence = -1, .fd_odma = -1 };
     for (int i = 0; i <= MAX_DECON_WIN; i++) {
         wd.config[i].acq_fence = wd.config[i].rel_fence = -1;
@@ -662,10 +563,7 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
         fail(b, "fence event allocation"); return false;
     }
     wl_event_source_timer_update(b->deadline, DEADLINE_MS);
-    if (buffer) {
-        if (!b->submitted) b->first_submit_ms = monotonic_ms();
-        b->submitted++;
-    }
+    if (buffer) b->submitted++;
     /* wlroots applies commit_seq/frame_pending and emits its commit event
      * AFTER impl->commit returns. Even an already-ready fence must complete
      * from the event loop, never inside this transaction. The idle probe also
@@ -812,11 +710,6 @@ static bool finish_wake(struct decon_backend *b) {
     b->panel_on = true;
     b->panel_blanked = false;
     b->wake_pending = false;
-    if (b->boot_pending) {
-        b->boot_lock_ms = monotonic_ms();
-        b->boot_pending = false;
-        wlr_log(WLR_INFO, "DECON lock presented seq=%u at=%"PRId64, b->commit_seq, b->boot_lock_ms);
-    }
     b->wake_retries = 0;
     b->panel_attr_errno = 0;
     wlr_log(WLR_INFO, "DECON wake complete (generation=%"PRIu64" wake=%"PRIu64")",
@@ -882,9 +775,7 @@ static int check_fences(int fd, uint32_t mask, void *data) {
     } else {
         b->completed++;
         struct timespec when; clock_gettime(CLOCK_MONOTONIC, &when);
-        int64_t when_ms = (int64_t)when.tv_sec * 1000 + when.tv_nsec / 1000000;
-        if (b->completed == 1) b->first_retire_ms = when_ms;
-        pace_record(b, when_ms);
+        pace_record(b, (int64_t)when.tv_sec * 1000 + when.tv_nsec / 1000000);
         struct wlr_output_event_present event = { .commit_seq=b->commit_seq,
             .presented=true, .when=when, .seq=b->completed, .refresh=16666667,
             .flags=WLR_OUTPUT_PRESENT_HW_COMPLETION };
@@ -930,29 +821,16 @@ void wlr_nuxel_decon_set_generation(struct wlr_output *out, uint64_t generation)
     if (!wlr_output_is_nuxel_decon(out)) return;
     struct decon_backend *b = from_output(out);
     b->generation = generation; b->authorized = NULL;
-    b->wake++; b->wake_pending = true;
+    b->wake++; b->wake_pending = true; b->black_needed = true;
     b->wake_retries = 0; b->panel_attr_errno = 0;
-    if (b->boot_pending && b->fb < 0) return;
-    b->black_needed = true;
     brightness_write(0); wl_event_source_timer_update(b->kick, 1);
 }
-bool wlr_nuxel_decon_boot_pending(struct wlr_output *out) {
-    return wlr_output_is_nuxel_decon(out) && from_output(out)->boot_pending;
-}
-static bool authorize(struct wlr_output *out, struct wlr_buffer *buffer, uint64_t generation, bool boot) {
+bool wlr_nuxel_decon_authorize(struct wlr_output *out, struct wlr_buffer *buffer, uint64_t generation) {
     if (!wlr_output_is_nuxel_decon(out)) return false;
     struct decon_backend *b = from_output(out);
-    b->authorized = NULL;
-    if (!buffer || b->boot_pending != boot || !generation || generation != b->generation ||
-            !b->powered || b->failed || b->black_needed || (b->power_requested && !b->requested_power))
+    if (!generation || generation != b->generation || !b->powered || b->failed || b->black_needed)
         return false;
     b->authorized = buffer; return true;
-}
-bool wlr_nuxel_decon_authorize(struct wlr_output *out, struct wlr_buffer *buffer, uint64_t generation) {
-    return authorize(out, buffer, generation, false);
-}
-bool wlr_nuxel_decon_authorize_boot(struct wlr_output *out, struct wlr_buffer *buffer, uint64_t generation) {
-    return authorize(out, buffer, generation, true);
 }
 void wlr_nuxel_decon_set_power(struct wlr_output *out, bool enabled) {
     if (!wlr_output_is_nuxel_decon(out)) return;
@@ -979,10 +857,6 @@ void wlr_nuxel_decon_set_power(struct wlr_output *out, bool enabled) {
         wlr_nuxel_decon_set_generation(out, b->generation);
         wlr_output_update_needs_frame(out);
     } else {
-        if (b->boot_pending && b->fb < 0 && !boot_panel_handoff(b)) {
-            fail(b, "power-off boot handoff refused");
-            return;
-        }
         b->powered = false;
         wlr_nuxel_decon_set_generation(out, b->generation);
         /* Keep the actual controller/panel state until kick submits hardware
@@ -1019,11 +893,6 @@ static bool output_commit(struct wlr_output *out, const struct wlr_output_state 
         b->wake_retries = 0;
     }
     if (!out->enabled && (s->committed & WLR_OUTPUT_STATE_ENABLED) && s->enabled) {
-        if (b->boot_pending && b->fb < 0) {
-            b->authorized = NULL;
-            wl_event_source_timer_update(b->kick, 1);
-            return true;
-        }
         if (!b->powered || !b->panel_on) wlr_nuxel_decon_set_power(out, true);
         if (b->failed || !b->powered || !b->panel_on) return false;
         b->black_needed = true; b->authorized = NULL;
@@ -1047,15 +916,14 @@ static const struct wlr_drm_format_set *formats(struct wlr_output *out, uint32_t
 }
 static void output_destroy(struct wlr_output *out) {
     struct decon_backend *b = from_output(out);
-    if (b->fb >= 0) brightness_write(0);
-    fence_events_clear(b);
+    brightness_write(0); fence_events_clear(b);
     if (b->control_event) wl_event_source_remove(b->control_event);
     close_fd(&b->control);
     /* Stop scanout before releasing the swapchain and physical ownership.
      * Samsung's disable flushes the update worker and retires its DMA-BUFs. */
     if (b->panel_on && ioctl(b->fb, FBIOBLANK, FB_BLANK_POWERDOWN) < 0)
         wlr_log_errno(WLR_ERROR, "DECON teardown powerdown");
-    if (b->fb >= 0) panel_attribute_write(BL_POWER, FB_BLANK_POWERDOWN);
+    panel_attribute_write(BL_POWER, FB_BLANK_POWERDOWN);
     if (b->front) wlr_buffer_unlock(b->front);
     if (b->pending) wlr_buffer_unlock(b->pending);
     b->front = b->pending = NULL;
@@ -1105,16 +973,11 @@ struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
     b->fb=b->owner=b->retire=b->release=b->producer=b->control=-1; b->loop=loop; b->brightness=128;
     b->owner=nuxel_display_acquire("/run/nuxel-fb-owner.lock");
     if (b->owner < 0) goto error;
-    /* A real boot player keeps painting through GTK/WebKit startup. Session
-     * restarts after the handoff keep the established black/wake sequence. */
-    FILE *ready = fopen("/var/lib/nuxel/fb-anim-ready", "re");
-    if (ready) {
-        char marker[80] = {0};
-        size_t n = fread(marker, 1, sizeof marker - 1, ready);
-        fclose(ready);
-        b->boot_pending = n && access("/var/lib/nuxel/anim-stop", F_OK) < 0 && errno == ENOENT;
-        b->boot_transfer = b->boot_pending && strstr(marker, "\nDECON_FD_V1\n") != NULL;
-    }
+    if (!boot_panel_handoff()) goto error;
+    b->fb=open("/dev/fb0", O_RDWR | O_CLOEXEC);
+    if (b->fb < 0) goto error;
+    struct fb_var_screeninfo v;
+    if (ioctl(b->fb, FBIOGET_VSCREENINFO, &v) < 0 || v.xres != PANEL_W || v.yres != PANEL_H) goto error;
     /* Samsung's scale is 0..48600, not 0..255. An off outgoing owner must
      * not make wake restore 128 (nearly dark on this panel). Default to half
      * the panel max, then only adopt the current brightness if it is a
@@ -1124,8 +987,14 @@ struct wlr_backend *wlr_nuxel_decon_backend_create(struct wl_event_loop *loop) {
     if (f) { int n; if (fscanf(f,"%d",&n)==1 && n>1) b->brightness=n/2; fclose(f); }
     f=fopen(BRIGHTNESS,"re");
     if (f) { int n; if (fscanf(f,"%d",&n)==1 && n>255) b->brightness=n; fclose(f); }
-    if (!b->boot_pending && !boot_panel_handoff(b)) goto error;
-    b->powered=true; b->wake_pending=true; b->black_needed=!b->boot_pending;
+    /* The outgoing fbdev owner may power the panel down. Brightness does not
+     * unblank DECON: OFF WIN_CONFIG used to return a synthetic signalled fence
+     * without scanning out. Complete power-on before starting any fence timer. */
+    brightness_write(0);
+    decon_pm_hold();
+    if (ioctl(b->fb, FBIOBLANK, FB_BLANK_UNBLANK) < 0) goto error;
+    b->powered=true; b->panel_on=true; b->controller_on=true;
+    b->wake_pending=true; b->black_needed=true;
     b->deadline=wl_event_loop_add_timer(loop,deadline,b);
     b->kick=wl_event_loop_add_timer(loop,kick,b); b->stats=wl_event_loop_add_timer(loop,stats,b);
     if (!b->deadline || !b->kick || !b->stats) goto error;

@@ -1576,29 +1576,24 @@ nuxel_start_animation() {
     # A renderer may not claim the panel until it has COMMITTED a frame (mission
     # section 7), and init may not switch_root until the claim is resolved, because
     # switch_root invalidates the player's view of /proc.
-    _anim_wait=${NUXEL_ANIM_WAIT:-8}
-    _anim_result=0
-    /opt/nuxel/nuxel-anim-player --wait-first-pan "${NUXEL_STATE_DIR}" "${_anim_wait}" || _anim_result=$?
-    # A missing inotify watch retains the original bounded fallback. The
-    # event itself never substitutes for the player's first-frame marker.
-    if [ "${_anim_result}" -gt 1 ]; then
-        while [ "${_anim_wait}" -gt 0 ] && [ ! -f "${NUXEL_STATE_DIR}/fb-anim-ready" ] &&
-                [ ! -f "${NUXEL_STATE_DIR}/fb-anim-failed" ]; do
-            _anim_wait=$((_anim_wait-1))
-            sleep 1
-        done
-    fi
-    if [ -f "${NUXEL_STATE_DIR}/fb-anim-failed" ]; then
-        diag "ANIMATION player reported a NAMED failure before the first frame"
-        nuxel_marker MP4_PLAYER_FAILED
-    elif [ -f "${NUXEL_STATE_DIR}/fb-anim-ready" ]; then
-        diag "ANIMATION ownership: MP4 first frame committed"
-        nuxel_marker MP4_FIRST_FRAME_READY
-        nuxel_marker MP4_PLAYER_ACTIVE
-        printf 'ANIM_STAGE=MP4_PLAYER_ACTIVE\n' > "${NUXEL_STATE_DIR}/animation" 2>/dev/null
-        return 0
-    fi
-    diag "ANIMATION player did not commit a frame — penguin fallback"
+    _anim_wait=0
+    while [ "${_anim_wait}" -lt "${NUXEL_ANIM_WAIT:-8}" ]; do
+        if [ -f "${NUXEL_STATE_DIR}/fb-anim-ready" ]; then
+            diag "ANIMATION ownership: MP4 first frame committed after ${_anim_wait}s"
+            nuxel_marker MP4_FIRST_FRAME_READY
+            nuxel_marker MP4_PLAYER_ACTIVE
+            printf 'ANIM_STAGE=MP4_PLAYER_ACTIVE\n' > "${NUXEL_STATE_DIR}/animation" 2>/dev/null
+            return 0
+        fi
+        if [ -f "${NUXEL_STATE_DIR}/fb-anim-failed" ]; then
+            diag "ANIMATION player reported a NAMED failure before the first frame"
+            nuxel_marker MP4_PLAYER_FAILED
+            break
+        fi
+        _anim_wait=$((_anim_wait+1))
+        sleep 1 2>/dev/null || sleep 1
+    done
+    diag "ANIMATION player did not commit a frame within ${_anim_wait}s — penguin fallback"
     nuxel_marker FIRST_LIGHT_STOPPED
     nuxel_marker MP4_PLAYER_ACTIVE_TIMEOUT
     printf 'ANIM_STAGE=FIRST_LIGHT_FALLBACK\n' > "${NUXEL_STATE_DIR}/animation" 2>/dev/null

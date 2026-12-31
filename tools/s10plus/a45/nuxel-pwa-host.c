@@ -3246,83 +3246,10 @@ static gboolean on_load_failed(WebKitWebView *v, WebKitLoadEvent ev, gchar *uri,
   return FALSE;
 }
 
-/* Order a single lockscreen repaint on Home's own Wayland connection. Only
- * the main view can issue it. Phoc authenticates the client independently,
- * checks the provider and associates the hint with an imported buffer. */
-static guint boot_navigation;
-static GFileMonitor *boot_stop_monitor;
-static void clear_boot_hint(void) {
-  if (boot_stop_monitor) {
-    g_file_monitor_cancel(boot_stop_monitor);
-    g_clear_object(&boot_stop_monitor);
-  }
-  if (g_main_window) gtk_window_set_title(GTK_WINDOW(g_main_window), "Nuxel");
-}
-
-static void boot_panel_requested(GFileMonitor *monitor, GFile *file, GFile *other,
-                                 GFileMonitorEvent event, gpointer unused) {
-  (void)file; (void)other; (void)event; (void)unused;
-  if (monitor == boot_stop_monitor && !access("/var/lib/nuxel/anim-stop", F_OK))
-    clear_boot_hint();
-}
-
-static void boot_lock_visible(GObject *source, GAsyncResult *result, gpointer navigation) {
-  WebKitWebView *view = WEBKIT_WEB_VIEW(source);
-  JSCValue *proof = webkit_web_view_call_async_javascript_function_finish(view, result, NULL);
-  gboolean visible = proof && jsc_value_is_boolean(proof) && jsc_value_to_boolean(proof);
-  g_clear_object(&proof);
-  if (!visible || view != g_main_view || !g_main_window ||
-      GPOINTER_TO_UINT(navigation) != boot_navigation ||
-      !gtk_widget_get_mapped(g_main_window)) return;
-  /* Keep the tag on fresh commits until Phoc accepts one, including when
-   * a shield or a new output generation rejects the first repaint. */
-  GFile *stop = g_file_new_for_path("/var/lib/nuxel/anim-stop");
-  boot_stop_monitor = g_file_monitor_file(stop, G_FILE_MONITOR_NONE, NULL, NULL);
-  g_object_unref(stop);
-  if (boot_stop_monitor)
-    g_signal_connect(boot_stop_monitor, "changed", G_CALLBACK(boot_panel_requested), NULL);
-  if (!access("/var/lib/nuxel/anim-stop", F_OK)) { clear_boot_hint(); return; }
-  gtk_window_set_title(GTK_WINDOW(g_main_window), "Nuxel Home (boot lock)");
-  gtk_widget_queue_draw(g_main_window);
-  st("BOOT_LOCK_REPAINT_REQUESTED monotonic_us=%" G_GINT64_FORMAT, g_get_monotonic_time());
-}
-
-static void request_boot_lock_frame(WebKitWebView *view, const char *uri) {
-  static const char prefix[] = DEFAULT_URL "?boot=os&v=";
-  if (view != g_main_view || !uri || !g_str_has_prefix(uri, prefix) ||
-      access("/var/lib/nuxel/fb-anim-ready", F_OK) || !access("/var/lib/nuxel/anim-stop", F_OK))
-    return;
-  const char *stamp = uri + sizeof(prefix) - 1;
-  if (!*stamp || stamp[strspn(stamp, "0123456789")]) return;
-  /* Await a painted, hit-testable controller after authentication mode
-   * resolution. Neither load-finished nor a blank GTK draw qualifies. */
-  const char *body =
-    "return new Promise(resolve=>{"
-    " const visible=()=>{const l=window.nuxel?.lockscreen,e=document.getElementById('lockscreen');"
-    "  if(!e||!l?.isLocked()||!l._bound||l.auth?.effectiveMode!==l.mode||l.el!==e||!l.mode||l.mode==='unknown'||e.hidden||document.hidden)return false;"
-    "  const r=e.getBoundingClientRect(),s=getComputedStyle(e);"
-    "  return r.left<=0&&r.top<=0&&r.right>=innerWidth&&r.bottom>=innerHeight&&"
-    "   s.visibility==='visible'&&s.opacity==='1'&&s.pointerEvents!=='none'&&"
-    "   e.contains(document.elementFromPoint(innerWidth/2,innerHeight/2))};"
-    " const check=()=>{if(!visible())return;"
-    "  observer.disconnect();requestAnimationFrame(()=>requestAnimationFrame(()=>{"
-    "   if(visible()){document.removeEventListener('visibilitychange',check);resolve(true)}else observe()}))};"
-    " const observer=new MutationObserver(check);"
-    " const observe=()=>{observer.observe(document.body,{attributes:true,childList:true,subtree:true});check()};"
-    " document.addEventListener('visibilitychange',check);observe()});";
-  webkit_web_view_call_async_javascript_function(view, body, -1, NULL, NULL, NULL, NULL,
-      boot_lock_visible, GUINT_TO_POINTER(boot_navigation));
-}
-
 static void on_load_changed(WebKitWebView *v, WebKitLoadEvent ev, gpointer d) {
   (void)d;
-  if (ev == WEBKIT_LOAD_STARTED && v == g_main_view) {
-    boot_navigation++;
-    clear_boot_hint();
-  }
   if (ev == WEBKIT_LOAD_FINISHED) {
     const gchar *uri = webkit_web_view_get_uri(v);
-    request_boot_lock_frame(v, uri);
     st("NUXEL_HOME_READY uri=%s", uri ? uri : "?");
     if (getenv("NUXEL_VERIFY_LOCATION") && getenv("NUXEL_VERIFY_LOCATION")[0] == '1') {
       if (!access(VERIFY_FILE, F_OK)) g_timeout_add(250, location_verify_cb, NULL);

@@ -21,18 +21,6 @@
       "repo": "https://github.com/JimVulkan/mesa-unified-drivers.git",
       "version": "26.3.0-devel (git-a5010bb447)"
     },
-    "nuxel-pwa-host": {
-      "libs": [
-        "util",
-        "z"
-      ],
-      "path": "tools/s10plus/a45/nuxel-pwa-host.c",
-      "pkg_config": [
-        "gtk+-3.0",
-        "webkit2gtk-4.1"
-      ],
-      "sha256": "47154c4544955d723ab826e301f04a19fcca6e9205e447c4fb336ad20a2983e0"
-    },
     "phoc": {
       "archive": "https://gitlab.gnome.org/World/Phosh/phoc/-/archive/v0.54.0/phoc-v0.54.0.tar.gz",
       "archive_sha256": "dc4aa5269c9e3e53be6cc3f25d5db0ab2f507afbb8a33342bea68afefea82948",
@@ -71,12 +59,8 @@
           "sha256": "42fc9061aa818b068e1e4aac5895bbd139d70bb4277bf32b7b80056ecb451e79"
         },
         {
-          "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-boot-lock.diff",
-          "sha256": "c2276716abfc1d6ad2c57e9bd6b7fd147e4b0d13d365de32ae282d88083b211d"
-        },
-        {
           "path": "tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h",
-          "sha256": "77beb13b5d8fa988a0618ff5fc17c747db5080616438027f2e1f4e6dc45eeb57"
+          "sha256": "b53b9bd3a8f8d6abc1df7343a11420b195bc366606a25d995db0356cf9e6872b"
         }
       ],
       "version": "0.54.0"
@@ -111,11 +95,11 @@
       "native_sources": [
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.c",
-          "sha256": "a119b105cb76b628c4b85079c705f11ff56ed9ad89c8160c5f55f04819fbd4ee"
+          "sha256": "2fbedf6f9365559c4256c9a07b235dd365e2d50e58b05588e90a6ddb96a5557e"
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/native/nuxel-decon.h",
-          "sha256": "101f54472776e8670c61790e000f81a758533312230cc2dbef22c66effeefb96"
+          "sha256": "a981c9b313a64d0772e58ac277ee32cc50226c09371b26f4e28497d6d3528f65"
         },
         {
           "path": "tools/s10plus/a69-nuxel-zc-present/decon-uapi.h",
@@ -162,34 +146,24 @@
     },
     {
       "arch": "aarch64",
-      "build_id": "77211a2cb0021948c105c722cd47c0e726c92f20",
+      "build_id": "1104635dde5ba25117ef01b55f10758e371924e8",
       "install": "/usr/lib64/libwlroots-0.19.so",
       "kind": "elf-shared-library",
       "mode": "0644",
       "required": true,
-      "sha256": "e7195fd99ecc0970501bfb42bf674feea692422cd5c54d6b7a49999aa4634437",
+      "sha256": "4005e066b6a9774af88ea7c8060f849c4ba10bc6221f21cf50778456b2fb1465",
       "soname": "libwlroots-0.19.so",
       "source": "libwlroots-0.19.so"
     },
     {
       "arch": "aarch64",
-      "build_id": "2050206047ada069eba52e7f52b92ec1c8e4102f",
+      "build_id": "64ab3e59bcc3fddcfb81385491a94f76986179e6",
       "install": "/usr/sbin/phoc",
       "kind": "elf-executable",
       "mode": "0755",
       "required": true,
-      "sha256": "0cec0c61407e5fa0e4af70eda49ff8142ff66d0fc6a8c3afb1f5721d2018737f",
+      "sha256": "74ada2124677c6d59699c26433d43500ccb189ec77ac1b56682e0d2ec5480daf",
       "source": "phoc"
-    },
-    {
-      "arch": "aarch64",
-      "build_id": "d63e7c967d9d6dadc7e0d78fc3d0f00bbe505c06",
-      "install": "/usr/lib/nuxel/nuxel-pwa-host",
-      "kind": "elf-executable",
-      "mode": "0755",
-      "required": true,
-      "sha256": "55ff3c2b75215244fd247ab9afb99085dc7a2f31c84cd4f9328bd1c85a4f364e",
-      "source": "nuxel-pwa-host"
     },
     {
       "arch": "aarch64",

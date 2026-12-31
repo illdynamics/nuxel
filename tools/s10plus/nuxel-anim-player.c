@@ -33,13 +33,6 @@ typedef unsigned char  u8;
 
 /* ---------------------------------------------------------------- syscalls -- */
 #ifndef NUXEL_HOST            /* --- kernel syscalls --- */
-#define _GNU_SOURCE
-#include <asm/unistd.h>
-#include <stddef.h>
-#include <poll.h>
-#include <sys/inotify.h>
-#include <sys/socket.h>
-#include <sys/un.h>
 static long sys(long n,long a,long b,long c,long d,long e,long f){
  register long x0 __asm__("x0")=a,x1 __asm__("x1")=b,x2 __asm__("x2")=c;
  register long x3 __asm__("x3")=d,x4 __asm__("x4")=e,x5 __asm__("x5")=f,x8 __asm__("x8")=n;
@@ -359,56 +352,6 @@ static int file_exists_at(const char *path){
  long fd=open_at(path,0,0);
  if(fd<0)return 0; closefd(fd); return 1;
 }
-
-/* A second, short-lived invocation waits for the real first pan. Subscribe
- * before checking the marker so a fast first frame cannot be missed. Never
- * open a display in this mode. Exit 2 selects the old bounded init fallback. */
-static int wait_first_pan(const char *dir, u64 seconds) {
- if (!dir || !seconds || seconds > 60) return 2;
- STATEDIR_FD=openrd(dir);
- if (STATEDIR_FD < 0) return 2;
- long fd=sys(__NR_inotify_init1, IN_NONBLOCK, 0,0,0,0,0);
- if (fd < 0 || sys(__NR_inotify_add_watch,fd,(long)dir,IN_CLOSE_WRITE|IN_MOVED_TO,0,0,0)<0) return 2;
- struct pollfd watch={.fd=fd,.events=POLLIN};
- u64 end=now_ns()+seconds*1000000000ull;
- for (;;) {
-  if (file_exists_at("fb-anim-ready") || file_exists_at("fb-anim-failed")) return 0;
-  u64 t=now_ns();
-  if (t >= end) return 1;
-  ts_t remaining={(end-t)/1000000000ull,(end-t)%1000000000ull};
-  long n=sys(__NR_ppoll,(long)&watch,1,(long)&remaining,0,0,0);
-  if (!n) return 1;
-  char events[4096];
-  if (n<0 || !(watch.revents&POLLIN) || readn(fd,events,sizeof events)<=0) return 2;
- }
-}
-
-/* switch_root moves the filesystem under the running player. An abstract
- * socket stays in the same network namespace. The native backend listens
- * only while acquiring the panel and must be root. SCM_RIGHTS keeps the
- * original open file description alive across exit (no fb_release). */
-static int pass_panel(long fb) {
- static const struct sockaddr_un addr={.sun_family=AF_UNIX,.sun_path="\0nuxel.decon.boot.v1"};
- long fd=sys(__NR_socket,AF_UNIX,SOCK_SEQPACKET|SOCK_NONBLOCK,0,0,0,0);
- if (fd<0) return 0;
- int sent=0;
- struct ucred peer;
- socklen_t len=sizeof peer;
- if (sys(__NR_connect,fd,(long)&addr,offsetof(struct sockaddr_un,sun_path)+sizeof("\0nuxel.decon.boot.v1")-1,0,0,0)==0 &&
-     sys(__NR_getsockopt,fd,SOL_SOCKET,SO_PEERCRED,(long)&peer,(long)&len,0)==0 &&
-     len==sizeof peer && peer.uid==0 && peer.pid>1) {
-  char byte='F';
-  struct iovec vec={&byte,1};
-  union { struct cmsghdr align; char data[CMSG_SPACE(sizeof(int))]; } control={0};
-  struct msghdr msg={.msg_iov=&vec,.msg_iovlen=1,.msg_control=control.data,.msg_controllen=sizeof control.data};
-  struct cmsghdr *c=CMSG_FIRSTHDR(&msg);
-  c->cmsg_level=SOL_SOCKET; c->cmsg_type=SCM_RIGHTS; c->cmsg_len=CMSG_LEN(sizeof(int));
-  *(int *)CMSG_DATA(c)=(int)fb;
-  sent=sys(__NR_sendmsg,fd,(long)&msg,MSG_NOSIGNAL,0,0,0)==1;
- }
- closefd(fd);
- return sent;
-}
 #endif /* NUXEL_HOST */
 
 /* ============================================================================
@@ -597,8 +540,6 @@ __asm__(
 
 void nuxel_anim_start(long *sp){
  long argc=sp[0]; char **argv=(char**)&sp[1];
- if(argc>=2 && streq(argv[1],"--wait-first-pan"))
-  quit(argc==4 ? wait_first_pan(argv[2],atou(argv[3])) : 2);
  parse_args(argc,argv);
 
  wr("NUXEL_ANIM_PLAYER start\n");
@@ -876,15 +817,11 @@ void nuxel_anim_start(long *sp){
  }
  fill_panel(FB_BG);
  for(u32 y=0;y<AH;y++) blit_run(y,0,AW,IDX+y*AW);
- if(ioc(FBFD,FBIOPAN_DISPLAY,(long)&V)<0){
-  if(A_STATEDIR) write_file_at("fb-anim-failed","FIRST_PAN_FAILED\n");
-  wr("NUXEL_ANIM_FIRST_PAN_FAILED\n");
-  quit(19);
- }
+ ioc(FBFD,FBIOPAN_DISPLAY,(long)&V);
  wr("NUXEL_ANIM_MARKER FIRST_FRAME_COMMITTED\n");
  /* Ownership handshake: the panel is now demonstrably MP4, so init.sh may hand
     the rootfs over and must NOT start the first-light penguin painter. */
- if(A_STATEDIR) write_file_at("fb-anim-ready","MP4_FIRST_FRAME_COMMITTED\nDECON_FD_V1\n");
+ if(A_STATEDIR) write_file_at("fb-anim-ready","MP4_FIRST_FRAME_COMMITTED\n");
  wru("NUXEL_ANIM_MARKER_ORIGINAL_MP4_ANIMATION_FRAMES",NF);
  if(A_STATE) write_file_at(A_STATE,"ANIM_STAGE=MP4_PLAYER_ACTIVE\n");
 
@@ -942,10 +879,7 @@ void nuxel_anim_start(long *sp){
    u64 t=now_ns();
    if(t+frame_ns*2ull<deadline){ skipped++; deadline=t+frame_ns; }
    else if(t<deadline) sleep_ns(deadline-t);
-   if(A_STOPFILE && file_exists_at(A_STOPFILE)){
-    if(pass_panel(FBFD)) wr("NUXEL_ANIM_MARKER DECON_FD_SENT\n");
-    STOP=1;
-   }
+   if(A_STOPFILE && (drawn&7u)==0 && file_exists_at(A_STOPFILE)){ STOP=1; }
    if(STOP) break;
    if(A_SECS && (t-START)>=A_SECS*1000000000ull) break;
    /* Playback evidence, one line set every ~10 s (240 frames at 24 fps). */

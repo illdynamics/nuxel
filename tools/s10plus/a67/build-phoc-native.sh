@@ -11,12 +11,9 @@ ROOT=${ROOT:-$(cd "$(dirname "$0")/../../.." && pwd)}
 WORK=${WORK:?set WORK to a new Phoc build directory}
 OUT=${OUT:?set OUT to a staging directory}
 WLROOTS_BUILD=${WLROOTS_BUILD:?set WLROOTS_BUILD to the pinned wlroots build}
-WLROOTS_LIB=${WLROOTS_LIB:-$WLROOTS_BUILD/libwlroots-0.19.so}
-WLROOTS_PKGCONFIG=${WLROOTS_PKGCONFIG:-$WLROOTS_BUILD/meson-uninstalled/wlroots-0.19-uninstalled.pc}
 TARBALL=${TARBALL:-$WORK/phoc-v$PHOC_VERSION.tar.gz}
 test ! -e "$WORK/src" || { echo "refusing to overwrite $WORK/src" >&2; exit 1; }
-test -r "$WLROOTS_PKGCONFIG"
-test -r "$WLROOTS_LIB"
+test -r "$WLROOTS_BUILD/meson-uninstalled/wlroots-0.19-uninstalled.pc"
 mkdir -p "$WORK" "$OUT"
 if [ ! -f "$TARBALL" ]; then
   curl --fail --location "$PHOC_URL" -o "$TARBALL"
@@ -32,7 +29,6 @@ PATCHES=(
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-server.c-kbase-dmabuf.diff
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-surface-evidence.diff
   tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-render-cpu-readback.diff
-  tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-boot-lock.diff
 )
 for patch in "${PATCHES[@]}"; do
   patch --batch --forward --fuzz=0 -d "$WORK/src" -p1 < "$ROOT/$patch"
@@ -41,7 +37,7 @@ install -m 0644 "$ROOT/tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel
 # Meson omits wlroots' have_* feature variables from its uninstalled .pc.
 # Carry the exact generated feature values into an isolated build-only .pc.
 mkdir -p "$WORK/pkgconfig"
-cat "$WLROOTS_PKGCONFIG" \
+cat "$WLROOTS_BUILD/meson-uninstalled/wlroots-0.19-uninstalled.pc" \
   > "$WORK/pkgconfig/wlroots-0.19.pc"
 grep '^have_' "$WLROOTS_BUILD/meson-private/wlroots-0.19.pc" \
   >> "$WORK/pkgconfig/wlroots-0.19.pc"
@@ -55,11 +51,10 @@ ninja -C "$WORK/build" -j "${BUILD_JOBS:-2}"
 DESTDIR="$OUT/rootfs" meson install -C "$WORK/build" --no-rebuild
 install -m 0755 "$OUT/rootfs/usr/sbin/phoc" "$OUT/phoc"
 nm -D "$OUT/phoc" | grep 'U wlr_nuxel_decon_authorize'
-nm -D "$OUT/phoc" | grep 'U wlr_nuxel_decon_authorize_boot$'
 nm -D "$OUT/phoc" | grep 'U wlr_linux_dmabuf_v1_create_with_formats'
 {
   printf 'phoc_version=%s\nphoc_archive_sha256=%s\n' "$PHOC_VERSION" "$PHOC_ARCHIVE_SHA256"
-  sha256sum "$TARBALL" "$WLROOTS_LIB" "$OUT/phoc"
+  sha256sum "$TARBALL" "$WLROOTS_BUILD/libwlroots-0.19.so" "$OUT/phoc"
   for patch in "${PATCHES[@]}"; do sha256sum "$ROOT/$patch"; done
   sha256sum "$ROOT/tools/s10plus/a69-nuxel-zc-present/phoc-integration/nuxel-surface-evidence.h"
 } > "$OUT/phoc-build-receipt.txt"

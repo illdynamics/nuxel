@@ -68,7 +68,8 @@ function instance() {
   setInd(Object.assign({}, base, { file_transfer: { selected: 'file_transfer', active: false }, console_transports: { usb: { active: true } }, usb_data: { pc_connected: true } }));
   check('selected-but-inactive file transfer does not label file', sb.elements.usb.dataset.state === 'term');
   setInd(Object.assign({}, base, { usb_data: { pc_connected: true }, charging: { charging: true, external_power: true } }));
-  check('active charging gets chrg state', sb.elements.usb.dataset.state === 'chrg');
+  check('charging never repurposes the USB data glyph (battery owns charge)',
+        sb.elements.usb.dataset.state === 'connected');
   check('active charging never prints chrg text', sb.elements['usb-label'].textContent === '');
   setInd(Object.assign({}, base, { usb_data: { pc_connected: true }, charging: { charging: false, external_power: true } }));
   check('external power + Full shows a cable without a false chrg tag', sb.elements.usb.hidden === false && sb.elements['usb-label'].textContent === '' && sb.elements.usb.dataset.state === 'connected');
@@ -78,7 +79,9 @@ function instance() {
   sb.state.soundMode = 'normal'; sb._renderSound();
   check('normal sound mode is visible and labelled', sb.elements.sound.hidden === false && sb.elements.sound.dataset.mode === 'normal');
   sb.state.soundMode = 'vibrate'; sb._renderSound();
-  check('vibrate mode is selected, not a haptics claim', sb.elements.sound.dataset.mode === 'vibrate' && /not claimed/.test(sb.elements.sound.title));
+  check('vibrate mode is selected with its real speaker/vibration detail',
+        sb.elements.sound.dataset.mode === 'vibrate' && /Vibrate mode/.test(sb.elements.sound.title)
+        && /vibration alerts enabled/.test(sb.elements.sound.title));
   sb.state.soundMode = 'silent'; sb._renderSound();
   check('silent mode renders silent', sb.elements.sound.dataset.mode === 'silent');
   sb.state.soundMode = 'unknown'; sb._renderSound();

@@ -136,12 +136,8 @@ class MediaStore:
             return ".webm"
         raise MediaStoreError("unknown media kind %r" % kind)
 
-    def _scan(self) -> dict:
-        """Rebuild the authoritative record list by scanning the directories.
-
-        The on-disk files are the source of truth; the index JSON is a cache.
-        """
-        records = []
+    def _media_dirs(self) -> list:
+        """Canonical + XDG media directories in deterministic scan order."""
         dirs = [("photo", self.photo_dir), ("video", self.video_dir)]
         canon_real = {os.path.realpath(p) for _, p in dirs}
         for d in self.user_roots:
@@ -149,37 +145,60 @@ class MediaStore:
                 continue
             kind = "video" if os.sep + "Videos" + os.sep in d else "photo"
             dirs.append((kind, d))
+        return dirs
+
+    @staticmethod
+    def _record(kind: str, path: str, name: str, st: os.stat_result) -> dict:
+        return {
+            "id": name,
+            "kind": kind,
+            "name": name,
+            "path": path,
+            "size": st.st_size,
+            "mtime": st.st_mtime,
+            "taken": st.st_mtime,
+        }
+
+    def _merge_record_meta(self, rec: dict, meta: dict) -> dict:
+        extra = meta.get(rec["id"]) or {}
+        if isinstance(extra, dict):
+            for k in ("width", "height", "orientation", "camera", "duration", "mime"):
+                if extra.get(k) is not None:
+                    rec[k] = extra[k]
+        return rec
+
+    def _scan(self) -> list:
+        """Rebuild the authoritative record list by scanning the directories.
+
+        The on-disk files are the source of truth; the index JSON is a cache.
+        """
+        records = []
         seen_ids = set()
-        for kind, d in dirs:
+        for kind, d in self._media_dirs():
             try:
                 names = os.listdir(d)
             except OSError:
                 continue
             for name in sorted(names):
                 p = os.path.join(d, name)
-                if not os.path.isfile(p):
-                    continue
-                try:
-                    st = os.stat(p)
-                except OSError:
-                    continue
                 ext = os.path.splitext(name)[1].lower()
                 if kind == "photo" and ext not in PHOTO_EXTS:
                     continue
                 if kind == "video" and ext not in VIDEO_EXTS:
                     continue
+                try:
+                    st = os.lstat(p)
+                except OSError:
+                    continue
+                # Camera media is a file store, never a symlink escape into a
+                # user-controlled target.  lstat + S_ISREG rejects symlinks,
+                # directories, devices and sockets before indexing.
+                if not stat.S_ISREG(st.st_mode):
+                    continue
                 if name in seen_ids:
                     continue
                 seen_ids.add(name)
-                records.append({
-                    "id": name,
-                    "kind": kind,
-                    "name": name,
-                    "path": p,
-                    "size": st.st_size,
-                    "mtime": st.st_mtime,
-                    "taken": st.st_mtime,
-                })
+                records.append(self._record(kind, p, name, st))
         records.sort(key=lambda r: r.get("taken", 0), reverse=True)
         return records
 
@@ -207,15 +226,10 @@ class MediaStore:
         except OSError:
             pass
         records = self._scan()
-        by_path = {r["path"]: r for r in records}
         meta = self._read_index().get("records", {})
         # Merge persisted metadata (width/height/camera/orientation) onto scan rows.
         for rec in records:
-            extra = meta.get(rec["id"]) or {}
-            if isinstance(extra, dict):
-                for k in ("width", "height", "orientation", "camera", "duration", "mime"):
-                    if extra.get(k) is not None:
-                        rec[k] = extra[k]
+            self._merge_record_meta(rec, meta)
         self._write_index({"version": 1, "records": {r["id"]: {
             "kind": r["kind"], "size": r["size"], "mtime": r["mtime"],
             "width": r.get("width"), "height": r.get("height"),
@@ -484,16 +498,62 @@ class MediaStore:
             records = [r for r in records if r["kind"] == kind]
         return records
 
-    def get(self, media_id: str) -> tuple[dict, bytes] | None:
-        records = self.reconcile()
-        for rec in records:
-            if rec["id"] == media_id:
-                try:
-                    with open(rec["path"], "rb") as fh:
-                        return rec, fh.read()
-                except OSError:
-                    return None
+    def lookup(self, media_id: str) -> dict | None:
+        """Resolve one exact indexed filename without reading its bytes.
+
+        Unlike ``reconcile()`` this is a read-only hot path: it stats only the
+        known media directories and reads the index metadata, never rewriting
+        the index or buffering a (potentially 512 MiB) media file.  Ids are
+        bare filenames; separators and traversal are rejected before any stat.
+        """
+        if not isinstance(media_id, str) or not media_id or media_id in (".", ".."):
+            return None
+        if "/" in media_id or "\\" in media_id or os.path.basename(media_id) != media_id:
+            return None
+        ext = os.path.splitext(media_id)[1].lower()
+        meta = None
+        for kind, d in self._media_dirs():
+            if kind == "photo" and ext not in PHOTO_EXTS:
+                continue
+            if kind == "video" and ext not in VIDEO_EXTS:
+                continue
+            path = os.path.join(d, media_id)
+            try:
+                st = os.lstat(path)
+            except OSError:
+                continue
+            # Do not turn a user-created symlink inside a watched media folder
+            # into a root bridge read of an arbitrary target file.
+            if not stat.S_ISREG(st.st_mode):
+                continue
+            if meta is None:
+                meta = self._read_index().get("records", {})
+            return self._merge_record_meta(self._record(kind, path, media_id, st), meta)
         return None
+
+    def get(self, media_id: str, *, max_bytes: int | None = None) -> tuple[dict, bytes] | None:
+        rec = self.lookup(media_id)
+        if rec is None:
+            return None
+        fd = None
+        try:
+            fd = os.open(rec["path"], os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                return None
+            if max_bytes is not None and st.st_size > max_bytes:
+                return None
+            with os.fdopen(fd, "rb") as fh:
+                fd = None
+                return rec, fh.read()
+        except OSError:
+            return None
+        finally:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
 
     def delete(self, media_id: str) -> bool:
         records = self.reconcile()

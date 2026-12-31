@@ -71,15 +71,15 @@ def test_address_wait_is_bounded_even_without_netlink():
 
 def test_matched_boot_assets():
     manifest = json.loads((GPU / 'gpu-manifest.json').read_text())
-    host = manifest['build']['nuxel-pwa-host']
-    assert hashlib.sha256((ROOT / host['path']).read_bytes()).hexdigest() == host['sha256']
+    assert not (GPU / 'nuxel-pwa-host').exists()
+    assert not list((ROOT / 'kernel/s10plus/patches').glob('0037-nuxel-s3*'))
     files = {f['source']: f for f in manifest['files']}
-    for name in ('phoc', 'libwlroots-0.19.so', 'nuxel-pwa-host'):
+    for name in ('phoc', 'libwlroots-0.19.so',):
         artifact = (GPU / name).read_bytes()
         assert files[name]['required'] and files[name]['build_id']
         assert hashlib.sha256(artifact).hexdigest() == files[name]['sha256']
         marker = b'Nuxel Home (boot lock)' if name == 'nuxel-pwa-host' else b'wlr_nuxel_decon_authorize_boot'
-        assert marker in artifact
+        assert marker not in artifact
     assert (GPU / 'nuxel-session.sh').read_bytes() == (ROOT / 'tools/s10plus/a45/nuxel-session.sh').read_bytes()
     image = (ROOT / 'images/s10plus/build-phone-rootfs-inside-fedora.sh').read_text()
     for path in ('nuxel-efs-readonly.service', '20-efs-ordering.conf', 'nuxel-wait-zerotier', 'nuxel-pwa-host'):
@@ -88,7 +88,7 @@ def test_matched_boot_assets():
 
 def test_boot_repack_rejects_an_unknown_candidate_or_ambiguous_init():
     code = runpy.run_path(str(ROOT / 'tools/bootageddon/r7/prepare-boot.py'))
-    init = (ROOT / 'boot/initramfs/init.sh').read_bytes()
+    init = (ROOT / 'tools/bootageddon/r7/deferred/init.sh.fixture').read_bytes()
     handshake = code['handshake'](init)
     assert b'--wait-first-pan' in handshake
     assert b'fb-anim-failed' in handshake and b'fb-anim-ready' in handshake
@@ -100,7 +100,7 @@ def test_boot_repack_rejects_an_unknown_candidate_or_ambiguous_init():
 
 def test_boot_shield_tracks_mapping_instead_of_initial_opacity():
     patch = (Path(__file__).resolve().parents[2] /
-             'tools/s10plus/a69-nuxel-zc-present/phoc-integration/phoc-boot-lock.diff').read_text()
+             'tools/bootageddon/r7/deferred/phoc-boot-lock.diff').read_text()
     assert 'phoc_output_shield_is_raised (priv->shield)' not in patch
     assert 'ctx->boot_pending && phoc_bling_is_mapped (PHOC_BLING (self->color_rect))' in patch
     assert 'ctx->boot_lock_drawn = false;' in patch

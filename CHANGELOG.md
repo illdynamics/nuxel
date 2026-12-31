@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Stage the Galaxy S10+ secure splash transfer and native launcher together. Verify the ZeroTier address on network events. The R7 physical acceptance gates remain open.
+- Order read-only EFS before CP and fingerprint startup and wait for ZeroTier address events. Retain main’s graphics stack. Defer the experimental boot handover and NFC kernel change.
 
 ## [v0.9.92-beta] — 2026-12-31 — SCOOPAGEDDON final three-host rescue
 

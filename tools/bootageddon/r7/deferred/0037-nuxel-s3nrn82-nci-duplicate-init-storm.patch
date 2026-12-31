@@ -880,3 +880,5 @@ index 7681f89dc..fdbe5e88a 100644
  	if (rsp_1->status != NCI_STATUS_OK)
  		goto exit;
  
+--
+BOOTAGEDDON R9 deferred patch

@@ -423,10 +423,14 @@ def targets_for(source: str):
                 ("/usr/lib/nuxel/stage36000/session/nuxel-session.sh", 0o755)]
     if source in ("tools/s10plus/a45/nuxel-statusbar.c",
                   "tools/s10plus/a59/nuxel-foreign-toplevel.c"):
-        # PERF20: native status bar / foreign-toplevel lock enforcement no
-        # longer special-cases the retired cinema overlay.  The live installer
-        # compiles the exact source and installs these paths.
-        return [("/usr/lib/nuxel/" + Path(source).stem, 0o755)]
+        # These payload members are C source, not executables.  Installing
+        # them at /usr/lib/nuxel/<stem> used to replace the real aarch64 ELF
+        # with text.  Keep source provenance beside the binary only; the
+        # compiled executable comes from the release rootfs builder or the
+        # checksummed ARM64 userspace artifact bundle.
+        return [("/usr/lib/nuxel/" + Path(source).name, 0o644)]
+    if source == "tools/performance/nuxel-smooth-sample.py":
+        return [("/usr/lib/nuxel/nuxel-smooth-sample.py", 0o755)]
     if source == "tools/s10plus/a45/nuxel-security-state-rpc":
         return [("/usr/lib/nuxel/nuxel-security-state-rpc", 0o755)]
     if source == "tools/s10plus/a45/nuxel-shell-chrome.sh":

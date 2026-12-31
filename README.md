@@ -326,7 +326,7 @@ Hardware only after per-device Phase 0 gates pass.
 > S10 Plus**, and **Google Pixel 10 Pro XL**. The Pixel 10 Pro XL is the target
 > device.
 
-The [Galaxy S10+ boot qualification report](docs/performance/BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md#r7-interrupted-qualification-and-rollback) tracks the pending secure handover and recovery checks.
+The [Galaxy S10+ boot qualification report](docs/performance/BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md#r9-stable-configuration) records the stable configuration and the 19.366 s historical systemd result. Touch readiness remains open.
 
 ## What is Nuxel?
 

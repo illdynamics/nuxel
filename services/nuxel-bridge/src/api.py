@@ -33,6 +33,7 @@ import shlex
 import socket
 import shutil
 import signal
+import stat
 import threading
 import ipaddress
 import urllib.parse
@@ -1377,29 +1378,26 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             )
             return None
 
-    def _send_storage_file(self, path, mime_hint=None):
-        """Stream a real file from the user's home with HTTP Range support.
+    def _stream_file_range(self, target_path, mime, *, error_for):
+        """Stream a regular file with bounded HTTP Range support.
 
-        Gallery uses this for thumbnails and video playback.  It is loopback-only
-        (the handler's auth already allows loopback dev requests) and every path
-        is resolved through PwaStore's traversal/symlink checks.
+        The file is opened once with O_NOFOLLOW and all response lengths come
+        from fstat(fd).  A concurrent delete/replace or symlink swap therefore
+        cannot redirect the bytes after the path check, and the read loop is
+        capped at 256 KiB per chunk with the exact Content-Length.
         """
+        if not target_path:
+            self._send_json(error_for('capture not found'), status=404)
+            return
+        fd = None
+        headers_sent = False
         try:
-            store = self._app_store()
-            target = store.storage_media_file(path)
-            size = target.stat().st_size
-            if store.files_root.resolve() not in target.resolve().parents:
-                self._send_json({'success': False, 'error': 'media path invalid'}, 400)
-                return
-            guessed = mimetypes.guess_type(target.name)[0] or "application/octet-stream"
-            mime = guessed
-            # WebKitGTK on the handset rejects the RFC 2361 audio/vnd.wave
-            # alias for <audio> in some builds.  Recorder can request the
-            # widely accepted audio/wav alias, but only for an actual WAV.
-            hint = (mime_hint or '').strip().lower()
-            if hint in self._ALLOWED_MIME_HINTS and guessed in (
-                    'audio/vnd.wave', 'audio/x-wav', 'audio/wav', 'audio/wave'):
-                mime = self._ALLOWED_MIME_HINTS[hint]
+            fd = os.open(os.fspath(target_path),
+                         os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
+            st = os.fstat(fd)
+            if not stat.S_ISREG(st.st_mode):
+                raise OSError('not a regular file')
+            size = st.st_size
             start, end = 0, size - 1
             status = 200
             rng = self.headers.get('Range') if hasattr(self, 'headers') else None
@@ -1407,6 +1405,8 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                 spec = rng[6:].split(',', 1)[0].strip()
                 a, _, b = spec.partition('-')
                 try:
+                    if not a and not b:
+                        raise ValueError
                     if a:
                         start = int(a)
                         end = int(b) if b else size - 1
@@ -1417,35 +1417,75 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
                     end = min(end, size - 1)
                     status = 206
                 except ValueError:
+                    try:
+                        os.close(fd)
+                    finally:
+                        fd = None
                     self.send_response(416)
                     self.send_header('Content-Range', 'bytes */%d' % size)
+                    self.send_header('Accept-Ranges', 'bytes')
                     self.end_headers()
                     return
-            length = end - start + 1
+            length = end - start + 1 if size else 0
             self.send_response(status)
             self.send_header('Content-Type', mime)
             self.send_header('Content-Length', str(length))
             self.send_header('Accept-Ranges', 'bytes')
             self.send_header('Cache-Control', 'no-store')
-            origin = self.headers.get('Origin', '')
+            self.send_header('X-Content-Type-Options', 'nosniff')
+            origin = self.headers.get('Origin', '') if hasattr(self, 'headers') else ''
             cors_origin = _get_cors_origin(origin if origin else None)
             if cors_origin:
                 self.send_header('Access-Control-Allow-Origin', cors_origin)
             if status == 206:
                 self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
             self.end_headers()
-            with target.open('rb') as fh:
-                fh.seek(start)
-                remaining = length
-                while remaining > 0:
-                    chunk = fh.read(min(262144, remaining))
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-                    remaining -= len(chunk)
+            headers_sent = True
+            with os.fdopen(fd, 'rb') as fh:
+                fd = None
+                if length:
+                    fh.seek(start)
+                    remaining = length
+                    while remaining > 0:
+                        chunk = fh.read(min(262144, remaining))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+        except OSError as exc:
+            if fd is not None:
+                try:
+                    os.close(fd)
+                except OSError:
+                    pass
+            logger.warning('media stream read failed for %r: %s', target_path, exc)
+            if not headers_sent:
+                self._send_json(error_for(exc), status=404)
+
+    def _send_storage_file(self, path, mime_hint=None):
+        """Stream a real file from the user's home with HTTP Range support."""
+        try:
+            store = self._app_store()
+            target = store.storage_media_file(path)
+            if store.files_root.resolve() not in target.resolve().parents:
+                self._send_json({'success': False, 'error': 'media path invalid'}, 400)
+                return
+            guessed = mimetypes.guess_type(target.name)[0] or 'application/octet-stream'
+            mime = guessed
+            # WebKitGTK on the handset rejects the RFC 2361 audio/vnd.wave
+            # alias for <audio> in some builds. Recorder can request the
+            # widely accepted audio/wav alias, but only for an actual WAV.
+            hint = (mime_hint or '').strip().lower()
+            if hint in self._ALLOWED_MIME_HINTS and guessed in (
+                    'audio/vnd.wave', 'audio/x-wav', 'audio/wav', 'audio/wave'):
+                mime = self._ALLOWED_MIME_HINTS[hint]
         except Exception as exc:
             logger.warning('storage file read failed for %r: %s', path, exc)
             self._send_json({'success': False, 'error': str(exc)}, 404)
+            return
+        self._stream_file_range(
+            target, mime,
+            error_for=lambda exc: {'success': False, 'error': str(exc)})
 
     _ALLOWED_MIME_HINTS = {
         'audio/wav': 'audio/wav', 'audio/wave': 'audio/wav',
@@ -1496,58 +1536,10 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         return True
 
     def _stream_media_file(self, target_path, mime):
-        """Send a media file with HTTP Range support (bounded streaming read)."""
-        if not target_path:
-            self._send_json({'success': False, 'error': 'capture not found'}, 404)
-            return
-        try:
-            size = os.path.getsize(target_path)
-            start, end = 0, size - 1
-            status = 200
-            rng = self.headers.get('Range') if hasattr(self, 'headers') else None
-            if rng and rng.startswith('bytes='):
-                spec = rng[6:].split(',', 1)[0].strip()
-                a, _, b = spec.partition('-')
-                try:
-                    if a:
-                        start = int(a)
-                        end = int(b) if b else size - 1
-                    elif b:
-                        start = max(0, size - int(b))
-                    if start < 0 or end < start or start >= size:
-                        raise ValueError
-                    end = min(end, size - 1)
-                    status = 206
-                except ValueError:
-                    self.send_response(416)
-                    self.send_header('Content-Range', 'bytes */%d' % size)
-                    self.end_headers()
-                    return
-            length = end - start + 1
-            self.send_response(status)
-            self.send_header('Content-Type', mime)
-            self.send_header('Content-Length', str(length))
-            self.send_header('Accept-Ranges', 'bytes')
-            self.send_header('Cache-Control', 'no-store')
-            origin = self.headers.get('Origin', '')
-            cors_origin = _get_cors_origin(origin if origin else None)
-            if cors_origin:
-                self.send_header('Access-Control-Allow-Origin', cors_origin)
-            if status == 206:
-                self.send_header('Content-Range', 'bytes %d-%d/%d' % (start, end, size))
-            self.end_headers()
-            with open(target_path, 'rb') as fh:
-                fh.seek(start)
-                remaining = length
-                while remaining > 0:
-                    chunk = fh.read(min(262144, remaining))
-                    if not chunk:
-                        break
-                    self.wfile.write(chunk)
-                    remaining -= len(chunk)
-        except OSError as exc:
-            logger.warning('camera media read failed for %r: %s', target_path, exc)
-            self._send_json({'success': False, 'error': 'capture not found'}, 404)
+        """Send a Camera-store media file with HTTP Range support."""
+        self._stream_file_range(
+            target_path, mime,
+            error_for=lambda exc: {'success': False, 'error': 'capture not found'})
 
     def _query_session_token(self):
         """Live per-session token supplied as ?t= (for <img>/<video> loads).
@@ -1617,46 +1609,60 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self._send_json({'success': False, 'error': 'camera media unavailable'}, 503)
 
     def _send_gallery_camera_thumbnail(self, capture_id):
-        """Bound JPEG thumbnail of a finalized Camera-store video."""
+        """Bound 320px JPEG thumbnail of a finalized Camera-store photo or video."""
         if not capture_id or '/' in capture_id or '\\' in capture_id or '..' in capture_id:
             self._send_json({'success': False, 'error': 'invalid capture id'}, 400)
             return
         try:
-            got = self._gallery_camera_store().get(capture_id)
+            rec = self._gallery_camera_store().lookup(capture_id)
         except Exception:
-            got = None
-        if got is None:
+            rec = None
+        if rec is None:
             self._send_json({'success': False, 'error': 'capture not found'}, 404)
             return
-        rec, _data = got
-        if rec.get('kind') != 'video':
-            self._send_json({'success': False, 'error': 'video required'}, 400)
+        kind = rec.get('kind')
+        if kind not in ('video', 'photo'):
+            self._send_json({'success': False, 'error': 'video or photo required'}, 400)
             return
         try:
             # The thumbnail helper only accepts files inside the session
             # Files root; camera media lives under /var/lib/nuxel/media.  Use
-            # an ffmpeg first-frame extraction against the exact already-
-            # resolved path, bounded and result-cached, rather than widening
-            # the Files-root path contract.
-            import hashlib, tempfile
-            st = os.stat(rec['path'])
-            key = hashlib.sha256(("%s|%s|%s" % (rec['path'], st.st_size, st.st_mtime_ns)).encode()).hexdigest()[:32]
-            cache_dir = os.path.join(os.environ.get('NUXEL_THUMBNAIL_DIR', '/var/cache/nuxel/thumbnails'), 'camera-video')
+            # an ffmpeg extraction against the exact already-resolved path,
+            # bounded and result-cached, rather than widening the Files-root
+            # path contract.  Photos skip the "-ss 1" seek (a still has no
+            # timeline); both produce a bounded 320px JPEG so a Gallery grid
+            # never decodes a full-resolution capture per cell.
+            store = self._app_store()
+            key = pwa_store.thumbnail_cache_key(rec['path'], tag='camera-' + kind)
+            cache_dir = store.thumbnail_root / ('camera-video' if kind == 'video' else 'camera-photo')
             os.makedirs(cache_dir, mode=0o700, exist_ok=True)
-            out = os.path.join(cache_dir, key + '.jpg')
-            if not os.path.isfile(out) or os.path.getsize(out) <= 0:
-                tmp = out + '.tmp.jpg'
-                cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin',
-                       '-ss', '1', '-i', rec['path'], '-frames:v', '1',
-                       '-vf', 'scale=320:-2', '-y', tmp]
-                r = subprocess.run(cmd, capture_output=True, timeout=20, shell=False)
-                if r.returncode != 0 or not os.path.isfile(tmp) or os.path.getsize(tmp) <= 0:
-                    try: os.unlink(tmp)
-                    except OSError: pass
-                    raise RuntimeError('ffmpeg thumbnail failed')
-                os.replace(tmp, out)
-            with open(out, 'rb') as fh:
-                data = fh.read()
+            try: os.chmod(cache_dir, 0o700)
+            except OSError: pass
+            out = cache_dir / (key + '.jpg')
+            if not pwa_store.valid_jpeg(out):
+                out.unlink(missing_ok=True)
+                with pwa_store.thumbnail_generation_lock(key):
+                    if not pwa_store.valid_jpeg(out):
+                        tmp = pwa_store.thumbnail_tmp_path(out)
+                        try:
+                            cmd = ['ffmpeg', '-hide_banner', '-loglevel', 'error', '-nostdin']
+                            if kind == 'video':
+                                cmd += ['-ss', '1']
+                            cmd += ['-i', rec['path'], '-frames:v', '1',
+                                    '-vf', 'scale=320:-2', '-y', str(tmp)]
+                            r = subprocess.run(cmd, capture_output=True, timeout=20, shell=False)
+                            if r.returncode != 0 or not pwa_store.valid_jpeg(tmp):
+                                raise RuntimeError('ffmpeg thumbnail failed')
+                            os.chmod(tmp, 0o600)
+                            os.replace(tmp, out)
+                        finally:
+                            tmp.unlink(missing_ok=True)
+                        store.prune_thumbnail_cache(keep=out)
+            if not pwa_store.valid_jpeg(out):
+                raise RuntimeError('thumbnail unavailable')
+            try: os.chmod(out, 0o600)
+            except OSError: pass
+            data = out.read_bytes()
             mime = 'image/jpeg'
         except Exception as exc:
             self._send_json({'success': False, 'error': 'thumbnail unavailable',
@@ -1671,14 +1677,13 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
             self._send_json({'success': False, 'error': 'invalid capture id'}, 400)
             return
         try:
-            got = self._gallery_camera_store().get(capture_id)
+            rec = self._gallery_camera_store().lookup(capture_id)
         except Exception as exc:
             logger.warning('gallery camera read failed: %s', exc)
-            got = None
-        if got is None:
+            rec = None
+        if rec is None:
             self._send_json({'success': False, 'error': 'capture not found'}, 404)
             return
-        rec, _data = got
         mime = rec.get('mime') or mimetypes.guess_type(rec['name'])[0] or 'application/octet-stream'
         # Stream the finalized file straight from disk with HTTP Range support
         # (never buffers a whole video in memory).  WebKitGTK's GStreamer video
@@ -2289,17 +2294,26 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
 
 
     def _send_storage_thumbnail(self, path):
-        """Serve a bounded, cached JPEG still for Gallery video cells.
+        """Serve a bounded, cached JPEG still for Gallery cells.
 
-        This is the only decoder entry point used by the grid.  Path validation,
-        traversal/symlink rejection and decode timeouts live in PwaStore.
+        Video cells get a decoded poster frame; still cells get a downscaled
+        JPEG so the grid never decodes a full-resolution photo per cell.  If no
+        still decoder is installed, the verified original image is served as
+        the last-resort tile (the grid still shows the photo).  Path
+        validation, traversal/symlink rejection and decode timeouts live in
+        PwaStore, the single decoder entry point.
         """
         if not path:
             self._send_json({'success': False, 'error': 'path required'}, 400)
             return
         try:
             store = self._app_store()
-            thumb, mime = store.thumbnail_file(path)
+            if path.lower().endswith(tuple(store.IMAGE_EXTS)):
+                # Still image: bounded downscale, never the full-res source
+                # unless no decoder is installed (allow_source fallback).
+                thumb, mime = store.still_thumbnail_file(path, allow_source=True)
+            else:
+                thumb, mime = store.thumbnail_file(path)
             data = thumb.read_bytes()
         except StoreError as exc:
             self._send_json({'success': False, 'error': str(exc),
@@ -4688,13 +4702,14 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         elif path == '/api/v1/camera/record/stream':
             self._camera_record_stream(parse_qs(parsed.query).get('recording_id', [''])[0])
         elif path == '/api/v1/storage/waveform':
-            try:
-                result = self._app_store().storage_waveform(
-                    parse_qs(parsed.query).get('path', [''])[0],
-                    int(parse_qs(parsed.query).get('buckets', ['240'])[0] or 240))
-            except Exception as exc:  # noqa: BLE001
-                result = {'success': False, 'error': str(exc)}
-            self._send_json(result)
+            if self._authorize_gallery_media():
+                try:
+                    result = self._app_store().storage_waveform(
+                        parse_qs(parsed.query).get('path', [''])[0],
+                        int(parse_qs(parsed.query).get('buckets', ['240'])[0] or 240))
+                except Exception as exc:  # noqa: BLE001
+                    result = {'success': False, 'error': str(exc)}
+                self._send_json(result)
 
         elif path == '/api/v1/doom/wads':
             # Read-only WAD catalogue for the in-app Chocolate Doom engine.

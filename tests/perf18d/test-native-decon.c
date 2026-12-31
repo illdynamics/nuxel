@@ -184,34 +184,6 @@ static unsigned fd_count(void){
 int main(void){
     struct wl_event_loop *loop=wl_event_loop_create();
 
-    /* The only first buffer admitted on boot is a current-generation lock
-     * composition. Stand in for a transferred fb with an inert descriptor. */
-    for (int stale=0; stale<2; stale++) {
-      struct decon_backend b;setup(&b,loop);reset();
-      struct wlr_buffer *a=buffer_new();
-      b.boot_pending=true;
-      wlr_nuxel_decon_set_generation(&b.output,2);
-      assert(!b.black_needed && !commits && b.fb<0);
-      assert(!commit_buffer(&b,a,2) && !commits && !b.boot_lock_ms);
-      assert(!wlr_nuxel_decon_authorize_boot(&b.output,a,1));
-      assert(wlr_nuxel_decon_prepare_buffer(&b.output,a));
-      wlr_nuxel_decon_buffer_ready(a,-1);
-      assert(wlr_nuxel_decon_authorize_boot(&b.output,a,2));
-      b.fb=open("/dev/null",O_RDWR|O_CLOEXEC);assert(b.fb>=0);
-      struct wlr_output_state state;wlr_output_state_init(&state);
-      wlr_output_state_set_buffer(&state,a);
-      assert(output_commit(&b.output,&state));
-      wlr_output_state_finish(&state);
-      assert(b.boot_pending && !b.authorized && !b.boot_lock_ms && commits==1);
-      if(stale) wlr_nuxel_decon_set_generation(&b.output,3);
-      finish_fence(&b);
-      assert(b.boot_pending==stale);
-      assert(stale ? !b.boot_lock_ms : b.boot_lock_ms>=b.first_retire_ms && b.first_retire_ms>0);
-      assert(!wlr_nuxel_decon_authorize_boot(&b.output,a,2));
-      close(b.fb);b.fb=-1;
-      output_destroy(&b.output);wlr_buffer_drop(a);
-    }
-
     /* Prepared output work cannot be committed before the producer supplies
      * a fence. WIN_CONFIG borrows the fd; userspace closes it exactly once
      * after the ioctl, including a confirmed nonqueued rejection. */
@@ -226,7 +198,6 @@ int main(void){
       wlr_nuxel_decon_buffer_ready(a,producer);
       mock_remained_frames=skipped?0:1;
       assert(commit_buffer(&b,a,1)==!skipped);
-      assert((b.first_submit_ms > 0) == !skipped && !b.first_retire_ms);
       assert(acquire_closes==(unsigned)skipped && producer_get(a)->fd==-1);
       if(!skipped) assert(b.producer==producer && fcntl(producer,F_GETFD)>=0);
       assert(!wlr_nuxel_decon_buffer_prepared(a));
@@ -235,7 +206,6 @@ int main(void){
         assert(b.pending==a && a->n_locks==1 && !b.completed);
         uint64_t one=1;assert(write(producer,&one,sizeof one)==sizeof one);
         finish_fence(&b);assert(b.front==a && b.completed==1);
-        assert(b.first_retire_ms >= b.first_submit_ms);
         assert(acquire_closes==1 && b.producer==-1);
       } else assert(!b.pending && a->n_locks==0 && !b.acquire_fences);
       expected_acquire_fd=-1;

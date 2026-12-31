@@ -105,8 +105,7 @@ to amplifier registers.
 
 Apply full filenames in lexical order. Both 0034 patches and both 0035
 patches matter. SSP reset peer ownership now has a required sidecar. Retain
-the native camera class at 0036 followed by S3NRN82 single initialization
-at 0037. Experimental 0027 remains excluded per its README. Use the live
+the native camera class at 0036 and leave 0037 in tools/bootageddon/r7/deferred for NFCAGEDDON. Experimental 0027 remains excluded per its README. Use the live
 modular camera config and verify kernel release, module import CRCs, camera
 approval and the separate rev26 DT layout against current readback. See
 [R3 evidence](../../../docs/performance/BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md).

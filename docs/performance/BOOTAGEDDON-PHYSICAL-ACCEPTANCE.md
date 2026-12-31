@@ -1,5 +1,16 @@
 # BOOTAGEDDON R4 physical acceptance · 31 December 2026
 
+## R9 stable configuration
+
+The owner froze the working kernel and restored graphics. Earlier deployment and flash steps below are historical. Install the EFS gate and ZeroTier helper through the image builder. Keep main's native graphics binaries. Do not deploy R7 archives or flash BOOT. For rollback use the matching pre-change backup and check every restored file against its manifest before restarting the session.
+
+Systemd fell from 81.707 s to a best observed 19.366 s (62.341 s saved, 76.3%, 4.22×). That boot failed graphical handover. Neither touch nor physical power-button timing follows from it. R7 recorded 86 focused passes and both previous CI gates passed.
+
+R9 readback on rev26 confirmed kernel 4.14.253-g73727632c863-dirty, all nine restored hashes, read-only EFS before CP and fingerprint, LTE home and IMS registration, active audio, camera provider and Wayland, and zero failed units. USB recovery was reported by the owner. Original BOOT and R7 rollback checksums verified off-device. Installed graphics hashes differ from main. Preserve the running stack pending M18B reconciliation.
+
+Owner deferrals cover NFC deployment (NFCAGEDDON), initramfs and seamless handover (graphical polish), three consecutive sub-20 s boots, cold boot and touch (M18B). Candidate source and tests remain at 09bdf9f9.
+
+
 See [R7 interrupted qualification and rollback](#r7-interrupted-qualification-and-rollback) for current status.
 
 **Baseline in progress.** Three normal R3 warm profiles are reusable.
