@@ -1,6 +1,28 @@
 # Operation PWN TEL IN FINAL — current state (Final Boss)
 Date: 2026-12-14. Branch: cs/pwn-tel-in-final. Target: S10+ beyond2lte, native Linux, zero Android userspace.
 
+## R3 ONLINE — PCMA SDP repair deployed (2026-12-31)
+
+- Source fix: `fe23108d` (explicit `a=rtpmap:8 PCMA/8000`, flexible fmtp
+  whitespace, canonical answer spelling).  EAR deployment base remains
+  `2025f7fb`; shared EAR userspace and its `1200` guard were preserved.
+- Isolated target-side tests: `test_ims_voice` PASS; focused `test_volte_call`
+  scenarios (`kpn-pt`, `pcma-only`, `codec-488`, `answer-timeout`,
+  `ack-identity`, `duplicate-answered`, `hangup-noack`, `answer`,
+  `established`) PASS.
+- Live deployed `nuxel-radiod` is AArch64 ELF64 with SHA256
+  `a89960e505c669de5b366b071ddaa7619926373712778f3093bbfeb0414239d6`
+  (build ID `8f67a05a0155ddd6bafecbcfa5155cecc0004ae7`).  The prior EAR
+  candidate is backed up at `/var/tmp/telin-backup.mAtcIp/ear-radiod.tar`.
+- Post-restart state: all eight telephony/audio units and `nuxel-wayland`
+  active; IMS registered, VoLTE available, `GetCalls` empty, calls idle,
+  route earpiece, `NUXEL_EAR_TEST=1` active.  No call was attempted by this
+  run.
+- Physical qualification remains **PENDING**/`UNVERIFIED` for the full owner
+  call matrix; keep PR #133 draft and do not merge.  See
+  `TELEPHONAGEDDON-R3-ONLINE.md` for evidence and rollback.
+
+
 ## FINAL BOSS — PCMA/G.711 A-law answer implemented (Option 1)
 Status: offline implementation and host/ARM64 build verification reconstructed;
 physical handset test remains pending. Earlier notes below about a handset

@@ -47,3 +47,13 @@ Implementation and offline gate evidence are now in
 handset presentation, manual answer/ACK/ACTIVE, acoustic duplex, locked/suspend
 and registration-recovery qualification, all requiring owner authorization.
 Do not merge PR #133 or deploy the historical x86-64 diagnostic binary.
+
+## R3 online deployment (2026-12-31)
+
+The EAR branch deployment base `2025f7fb` was preserved and the telephony
+repair `fe23108d` was integrated as a source overlay.  Target-side tests and
+the strict AArch64 production build passed; only `nuxel-radiod` was replaced
+atomically and restarted.  The live handset is idle, registered and ready for
+the owner-triggered physical test.  Physical acceptance and reboot persistence
+remain pending.  See `TELEPHONAGEDDON-R3-ONLINE.md` for exact evidence, hashes
+and rollback.

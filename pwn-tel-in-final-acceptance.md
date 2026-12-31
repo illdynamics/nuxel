@@ -17,3 +17,12 @@ Preserve local work and reconcile current main before deployment. Prefer qualifi
 - Nuxel Phone sole call presenter; remove GNOME Calls only after native replacement is verified. Outgoing voice, SMS, data and SSH regression checks.
 - Reboot once after rollback preparation; verify services, routing defaults and repeat inbound/outbound calls.
 - Record redacted evidence and exact build hashes. Keep PR draft until gates pass. No Android userspace, fake success, or unrelated hardware changes.
+
+## R3 live deployment gate (2026-12-31)
+
+Live deployment and idle registration were rechecked after deploying the
+PCMA SDP repair (`fe23108d` over EAR `2025f7fb`).  `GetCalls` is empty and
+`GetVoiceStatus` reports registered/available/idle with the existing EAR
+`1200` guard and earpiece default.  No physical call was performed in this
+run; all acoustic and signalling gates remain pending until the owner answers
+a real test call.
