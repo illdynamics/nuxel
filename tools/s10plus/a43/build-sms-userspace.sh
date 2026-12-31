@@ -59,6 +59,18 @@ pkg_flags() {
     printf '%s' "$out"
 }
 
+build() {
+    local out="$1" pkgs="$2" extra="$3"; shift 3
+    echo "[telephony-userspace] $out ($pkgs)"
+    local cflags libs
+    cflags="$(pkg_flags --cflags "$pkgs")"
+    libs="$(pkg_flags --libs "$pkgs")"
+    # shellcheck disable=SC2086
+    "$CC" "${SYSROOT_FLAGS[@]}" "${CFLAGS_BASE[@]}" $cflags \
+        -o "$WORK/$out" "$@" $libs $extra
+    install -m 0755 "$WORK/$out" "$OUT/$out"
+}
+
 # SMS and voice share the production daemon. Never substitute a partial
 # SMS-only link for the complete IMS/call/audio implementation.
 bash "$ROOT/tools/s10plus/s5000ap-05/build-radiod.sh" "$OUT/nuxel-radiod"
