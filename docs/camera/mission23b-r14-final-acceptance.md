@@ -70,3 +70,27 @@ and exit 0. Provider PID 121453 logged sensor STREAMOFF at 12:52:00.
 At 12:52:06 the R9 observer found no peers and four suspended receivers.
 This verifies window-close release. Live permission withdrawal requires
 its own track-ended event.
+
+## Revocation and recovery
+
+The second interaction window detected normal owner unlock at 12:53:13.
+The staged launcher matched Git (SHA-256 c3b5d4c2…).
+With no diagnostic switches, the new process enumerated Nuxel-Camera
+at 12:53:19 and delivered video at 12:53:26. The original owner grant
+remained in effect. The agent used the normal site panel's Camera toggle
+to revoke only the loopback origin. Chrome fired Track ended at 12:54:14
+(currentTime 47.652 s). Sensor STREAMOFF followed at 12:54:19.
+At 12:54:25 Start returned NotAllowedError Permission denied. Chrome's
+camera setting was Block and the observer at 12:54:27 reported no peers
+and all receivers suspended.
+
+The guarded front_aux transition completed at 12:54:34. Chrome's Reset
+permission restored Ask. Reload at 12:54:46 returned one hidden label.
+The new permission preview at 12:55:02 linked peer 42729 to source 42664.
+
+The owner allowed recovery at 12:56:54. The page reported 1080×1920,
+26 frames at 1.01 s and 317 at 13.15 s. Decoded samples 268 and 292
+were 08816bb9d4e869c3 and 0b918332fb1a510a. The visible subject was
+upright in the wider portrait view. At 12:57:12.635 the R9 observer
+identified active Chrome peer 43123 on serial 42664, owner 364309,
+front_aux, 6-0010 S5K4HA model 0x48ab and the fourth receiver active.
