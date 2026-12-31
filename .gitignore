@@ -259,3 +259,8 @@ nuxel-pwn-fp-work/
 
 # Camera mission scratch (CAMAGEDDON)
 .camwork-20261216/
+
+# SCOOPAGEDDON final private inputs and isolated extraction staging.
+/scoop03-nuxel-scavenge-vault.tar.gz
+/.scoop03-import-staging/
+/.scoop03-import-staging.previous-*/

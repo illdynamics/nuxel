@@ -1,0 +1,1450 @@
+{
+  "schema": "nuxel.cross-source-rescue-manifest.v1",
+  "generated_at": "2026-12-31T16:27:45.421641+00:00",
+  "mission": "SCOOPAGEDDON R1B final triple-source rescue",
+  "vm_reconstruction_required": false,
+  "vm_reconstruction_status": "OUT_OF_SCOPE",
+  "source_anchors": {
+    "fedora_archive_sha256": "8ca49a3bd4348f6aa4b4b2f297367298e8bcbb0bb9f09feeb98e2c0eed8da158",
+    "handset_private_vault": "~/x/nuxel-scavenge-vault/device-originals",
+    "mac_private_vault": "~/x/nuxel-scavenge-vault/mac",
+    "fedora_private_vault": "~/x/nuxel-scavenge-vault/fedora"
+  },
+  "summary": {
+    "archive_members": 169,
+    "archive_regular_files": 110,
+    "archive_raw_files": 90,
+    "archive_raw_bytes": 510323,
+    "archive_manifest_rows": 90,
+    "archive_manifest_missing": 0,
+    "archive_manifest_mismatches": 0,
+    "archive_exact_repository_duplicates": 27,
+    "archive_private_only": 48,
+    "handset_delta_hashed_candidates": 720,
+    "handset_delta_unique_content_vs_r1": 692,
+    "handset_delta_inspected": 24,
+    "handset_delta_newly_imported": 4,
+    "handset_delta_private_only": 17,
+    "mac_vault_files_hash_verified": 22,
+    "r1_files_hash_verified": 163,
+    "fedora_files_preserved": 110,
+    "handset_delta_exact_duplicates_resolved": 3
+  },
+  "archive_artifacts": [
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/.local/bin/dtbdump.py",
+      "sha256": "b1af138d5dffd1bac931162693d38baa59ace251672c5b116538983399fb250a",
+      "size_bytes": 1237,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/.local/bin/fdtmerge.py",
+      "sha256": "2a56844c258b4d78cb379078acd2e019225f2bed92312223e108315ab22e7e43",
+      "size_bytes": 2284,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/.local/bin/jsonfdtdump.py",
+      "sha256": "f378c2dd0ec70e196a9155768eceb0905fea4942c1bc56df40c81a74d8ec05d8",
+      "size_bytes": 1220,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/.local/bin/vibetunnel-systemd",
+      "sha256": "60409c1b2531224358937635a86a442fc080b184373aac4d21acc38d81456156",
+      "size_bytes": 3331,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/bin/ai-lfm",
+      "sha256": "da36041098bc088108d5a80fc0716e6e693441b0981bd8b6dbe7a458732000bc",
+      "size_bytes": 416,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/bin/ai-qore",
+      "sha256": "e1d94b82d156347b33a50c16a7f2d4c28921672c7fd3e74b3fd173a44b558340",
+      "size_bytes": 505,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/bin/ai-qwen",
+      "sha256": "931e40aca5313849db655a7c41e9e5784a13254b384f0ee19e1963469b33be0a",
+      "size_bytes": 541,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/bin/ai-qwen-remote",
+      "sha256": "a848281a16fb8aafabcda76bca50bf2060cf5e868d68446f885980ccd225edad",
+      "size_bytes": 513,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/bin/ai-sem",
+      "sha256": "0a5a470b1bf900e5f74a2392764a9f31a822da00c8d38a8e11defcc50f916f3a",
+      "size_bytes": 484,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/bin/ai-sem2",
+      "sha256": "f069d54c097dd7735ce8fc2f947db7cd2732795bf2466062654a026b994a7187",
+      "size_bytes": 828,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/bin/ai-soli",
+      "sha256": "2fa4d5542a8eef570b72808c609c5370cad06a03056e60a1cc24556c86adb629",
+      "size_bytes": 439,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/bin/ai-vuln",
+      "sha256": "5605b0afe7aa4454080fa085de64157eeeb985d6ac506499842e444c411099eb",
+      "size_bytes": 432,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/bin/vib",
+      "sha256": "2043ca5bd6ae6beab8917669c983c2f4a1d1a494801d60693607fc32ebe34098",
+      "size_bytes": 75,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/bin/vibetmux",
+      "sha256": "3daf47e0644f2c36e1e6b5df4f64232443b8ee569cbabc3dbff84c3b804f3a71",
+      "size_bytes": 45,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/gpu_smoke/gpu_smoketest.py",
+      "sha256": "36029d027c4edc2e2b5f6b14b6eec02417921856423413f09e6d8fd8afe00afd",
+      "size_bytes": 2437,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/README.md",
+      "sha256": "58ecf3b5d4ea0e0b667753190650c8bf526f59be68effcba04c74b74724ac5ec",
+      "size_bytes": 6116,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-tools/README.md"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/SOURCE-AUDIT.md",
+      "sha256": "bd2999d8f163464c0b48a54941ef46280e0f527ece54d59a9cd607ac71aeac93",
+      "size_bytes": 13271,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-tools/SOURCE-AUDIT.md"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/EXECUTION-ORDER.tsv",
+      "sha256": "995bbc4e6b3d586b77f036f6f7e36860867f327ee2763c599bf94248d37d6134",
+      "size_bytes": 2757,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-tools/EXECUTION-ORDER.tsv"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/run-88-pr-queue.py",
+      "sha256": "2ae270ad6ed27b08e08a45427e40913963eda7f6ca4d8536220223720e2169e9",
+      "size_bytes": 19961,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/ALL-31-REPAIR-PROMPTS-REFERENCE.md",
+      "sha256": "4e300ed7e7bc23fa2d2f75f28e6b649da7d0b20c52108e55c90eb05e5099fd0a",
+      "size_bytes": 152105,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/01-navigation-dock-artwork.md",
+      "sha256": "41828725f596e593aa41e6a845fa2eb741a0bf60b55406824bb61eb3d7066534",
+      "size_bytes": 5174,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/02-four-app-dock-bg.md",
+      "sha256": "99a97043da4b20859a975db3b5dff3517fadb5fb82781f73ccd7f1dc896c0f3c",
+      "size_bytes": 5174,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/03-quick-settings-artwork.md",
+      "sha256": "34f2f5366c8ddd5201ba025408dee6c0c9b79de8383570d5d913acf4bdff0d45",
+      "size_bytes": 4724,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/04-icon-and-cache-delivery.md",
+      "sha256": "0856e4faafc50f63ed4e499389fd75b4fa9c2dcd923ee24e7f51e8bd289632bb",
+      "size_bytes": 4826,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/05-cpu-meter.md",
+      "sha256": "6099038174997588a6e5f77a13443ecbbf52aae1ea3ca56d6a132f77ddc4941f",
+      "size_bytes": 4702,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/06-ram-meter.md",
+      "sha256": "d2b153362876cbe4de8767687e9ab2004f4856db5d6af34504e963289a7567ab",
+      "size_bytes": 4457,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/07-gpu-meter.md",
+      "sha256": "1a45159a15a593ef08f1e2727cd26512bca2519565cc39cde5a0053aadf25499",
+      "size_bytes": 4746,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/08-gpu-shared-memory.md",
+      "sha256": "5c8e0bf58d1fb6e5ac74455fbc719d8d2701c18fc3ed2736769735468412c73f",
+      "size_bytes": 4687,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/09-wifi-hardware.md",
+      "sha256": "0ea49c278e20afdbea74de394b0bbc95127a635d781e205fa0d24518e8c02957",
+      "size_bytes": 4919,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/10-wifi-manager.md",
+      "sha256": "cb5eb683f5015c12960a99478ea396b29c9c1ac164dec7a9d4de29fc0d9b49a9",
+      "size_bytes": 5059,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/11-internet-verification.md",
+      "sha256": "9bf31c0038b84284ec81add51e6e73ad65a2a4a0ffcc174f73ad6b8b386d725b",
+      "size_bytes": 4760,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/12-native-webkit-browser.md",
+      "sha256": "ffa717a8ad03c58a40ef986c21a23303e2992bdb2e96968430dc23c8bf187bd3",
+      "size_bytes": 5131,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/13-real-file-explorer.md",
+      "sha256": "f2213ab5fe8a3cf312f927de81185186807b2a666c89173d134220609f91ea95",
+      "size_bytes": 5229,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/14-safe-zip-operations.md",
+      "sha256": "bdc2ed6c7a23d7cb7dae55595756ca188423c23fc2753a711e8f32c24bcc1d08",
+      "size_bytes": 4805,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/15-speaker-route.md",
+      "sha256": "275b4a17d64cf0fa9270f625409fe5e3d8e9224418446677b1b78cc74c3f15af",
+      "size_bytes": 5251,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/16-boot-volume-cues.md",
+      "sha256": "7054e6ca9b6beb1109122d493d3c514ac8a2ae1705fb072294d40296c35ef68a",
+      "size_bytes": 4970,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/17-sound-modes.md",
+      "sha256": "f9c90a121309d98bc99e6f8364671dc483d4adffdb0800dfb3a9c2b3f995c9e8",
+      "size_bytes": 4843,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/18-bluetooth-bringup.md",
+      "sha256": "9252baec314c3f31a1679d30d4403e867aecefaa0fc40c5e7cc164f56511140d",
+      "size_bytes": 4760,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/19-nfc-bringup.md",
+      "sha256": "64bf1be96d49dc6c44d85fb821a0e54ae492cddd95f552a3046bc3cbe9a723ff",
+      "size_bytes": 4619,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/20-gnss-location.md",
+      "sha256": "857077090e0efd82864172463c5df6c29bbdf6ace85a6b2403e982080ad8133d",
+      "size_bytes": 4722,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/21-maps.md",
+      "sha256": "c58d6047ebd11b187f160b1bcbe91467692ababdb291da3228c27b91b76c560c",
+      "size_bytes": 4769,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/22-camera.md",
+      "sha256": "86ce11b05ff4794b7799fb3875766703bc07f2f19f2ea4ac8bc842125810f8a4",
+      "size_bytes": 4922,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/23-flashlight.md",
+      "sha256": "906d0d13eaa3e109dcab2f0fb88199bc4794f762aa955dceda051db9c639e5a8",
+      "size_bytes": 4596,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/24-real-screenshots.md",
+      "sha256": "55503274435d125fc0b797731ef18a1c193bc3014215db06050693315f9d8238",
+      "size_bytes": 4771,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/25-button-shortcuts.md",
+      "sha256": "c86f321b7a75c4b02de477af48f9c5d3c1c564fca98491a37af397bcc4efded0",
+      "size_bytes": 4879,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/26-honest-status-bar.md",
+      "sha256": "79466f62f4b6e0ae8adceb4eea8fa35508882c1993f874f0c15053da9f07b640",
+      "size_bytes": 4836,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/27-quick-settings-backends.md",
+      "sha256": "fd008ca8cc323bdc483b7acddf33b14d3fbc149d99af6e10eb931dcb3aa29215",
+      "size_bytes": 4985,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/28-fresh-image-parity.md",
+      "sha256": "13a331c2c1201e541ccb677f90ad38601b59c954257011503d3b0e8070c2f7d9",
+      "size_bytes": 5235,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/29-github-release-automation.md",
+      "sha256": "5652aa889d8fd63bdd18ad1eba285769db523d28e0a760b1f3dbcb828858856c",
+      "size_bytes": 5184,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/30-evidence-docs.md",
+      "sha256": "3b2672bbf78d44ec506c7f148ff5c07616077c31d93f3fff860dbd9b4c5eb194",
+      "size_bytes": 4781,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-tools/prompts/31-gestures-zoom-performance.md",
+      "sha256": "dcd2f55adb0e4835d3c3257e945ce0a39493c926e9b9d7bfc63ecf3e7fe6a0cc",
+      "size_bytes": 5222,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/.github/workflows/kernel-build.yml",
+      "sha256": "fdf6a206714d67ccb4ab23b48524ea84e2412867680e0c49accb8fed3ad992f9",
+      "size_bytes": 1612,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-old/.github/workflows/kernel-build.yml"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/ci/kernel-build.sh",
+      "sha256": "def42deaf657b3812ba2b911c146ea0faaf17b38cd7f86b1699a10ee8aadef7d",
+      "size_bytes": 6256,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-old/ci/kernel-build.sh"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/configs/audio/README.md",
+      "sha256": "b6e32e99b899b66ee298fff8c7ba615a0b12a1c379d4906a9afb513c7e95cfee",
+      "size_bytes": 2872,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-old/configs/audio/README.md"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/configs/audio/pipewire/pipewire.conf.d/20-nuxel-cs42l43.conf",
+      "sha256": "d49c3a924b9812cde41499c40bfb60074d7e11084cb729d936b74baea7e356f7",
+      "size_bytes": 1371,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-old/configs/audio/pipewire/pipewire.conf.d/20-nuxel-cs42l43.conf"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/configs/audio/ucm2/CS42L43/CS42L43.conf",
+      "sha256": "27b9640537b1d2afc2d749ff307faa74ad1cb7f66b2160910a27dc045fcf4152",
+      "size_bytes": 942,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-old/configs/audio/ucm2/CS42L43/CS42L43.conf"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/configs/audio/ucm2/CS42L43/HiFi.conf",
+      "sha256": "66e7c770caa54af98f9a6da5aa04b73b7d596ce1c6ff978d1978b1da6c47509e",
+      "size_bytes": 4314,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-old/configs/audio/ucm2/CS42L43/HiFi.conf"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/configs/audio/ucm2/CS42L43/VoiceCall.conf",
+      "sha256": "76ade86c4430eb6fbca7e9b879bd12ada81ea9c4a9e6ca4cb7f4b25f11b05b03",
+      "size_bytes": 4076,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-old/configs/audio/ucm2/CS42L43/VoiceCall.conf"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/configs/audio/wireplumber/wireplumber.conf.d/20-nuxel-cs42l43.conf",
+      "sha256": "379be6860fa9c292d43c0592ce614245cdfff8d2c8d5ccddf03c5035f84cb7fb",
+      "size_bytes": 1767,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-old/configs/audio/wireplumber/wireplumber.conf.d/20-nuxel-cs42l43.conf"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/configs/networkmanager/20-doht.conf",
+      "sha256": "218e0168edd68abd266dff006bc8ac1184d382fc8fbffc5996253954333fff94",
+      "size_bytes": 2467,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-old/configs/networkmanager/20-doht.conf"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/configs/networkmanager/20-random-mac.conf",
+      "sha256": "b4c9c3eef46a340c41597ff3c9e171ad80bf5586032102ff959f5a116bccf3d1",
+      "size_bytes": 1624,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-old/configs/networkmanager/20-random-mac.conf"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/docs/init-system.md",
+      "sha256": "e988309faac191097a8d0a78ad4e4a52bdaf30d311e3da89f2387558e8396005",
+      "size_bytes": 8325,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/docs/upstream-engagement.md",
+      "sha256": "8afe5eea9e557983f9f04b3f9c401d8af08e1bc5fd83f879d2cb9add9b1b2c64",
+      "size_bytes": 10157,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/docs/volte-carrier-strategy.md",
+      "sha256": "6b87a21327d3b756c029957c32d8bba6e286b0d39ee0455e813eb4bc6e2cdc7b",
+      "size_bytes": 12334,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/pwa/nuxel-common/bridge.js",
+      "sha256": "959a8d50f712f262635686d791c3af7b2d6f94fdaa63d1bdc7f3a399ad7419da",
+      "size_bytes": 19511,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/shell/config/openrc/nuxel-portal",
+      "sha256": "b8d7c96427807078dd72e0de717c23f863a947e4cd5de62641c34666341aa9a1",
+      "size_bytes": 2028,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-old/vm/utm-state-report.md",
+      "sha256": "1b82334e0e8fa8d1e1dfed70523c4c02961326b49f01609b0187d67bcc00ecfc",
+      "size_bytes": 9951,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-r10-work/tools/s10plus/r10/test-r10-pipeline.py",
+      "sha256": "5825c37512152267a48aebcc0a9d233f69e19a34292ab0afe51071935a74aeb4",
+      "size_bytes": 14721,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-r10-work/tools/s10plus/r10/test-r10-pipeline.py"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-r10-work/tools/s10plus/r10/asset-manifest.json",
+      "sha256": "e38bc3082a2dc71901d515caa1b6b7e8f8f0c51762a13a5e38f90c69164cfc2c",
+      "size_bytes": 1496,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/nuxel-variants/x-nuxel-r10-work/tools/s10plus/r10/asset-manifest.json"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-untracked-backup/deploy-20261104T112828+0100/scripts/000-activate.sh",
+      "sha256": "56069d4a7cba31d3201bb537424dc454f316cf7a0ab240f4f6c68ba30629d57a",
+      "size_bytes": 193,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "docs/beta-finalization/live/evidence/deploy-20261104T112828+0100/scripts/000-activate.sh"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-untracked-backup/deploy-20261104T112828+0100/scripts/001-nuxel-doom-launcher.sh",
+      "sha256": "95652e4dfbbb24899070f124e85128a7cf92ea50e64b385500fd9bbc1ec12062",
+      "size_bytes": 1815,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "docs/beta-finalization/live/evidence/deploy-20261104T112828+0100/scripts/001-nuxel-doom-launcher.sh"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-untracked-backup/deploy-20261104T112828+0100/scripts/002-nuxel-crispy-doom.sh",
+      "sha256": "d0785cb648f49b8f6223b7d4a5b956b302fd656980417429fc2624288d654465",
+      "size_bytes": 1773,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "docs/beta-finalization/live/evidence/deploy-20261104T112828+0100/scripts/002-nuxel-crispy-doom.sh"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-untracked-backup/deploy-20261104T112828+0100/scripts/003-nuxel-flatpak-doom.sh",
+      "sha256": "17e2075839934c6260829c0af901515f67fb268d14a17a5b6589e2f7737fe4d9",
+      "size_bytes": 1794,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "docs/beta-finalization/live/evidence/deploy-20261104T112828+0100/scripts/003-nuxel-flatpak-doom.sh"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-untracked-backup/deploy-20261104T112828+0100/scripts/004-flatpak_provider.py.sh",
+      "sha256": "57dda21ef7fea91fbd1afb75c22546b19216eca7fe213e0240ac47387691fe3d",
+      "size_bytes": 2083,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "docs/beta-finalization/live/evidence/deploy-20261104T112828+0100/scripts/004-flatpak_provider.py.sh"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-untracked-backup/deploy-20261104T112828+0100/deployment.json",
+      "sha256": "7bb3a8c281552682de37c1e3f70a609a22d747340139640bb7c7e5c2c523e874",
+      "size_bytes": 10431,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "docs/beta-finalization/live/evidence/deploy-20261104T112828+0100/deployment.json"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-untracked-backup/deploy-20261104T112828+0100/plan.json",
+      "sha256": "6781b166def2103247c8913014088d76a0ecb676b645434af170d5f6bef0dee2",
+      "size_bytes": 6352,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "docs/beta-finalization/live/evidence/deploy-20261104T112828+0100/plan.json"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-untracked-backup/deploy-20261104T112828+0100/activation-plan.json",
+      "sha256": "d2476d04225cba01a3682b823fe11d2e1ac7581fc206939554aa5aaf4d69c5e5",
+      "size_bytes": 503,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "docs/beta-finalization/live/evidence/deploy-20261104T112828+0100/activation-plan.json"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-untracked-backup/deploy-20261104T112828+0100/status.json",
+      "sha256": "937d7a8c37b835ff9c4d65a4bf4575221f0d9156db47ffcfbde609365b382286",
+      "size_bytes": 335,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "docs/beta-finalization/live/evidence/deploy-20261104T112828+0100/status.json"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-untracked-backup/deploy-20261104T112828+0100/SHA256SUMS",
+      "sha256": "2a7c3a7d10b5939b9326042b2feaba8fa6390adb05368788b619aefb0717d6b5",
+      "size_bytes": 1108,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "docs/beta-finalization/live/evidence/deploy-20261104T112828+0100/SHA256SUMS"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-pwnage-runs/20261103-1954-finish/run-one.sh",
+      "sha256": "68d00dce18c61c95768ee138ca4f1362737915471e91682ffcce54fb9da56d5a",
+      "size_bytes": 470,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-pwnage-runs/20261103-1954-finish/run-queue.sh",
+      "sha256": "86af322583ec84f45ee5e5790cd4aa22a2b8cf9189b340615c51327994f73cad",
+      "size_bytes": 711,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/x/nuxel-pwnage-runs/20261103-1954-finish/run-manifest.json",
+      "sha256": "526ae9e36975aedf30c19132bb07a720fb2b0e569c01e188555b613417531ee0",
+      "size_bytes": 1842,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/etc/udev/rules.d/51-android.rules",
+      "sha256": "38fa8e949adc549f19d144cc9354977b13e3d5c42c9422d1aa83d9a2db2015ca",
+      "size_bytes": 195,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/device/51-android.rules"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/usr/lib/udev/rules.d/60-heimdall.rules",
+      "sha256": "98e431002b485fae7da280aa8f8d96156efc54827a9f9338e8570203d793ebd5",
+      "size_bytes": 246,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "scripts/fedora/device/60-heimdall.rules"
+      ]
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/etc/systemd/system/vibetunnel.service",
+      "sha256": "c0550fa2240d1a1b67c235f0e3c01e1332e2ecd301650b89b72948b9ee1e25ea",
+      "size_bytes": 367,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/.config/systemd/user/vibetunnel.service",
+      "sha256": "3939ffb278dc66d0403b492d303da2cc9beece7953999eb819064e935ecf024f",
+      "size_bytes": 400,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/.config/systemd/user/tmux.service",
+      "sha256": "38ee5607b59b86877e034458b20bdbdd51fdb0c0bba10e3df9cb9edb33a7d619",
+      "size_bytes": 218,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/vbox/AutoWonQNet-v7/AutoWonQNet-v7.vbox",
+      "sha256": "0dd49960e76351b4125878c6f108cf915b68492b89342718a04802631aebd392",
+      "size_bytes": 11812,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/s10plus-backup/s10plus-flash-standard-state.txt",
+      "sha256": "7b062efcdfd64cf7f97510f39af312a87ee2b93b86004c2eb9152393e06ed142",
+      "size_bytes": 727,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    },
+    {
+      "source_host": "fedora",
+      "source_path": "/home/wicked/s10plus-backup/s10plus-live.pit.txt",
+      "sha256": "63f9108dfdf681f6f835622ef7730f445ca298cefcfab4eae65f92726dede21f",
+      "size_bytes": 389,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": []
+    }
+  ],
+  "handset_delta_artifacts": [
+    {
+      "source_host": "handset-s10",
+      "source_path": "/etc/nuxel/modem/production.json",
+      "sha256": "ef0575cd46a65594aeead9b5078cca70d35fc614801b3be32b5753841b508572",
+      "size_bytes": 491,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": [],
+      "delivered_sha256": "ef0575cd46a65594aeead9b5078cca70d35fc614801b3be32b5753841b508572",
+      "reason": "runtime/config artifact retained in private source copy only"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/etc/nuxel/usb-tether-dnsmasq.conf",
+      "sha256": "c03cd1dee6f2c609a99a35118bf1d233b5c1ba3dc7786c3e49251662de120714",
+      "size_bytes": 889,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": [],
+      "delivered_sha256": "c03cd1dee6f2c609a99a35118bf1d233b5c1ba3dc7786c3e49251662de120714",
+      "reason": "runtime/config artifact retained in private source copy only"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/elfsym.py",
+      "sha256": "0aa130ce50f3b725cd6cbbae7a75f47ba4c4f1f85c7f1480c8d2fca29784bed9",
+      "size_bytes": 1399,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "0aa130ce50f3b725cd6cbbae7a75f47ba4c4f1f85c7f1480c8d2fca29784bed9",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py",
+      "sha256": "baaa7af0699065a55eb9a1e344498e6c80e237120a847e385b9dddbd40ac7254",
+      "size_bytes": 9316,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "shell/nuxel-camera-native/nuxel_camera_caps.py"
+      ],
+      "delivered_sha256": "baaa7af0699065a55eb9a1e344498e6c80e237120a847e385b9dddbd40ac7254",
+      "reason": "reviewed source/config import"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_prefs.py",
+      "sha256": "d17d2c55505c3bae5b711f191aa315e6a4568744a46ec981fd62e36a8c3c1cd9",
+      "size_bytes": 8734,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "shell/nuxel-camera-portal/nuxel_camera_prefs.py"
+      ],
+      "delivered_sha256": "d17d2c55505c3bae5b711f191aa315e6a4568744a46ec981fd62e36a8c3c1cd9",
+      "reason": "reviewed source/config import"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_switch.py",
+      "sha256": "f0f8386dfce55c7f9c34c9be4fc4786f84a2556f72ffb11fe2ab480d236760a9",
+      "size_bytes": 25667,
+      "disposition": "EXACT_DUPLICATE",
+      "repository_paths": [
+        "shell/nuxel-camera-portal/nuxel_camera_switch.py"
+      ],
+      "delivered_sha256": "f0f8386dfce55c7f9c34c9be4fc4786f84a2556f72ffb11fe2ab480d236760a9",
+      "reason": "reviewed source/config import"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/nuxel-ft.py",
+      "sha256": "3283fc477a31d80627a2c853967779a5cc96c7e7113cc6ede2f890bbd7b0ef18",
+      "size_bytes": 6667,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "3283fc477a31d80627a2c853967779a5cc96c7e7113cc6ede2f890bbd7b0ef18",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/nuxel-ft2.py",
+      "sha256": "76e54f38e7c3f5d25f40829cb5b12d6c6d99e46521b5059f7ea7e777308340fd",
+      "size_bytes": 6233,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "76e54f38e7c3f5d25f40829cb5b12d6c6d99e46521b5059f7ea7e777308340fd",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/nuxel-rx.py",
+      "sha256": "e8afb17777acf01827da536a9d018b0186d5c0fb62dcfbd49671e6a95115c17a",
+      "size_bytes": 537,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "e8afb17777acf01827da536a9d018b0186d5c0fb62dcfbd49671e6a95115c17a",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/nxft.py",
+      "sha256": "922111dabc98703f98ffac3b55d461a8ca885adbbae559b071a89bcd7d322a32",
+      "size_bytes": 6444,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "922111dabc98703f98ffac3b55d461a8ca885adbbae559b071a89bcd7d322a32",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/phocstrings.py",
+      "sha256": "c7b245699348c9fc17998b63c9cbed72d22f6f2d009a82346a96f86462a48d80",
+      "size_bytes": 464,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "c7b245699348c9fc17998b63c9cbed72d22f6f2d009a82346a96f86462a48d80",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/scanbin.py",
+      "sha256": "baafe5a8cf3e346793f624e87ec61e98e7ef25678d1360c7ceb9f2f9342b90b9",
+      "size_bytes": 625,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "baafe5a8cf3e346793f624e87ec61e98e7ef25678d1360c7ceb9f2f9342b90b9",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/wlreg.py",
+      "sha256": "0e2e8a7e0c534b16739d429dd65b7da23a960138e916514aa4cb8cd0eaed720f",
+      "size_bytes": 1250,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "0e2e8a7e0c534b16739d429dd65b7da23a960138e916514aa4cb8cd0eaed720f",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/lib/nuxel/wlsym.py",
+      "sha256": "83f0e056d1bb7c1e61ffc6ff53960915538e0f38ceb877c3038236b2c377943b",
+      "size_bytes": 935,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "83f0e056d1bb7c1e61ffc6ff53960915538e0f38ceb877c3038236b2c377943b",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/libexec/nuxel/nuxel-call-postunlock.sh",
+      "sha256": "f8d9bc051fdfb49dea05b970934b8e4d97f05fa7b10501ceaaed0a8c437206a6",
+      "size_bytes": 728,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "f8d9bc051fdfb49dea05b970934b8e4d97f05fa7b10501ceaaed0a8c437206a6",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/libexec/nuxel/nuxel-cpbootd-manifest-check.sh",
+      "sha256": "4219c018b220695367c69129e0d60ed6197805af0c04e1ca4b7bc13d9927b234",
+      "size_bytes": 2022,
+      "disposition": "IMPORTED_ACTIVE_TOOL",
+      "repository_paths": [
+        "scripts/boot/nuxel-cpbootd-manifest-check.sh"
+      ],
+      "delivered_sha256": "4219c018b220695367c69129e0d60ed6197805af0c04e1ca4b7bc13d9927b234",
+      "reason": "reviewed source/config import"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/libexec/nuxel/nuxel-zerotier-trust.py",
+      "sha256": "a3a2089da89e12a8f19cbdb31b6367b53dda5121fc13d9c9c3a4b8a853ddd8fb",
+      "size_bytes": 2162,
+      "disposition": "IMPORTED_ACTIVE_TOOL",
+      "repository_paths": [
+        "scripts/networking/nuxel-zerotier-trust.py"
+      ],
+      "delivered_sha256": "dbf7c4b024b670a9311fabde2a438ee3569eaf526f69845e7542a738090f9a49",
+      "reason": "sanitized dry-run default"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/local/bin/nuxel-cs35.py",
+      "sha256": "30865cb04d6985d36cd72deb8e0ea371729093efc40c359d6531f1c9bcbb8b78",
+      "size_bytes": 2162,
+      "disposition": "IMPORTED_ACTIVE_TOOL",
+      "repository_paths": [
+        "scripts/audio/nuxel-cs35.py"
+      ],
+      "delivered_sha256": "30865cb04d6985d36cd72deb8e0ea371729093efc40c359d6531f1c9bcbb8b78",
+      "reason": "reviewed source/config import"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/local/bin/nuxel-fb-snap.py",
+      "sha256": "e04a16e87edc98950aa88aa81b6c98da5277648b4f20fafb140cdaa2c3455177",
+      "size_bytes": 1497,
+      "disposition": "IMPORTED_ACTIVE_TOOL",
+      "repository_paths": [
+        "scripts/gpu/nuxel-fb-snap.py"
+      ],
+      "delivered_sha256": "e04a16e87edc98950aa88aa81b6c98da5277648b4f20fafb140cdaa2c3455177",
+      "reason": "reviewed source/config import"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/local/bin/nuxel-gfxbench-unstrip.sh",
+      "sha256": "bdd1162f816c02ee7ea7defd30be6404199980cc91bdbb3b53326bbb9822d40e",
+      "size_bytes": 193,
+      "disposition": "UNRELATED_OUT_OF_SCOPE",
+      "repository_paths": [],
+      "delivered_sha256": "bdd1162f816c02ee7ea7defd30be6404199980cc91bdbb3b53326bbb9822d40e",
+      "reason": "runtime/config artifact retained in private source copy only"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/local/bin/nuxel-perf18c-rollback-watchdog.sh",
+      "sha256": "995e7932aecdf5726ae18ee73fa0b937fb0136c5d4e74996e63d5b7d890df5e1",
+      "size_bytes": 458,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "995e7932aecdf5726ae18ee73fa0b937fb0136c5d4e74996e63d5b7d890df5e1",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/local/bin/nuxel-perf18c-rollback.sh",
+      "sha256": "d7b6c8c81fd9f1a9681dd652d177bef0a5283efd3605b007ad2583c13a7db816",
+      "size_bytes": 1388,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "d7b6c8c81fd9f1a9681dd652d177bef0a5283efd3605b007ad2583c13a7db816",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/local/bin/opxl-deathwatch.sh",
+      "sha256": "34b9f9b40b12942f97a7c4220e047268f41636b96f486ea02fa59bf9a27ca50a",
+      "size_bytes": 1132,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "34b9f9b40b12942f97a7c4220e047268f41636b96f486ea02fa59bf9a27ca50a",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    },
+    {
+      "source_host": "handset-s10",
+      "source_path": "/usr/local/bin/opxl-snapshot.sh",
+      "sha256": "a22be8c7a86c7f54d95f5ea1bb5130d87aa6c721170bacec76dd4969cda82899",
+      "size_bytes": 306,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "repository_paths": [],
+      "delivered_sha256": "a22be8c7a86c7f54d95f5ea1bb5130d87aa6c721170bacec76dd4969cda82899",
+      "reason": "historical helper kept private; not required or unsafe to promote"
+    }
+  ],
+  "mac_artifacts": [
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/bin/nuxel-console-host.sh",
+      "sha256": "88b30f6abcb92b0f359e0319bd24bc3ff08d37f0f0a71aea784b37d83c9d5bbd",
+      "size_bytes": 139,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/bin/nuxel-debug.sh",
+      "sha256": "e02f8ab0c045eef0999dc9868610363fd74048aec00b8572be41e98c4b144639",
+      "size_bytes": 132,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/bin/nuxel-live-deploy.sh",
+      "sha256": "cfa19f5442fe1cc130cec3022e9b046a5fc54a6ffba941c2fbb3c51e7849b6ee",
+      "size_bytes": 138,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/bin/nuxel-live-ssh.sh",
+      "sha256": "f02c469ddfe93391bf70c0a453a7c0cddfb055e562938a9a05e839ec4ef3abd5",
+      "size_bytes": 135,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/bin/nuxel-live.sh",
+      "sha256": "c17330faeb1b81f1c72062c9d797c6631b229ffe6a3ab2aff51223aed32999c3",
+      "size_bytes": 131,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/bin/nuxel-push.py",
+      "sha256": "d18e00044d8734cdff341d8094abc86a25f6446c1a032d131d01efdc3f8ed8c8",
+      "size_bytes": 134,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/bin/nuxel-usb-net-host.sh",
+      "sha256": "44b63c118556867fc01abcb100ba6c8effd1a794ca2049ab9d6db46f2941cfed",
+      "size_bytes": 139,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/home/.gitconfig",
+      "sha256": "670a6218ca96239515819e029e4efe0782c3015cc6de2de49d2b51c67d63fc63",
+      "size_bytes": 535,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/home/.zshrc",
+      "sha256": "cce8fee38e3699347ebfe9f5df8fa8f80ae7dc33cf1263da98f7788109b5f5bd",
+      "size_bytes": 34100,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/home/cleanup-57-prompts.sh",
+      "sha256": "30a50f40493747315df0ea01e376fa2d209acd4d8009b1fa8f7019c3a7b9e7c3",
+      "size_bytes": 8746,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/home/cleanup-all-zero-ahead.sh",
+      "sha256": "d1d064c9af6a8c1e84b49a21dc81549537a420a1c1b21a1577b061fb93a5ab5e",
+      "size_bytes": 671,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/home/cleanup-nuxel-pr-features.sh",
+      "sha256": "3adf84b5ad74be126766564c9e04e51302283d49d6c9804c087cfead30ed22d1",
+      "size_bytes": 2552,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/home/cleanup-zero-ahead.sh",
+      "sha256": "f3b806b9d0524cb2b5046a49feb99e297c2b30170da61d77980af1110c8710ef",
+      "size_bytes": 7468,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/home/nuxel-branch-cleanup.sh",
+      "sha256": "cf86523e240e0a9bcb7d02e613480497f7c564f2b29c843032f03c85f0a8ab8c",
+      "size_bytes": 4146,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/home/remove-historical.sh",
+      "sha256": "bc6e6123256962a398ed3e9a74c842bb323d8f5f8d5d6d550ae3d8750d517605",
+      "size_bytes": 4352,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/home/remove-merged-prompts.sh",
+      "sha256": "986d6ef3186f8a72991e86b0d1f89e749c5cd13b362f566bf0781425b168d3bc",
+      "size_bytes": 11527,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/home/remove-redundant.sh",
+      "sha256": "cecd87cc0fa901d6528e3f7bf9cfbbbdb65f0f017e3d8cffdb46a345d0c3156e",
+      "size_bytes": 5092,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/lima/_config/networks.yaml",
+      "sha256": "6a81404a3a74190814c937e03610ff8cab1a0063b3bd153b642ee533db2f88ec",
+      "size_bytes": 1907,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/lima/ba-f43/lima.yaml",
+      "sha256": "9e7fa0ee9cc5829c198772115e5a71954e28bf5a3a24cf5b0bc23d2e48a0a392",
+      "size_bytes": 1270,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/lima/ba-r2/lima.yaml",
+      "sha256": "5e91c7abfa37aab1134a0eccd2521d98f02acd930803aba87aaedf04ba158a7e",
+      "size_bytes": 762,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/raw/utm-stale-registry/registry-evidence.txt",
+      "sha256": "bc53268bb23e971b71fb4b3a11cccf2bbf51b7e08b079cbd9d51d3efea3028a3",
+      "size_bytes": 242,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    },
+    {
+      "source_host": "mac",
+      "source_path": "/Users/wicked/x/nuxel-scavenge-vault/mac/sanitized/utm-registry.yaml",
+      "sha256": "7e29f18b35d6e71dfbf7d799ce0eeaacd4f1d3d67eb7856e9c518ed826abfee5",
+      "size_bytes": 464,
+      "disposition": "PRIVATE_VAULT_ONLY",
+      "reason": "historical cleanup/wrapper candidates; seven wrappers duplicate repository helpers"
+    }
+  ],
+  "r1_imported_tools": [
+    {
+      "path": "scripts/fingerprint/a80-fingerprint-enroll",
+      "sha256": "bf8188a33e49624c472d7f141aafc5a207956e1f61c10c1f7f0d2284360ae737",
+      "source_path": "/usr/local/bin/a80-fingerprint-enroll"
+    },
+    {
+      "path": "scripts/fingerprint/fingerprint_provider.py",
+      "sha256": "6f36e693fe00b7d5f6f9af53a1a55d1480a484c9e9f14cf2c369f07a582e88ba",
+      "source_path": "/root/fingerprint_provider.py"
+    },
+    {
+      "path": "scripts/fingerprint/launch-tzdaemon.sh",
+      "sha256": "a1a18c07814e331f09a8eeca3e0d89a4f298d566ae357a94ff15834192fa469d",
+      "source_path": "/root/fp-ree-shim/launch-tzdaemon.sh"
+    },
+    {
+      "path": "scripts/fingerprint/launch-tzts.sh",
+      "sha256": "7f41b84fb43fe8ca445d32f2ace065e7131b6cbf9dd4a36ac0e129b36c42becb",
+      "source_path": "/root/fp-ree-shim/launch-tzts.sh"
+    },
+    {
+      "path": "scripts/fingerprint/native_tee_backend.py",
+      "sha256": "86ed3e6b2b99a9fb9cce4a5bf8afa9ff056e728e42b11c49fb9ac3bc83c01ad4",
+      "source_path": "/root/native_tee_backend.py"
+    },
+    {
+      "path": "scripts/fingerprint/nuxel-start-fp-runtime-service.sh",
+      "sha256": "d0ad0019bc957eab83addf3abd5113eb91c1b8b8689dfec4604f1d9a8080a115",
+      "source_path": "/root/fp-ree-shim/nuxel-start-fp-runtime-service.sh"
+    },
+    {
+      "path": "scripts/fingerprint/nuxel-start-fp-runtime.sh",
+      "sha256": "9c231f74f4a1036ea2b7e23d2da4dc1906ed6ae217c30da7f5c7ecfccdf862a1",
+      "source_path": "/root/fp-ree-shim/nuxel-start-fp-runtime.sh"
+    },
+    {
+      "path": "scripts/fingerprint/owner-storage-window.sh",
+      "sha256": "dc7b4baaaa657f34eb908ed1f14371517e996d64ae4cfa977cf5df3a510ea82c",
+      "source_path": "/root/fp-ree-shim/owner-storage-window.sh"
+    },
+    {
+      "path": "scripts/fingerprint/r9_monitor.py",
+      "sha256": "6da5e90b7f95077785fb8f5141b5703037102900c2903feaf4b8e8068e8c1604",
+      "source_path": "/root/r9_monitor.py"
+    },
+    {
+      "path": "scripts/fingerprint/teegris-client.c",
+      "sha256": "bd2395bfe9850358e4c4c6c3ac3cb551ff7921c07f0746d374bd622a96d65d66",
+      "source_path": "/root/teegris-client.c"
+    },
+    {
+      "path": "scripts/fingerprint/teegris-client.h",
+      "sha256": "1cbf0e7fb8d8e470c6b9635484691e645fc4ef292240317eaafd82cf23a87f85",
+      "source_path": "/root/fp-gk-build/teegris-client.h"
+    },
+    {
+      "path": "scripts/camera/bench.sh",
+      "sha256": "90c9e0cf711b504fedcc42444ee2dc8a456b67488f49b067ae3318ad6060be37",
+      "source_path": "/root/m21-isp-build/bench.sh"
+    },
+    {
+      "path": "scripts/camera/cpumeasure.sh",
+      "sha256": "e4256b0d6658b17e19e9a51eec0981330caa60b62c4fd9f2381c6734b6b64a41",
+      "source_path": "/root/m21-isp-build/cpumeasure.sh"
+    },
+    {
+      "path": "scripts/camera/dump.sh",
+      "sha256": "615f6362ff682615ac1752a59cc6440718dc5be2f25ca17031a819a0f8f7e3bf",
+      "source_path": "/root/m21-isp-build/dump.sh"
+    },
+    {
+      "path": "scripts/camera/expbuf-egl.c",
+      "sha256": "46d52549308ba957a1d9c2d9d90c417c4bd48ab0b87484de9a53b14449b52310",
+      "source_path": "/root/m21-isp-build/expbuf-egl.c"
+    },
+    {
+      "path": "scripts/camera/expbuf-probe.c",
+      "sha256": "9fd823656d382af4fdd43edb619f9d8d54d831c9d7adf0b7215b0c094ca4b8d4",
+      "source_path": "/root/m21-isp-build/expbuf-probe.c"
+    },
+    {
+      "path": "scripts/camera/fivesensor.sh",
+      "sha256": "f26358cb77536bbd4d6a7a79b5b174578672eb586f01088f1be99b343be4b4d7",
+      "source_path": "/root/m21-isp-build/fivesensor.sh"
+    },
+    {
+      "path": "scripts/camera/hashspeed.c",
+      "sha256": "566dfeb91f0c14768f0dfff9494e2bbac810d86b91b8be172959c7deb544ebcf",
+      "source_path": "/root/m21-isp-build/hashspeed.c"
+    },
+    {
+      "path": "scripts/camera/install-camera-provider.sh",
+      "sha256": "39964df17cb41be320b7dca6429b8240294d91fd5de363e79151a5785e336e86",
+      "source_path": "/root/m21-isp-build/install-camera-provider.sh"
+    },
+    {
+      "path": "scripts/camera/lifecycle.sh",
+      "sha256": "8c799456cbf96848017278f731102998d128609a2585c3bac888c7d9dd009714",
+      "source_path": "/root/m21-isp-build/lifecycle.sh"
+    },
+    {
+      "path": "scripts/camera/memcpyspeed.c",
+      "sha256": "db85c72e4b265e984b48160339db752b95dd9e4418dda85f58312ce8571da850",
+      "source_path": "/root/m21-isp-build/memcpyspeed.c"
+    },
+    {
+      "path": "scripts/camera/nuxel-tone-curve.h",
+      "sha256": "795591bf7bd9e4a58c704f0c23409daf584b2070f0798610ead16820dc18a045",
+      "source_path": "/root/m21-isp-build/nuxel-tone-curve.h"
+    },
+    {
+      "path": "scripts/camera/reconnect.sh",
+      "sha256": "6915fee47c81bf07ac7dc5407b0f1ceda92af6be5a9f8b99bda81dd9fd6e1590",
+      "source_path": "/root/m21-isp-build/reconnect.sh"
+    },
+    {
+      "path": "scripts/camera/ref2.py",
+      "sha256": "045264a71022cb2bc9d4755cec1449c3ade54fa162f028a9f890f7c0f4533a4f",
+      "source_path": "/root/m21-isp-build/ref2.py"
+    },
+    {
+      "path": "scripts/camera/ref3.py",
+      "sha256": "edd244387c04d40ff871247c0b7927304b5f6ce7168ed6cedc96ee7cbe9b847d",
+      "source_path": "/root/m21-isp-build/ref3.py"
+    },
+    {
+      "path": "scripts/camera/ref4.py",
+      "sha256": "3581c24eb3425b871d4897736de82bd1e12d0c81b3ad780bc5ed3d23337d508f",
+      "source_path": "/root/m21-isp-build/ref4.py"
+    },
+    {
+      "path": "scripts/camera/refdemosaic.py",
+      "sha256": "2aa62dc01c444507172ed0aeef56950c3930fa2b17c0c456830d4517d32953e7",
+      "source_path": "/root/m21-isp-build/refdemosaic.py"
+    },
+    {
+      "path": "scripts/gnss/nuxel-gnss-diag.sh",
+      "sha256": "1713ca69e1037852902b727197b814aaa730ff6abd58fabe3b71a8119d93eda1",
+      "source_path": "/usr/local/bin/nuxel-gnss-diag.sh"
+    },
+    {
+      "path": "scripts/nfc/nuxel-nfc-diag.sh",
+      "sha256": "93546a357e4fa6e564b9739e99976f9d1e913bdd270b339ee964a46a5fceb9f8",
+      "source_path": "/usr/local/bin/nuxel-nfc-diag.sh"
+    },
+    {
+      "path": "scripts/audio/nuxel-audio-diag.sh",
+      "sha256": "a6eb18d7cc08952ffcfa9d5568171946decd9eef863d65e6903365ec0b30d034",
+      "source_path": "/usr/local/bin/nuxel-audio-diag.sh"
+    },
+    {
+      "path": "scripts/telephony/nuxel-modem-diag.sh",
+      "sha256": "ef6cc3a78233f3cd733030dd15eddae97383b75691e1982475cf537cc1f6adee",
+      "source_path": "/usr/local/bin/nuxel-modem-diag.sh"
+    },
+    {
+      "path": "scripts/sensors/nuxel-sensors-diag.sh",
+      "sha256": "3e5870abe2f4b80fa82a835e83d6a997bdd09ec3bc0b5f2d5d7819703b8f1c22",
+      "source_path": "/usr/local/bin/nuxel-sensors-diag.sh"
+    },
+    {
+      "path": "scripts/networking/nuxel-bluetooth-diag.sh",
+      "sha256": "21c78ca70d6a08eebd25454e02042a4cc29fb2cbb8ee35aa10feaba6cbc80c59",
+      "source_path": "/usr/local/bin/nuxel-bluetooth-diag.sh"
+    },
+    {
+      "path": "scripts/networking/nuxel-wifi-diag.sh",
+      "sha256": "7120edb3373071cddb11d251a24473951efbdce613d383f697bfcc1ece247076",
+      "source_path": "/usr/local/bin/nuxel-wifi-diag.sh"
+    },
+    {
+      "path": "scripts/power/nuxel-power-diag.sh",
+      "sha256": "0b5aaaf3eedf1415634c3bd976cf69a372656876bd9cdf91fa1eac7162815479",
+      "source_path": "/usr/local/bin/nuxel-power-diag.sh"
+    },
+    {
+      "path": "scripts/maintenance/nuxel-boot-stage-verbose.sh",
+      "sha256": "889cb30eafd223f2c2f9291934202e123db6ef7173e1b6d53f8c071b07202e50",
+      "source_path": "/usr/local/bin/nuxel-boot-stage-verbose.sh"
+    },
+    {
+      "path": "scripts/maintenance/nuxel-diag-pack.sh",
+      "sha256": "ecfc39e32783bd2803a14334395c3f3c165dd20b695dbde6f9df0bd1f2739e95",
+      "source_path": "/usr/local/bin/nuxel-diag-pack.sh"
+    },
+    {
+      "path": "scripts/maintenance/nuxel-provision-services.sh",
+      "sha256": "44dfe1746309173188032cad19144ce7b5138d10129e135e27aeb7c5c99559c0",
+      "source_path": "/usr/local/bin/nuxel-provision-services.sh"
+    },
+    {
+      "path": "scripts/boot/image-tools/build-a33-boot.sh",
+      "sha256": "84e005ffc9bb9350e83733077ead80a9cdb75e0171dd3b32795ce72cfd350a98",
+      "source_path": "/usr/local/bin/build-a33-boot.sh"
+    },
+    {
+      "path": "scripts/boot/inspection/nuxel-bootcap",
+      "sha256": "cf10f0b5d52d069008552f86411ff467588d2f0a194c99e9df8d2c665eb04288",
+      "source_path": "/usr/local/bin/nuxel-bootcap"
+    },
+    {
+      "path": "scripts/boot/startup/nuxel-bootmode-guard.py",
+      "sha256": "4dfad2a9da0db0762772a5996acb6b60950a95bae05dacae23b20401f34f9d4d",
+      "source_path": "/usr/libexec/nuxel/nuxel-bootmode-guard.py"
+    }
+  ]
+}

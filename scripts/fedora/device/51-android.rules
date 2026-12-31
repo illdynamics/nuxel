@@ -1,0 +1,4 @@
+# Samsung (S10+/Exynos) adb/recovery/MTP
+SUBSYSTEM=="usb", ATTR{idVendor}=="04e8", MODE="0666"
+# Generic adb (Google transport when present)
+SUBSYSTEM=="usb", ATTR{idVendor}=="18d1", MODE="0666"
