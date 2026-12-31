@@ -739,3 +739,24 @@ physical operations and is not started automatically.
 * Graphical handover, NFC candidate verification and camera requalification
   procedure are in [the R5 handover](BOOTAGEDDON-R5-HANDOVER.md).
 * No savings measured; no candidate deployed; physical qualification pending.
+
+## 23. R5 online deployment and warm measurements (2026-12-31)
+
+R5 was executed on `nuxel-s10` (ZeroTier pinned alias). **Kernel unchanged**
+(camera-qualified `a9697b31…` BOOT, running `4.14.253-g73727632c863-dirty`).
+EFS legacy mount retired without stopping the active read-only mount;
+`nuxel-efs-readonly.service` verified; R4 ten-file userspace payload installed
+with 10/10 hashes matching the R4 stage; `location_source_policy.py` updated
+to branch HEAD (`--no-block try-restart`); `nuxel-perf18s-webkit-build.service`
+deferred off the boot path (rollback: `/var/lib/nuxel/live-deploy/`).
+
+Warm `systemd-analyze` results after the fixes: kernel 4.509–4.549 s,
+userspace 15.384–23.722 s, total 19.934–28.231 s; `local-fs.target` at
+7.40 s (was ~52 s, the 44.6 s `dev-sda3.device` timeout is gone); Wayland
+active at ~9.0 s (R3 warm median 55.4 s); multi-user reached 19.55–19.61 s.
+No failed units; all launcher/EFS/NFC/audio/consent units active.
+
+Open: first mapped launcher window at 29.64 s (≈19.6 s after the animation
+stops at 10.07 s) — the owner's white/black gap; physical power-on timing,
+cold boots, touch and NFC live behaviour remain unmeasured. Details:
+[physical acceptance](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md#r5-online-run-20261231-warm-boots-only).

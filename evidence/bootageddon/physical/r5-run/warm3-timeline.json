@@ -1,0 +1,31 @@
+{
+ "run": "r5-warm-3",
+ "boot_id": "8c69df48-43f4-46ac-a75e-b8a1d6fb6c9e",
+ "date": "2026-12-31",
+ "kernel": "4.14.253-g73727632c863-dirty #2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026",
+ "kernel_systemd_kernel_s": 4.529,
+ "kernel_systemd_userspace_s": 15.795,
+ "kernel_systemd_total_s": 20.325,
+ "multi_user_reached_s": 19.611,
+ "events_monotonic_s": {
+  "animation_player_launched": 7.377,
+  "animation_first_frame_committed": 7.396,
+  "reached_local_fs_pre": 7.401,
+  "reached_local_fs": 7.401,
+  "efs_readonly_finished": 8.88,
+  "wayland_service_started": 9.012,
+  "animation_stopped": 10.074,
+  "phoc_output_added": 10.501,
+  "nuxel_http_bridge_started": 12.907,
+  "multi_user_reached": 19.611,
+  "startup_finished": 20.326,
+  "foreign_toplevel_win_title": 29.642
+ },
+ "notes": [
+  "EFS legacy dev-sda3 timeout removed: local-fs reached at 7.401 s (historical ~52 s).",
+  "geoclue-source-config --no-block deployed live (source HEAD match): geoclue try-restart timeout gone; multi-user 19.6 s (was 28.2 s).",
+  "nuxel-perf18s-webkit-build deferred off multi-user boot path (8 s no-op ninja re-check).",
+  "Declared boot-chain savings measured: kernel 4.529 s, userspace 15.795 s, total 20.325 s (R3 baseline user ~77 s / total ~82-98 s).",
+  "Gap animation_stopped (10.07 s) -> first mapped launcher window WIN title (29.64 s) ~19.6 s: pwa-host GTK/WebKit first-frame latency; DECON stops the animation at backend creation (boot_panel_handoff at 10.07 s)."
+ ]
+}

@@ -229,3 +229,51 @@ percentage savings, ranked reductions or firmware limitation can be
 established. Physical NFC operation, tag discovery, controller absence,
 suspend, calls, audio, mobile data, Wi-Fi, camera, GPU, GNSS, fingerprint,
 security, idle and final health remain unqualified. No candidate kernel is qualified for handover.
+
+## R5 online run (2026-12-31, warm boots only)
+
+Deployed live on `nuxel-s10` (kernel unchanged, camera-qualified
+`4.14.253-g73727632c863-dirty #2 SMP PREEMPT Tue Dec 29 11:34:37 CET 2026`):
+
+1. **EFS userspace payload** (`evidence/bootageddon/payloads/r4-efs/efs-standalone.tgz`,
+   SHA-256 `9146460e…`): helper, oneshot, fixed drop-in installed; legacy
+   `mnt-vendor-efs.mount` disabled and moved to
+   `/var/lib/nuxel/retired-units/` without stopping the active mount.
+   `findmnt` still shows `/dev/sda3 ro,nosuid,nodev,noexec,relatime,seclabel,norecovery`;
+   `nuxel-fp-ree-runtime.service` now requires only `nuxel-efs-readonly.service`.
+2. **R4 ten-file userspace payload** (`proposed-r4.tgz` from the R4 preflight
+   stage): 10/10 target hashes verified live (bridge, notifications, bootmode
+   oneshot, nfcd, EFS ordering drop-in, callaudio bridge, consent agent,
+   session script, hw_providers.py, stage36000 apply).
+3. **`location_source_policy.py`** live copy replaced with the branch HEAD
+   (`--no-block try-restart`, SHA-256 `452ff892…`); the pre-change file is kept
+   at `/var/lib/nuxel/live-deploy/location_source_policy.py.pre-r5`. The old
+   live file blocked 15 s on `systemctl try-restart geoclue` at boot.
+4. **`nuxel-perf18s-webkit-build.service`** removed from `multi-user.target.wants`
+   (the boot-time run was an ~8 s no-op ninja glob re-check); unit kept in
+   `/var/lib/nuxel/live-deploy/r5-webkit/`.
+
+Measured warm reboots (same kernel, new boot IDs; `systemd-analyze`):
+
+| Boot | Boot ID | Kernel | Userspace | Total | Wayland active | multi-user reached |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| after EFS + 10-file payload | `d23d1f5e…` | 4.509 | 23.722 | 28.231 | 9.03 | 28.23 |
+| after `--no-block` geoclue fix | `ae782a2c…` | 4.549 | 15.384 | 19.934 | 8.98 | 19.55 |
+| after WebKit deferred | `8c69df48…` | 4.529 | 15.795 | 20.325 | 9.01 | 19.61 |
+| R3 baseline warm median (before changes) | — | 4.558 | 77.142 | 81.707 | 55.413 | 81.707 |
+
+* `dev-sda3.device` 44.6 s job timeout is **gone**: `local-fs.target` reached
+  at 7.40 s (was ~52 s), `nuxel-efs-readonly` finished at 8.88 s.
+* No failed units; `nuxel-efs-readonly`, `nuxel-fp-ree-runtime`, wayland,
+  bridge, portal, nfcd, callaudio, consent all active; `BOOTMODE=NORMAL`,
+  touchscreen registered, battery Full/100 %, thermals 27–28 °C.
+* **Remaining visible gap (owner's white/black screen):** the initramfs MP4
+  animation stops at 10.07 s (`ANIMATION_STOPPED`) when the DECON backend
+  takes the framebuffer, but the first mapped launcher window (`WIN title`)
+  is logged at 29.64 s. That ~19.6 s interval is the GTK/WebKit first-frame
+  latency of `nuxel-pwa-host` after its state epoch 17 s; DECON already shows
+  the launcher surface (639/639 dmabuf frames completed, 0 failures).
+* Not measured: physical power-on timing, cold boots, touch responsiveness,
+  lock-frame colour/duration. Candidate kernel not flashed.
+
+Artifacts: `evidence/bootageddon/physical/r5-run/` (warm timeline, gates).
