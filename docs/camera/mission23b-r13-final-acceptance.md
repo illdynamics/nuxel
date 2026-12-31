@@ -15,7 +15,7 @@ Retain the Front auxiliary label, prior endurance results and M12 exclusions.
 | G3 Camera Web | PASS | [R12 final contract](evidence/m23b-r12/README.md#final-front-mirror-contract--supersedes-the-pre-mirrored-input-above) after f120071e, f8cf5ba5, 894d376b and d892a4f2. Both physical roles and the owner reference, independent video and JPEG parity, mirrored viewfinders, 1080×1920 VP8 and stereo Opus. [R9](mission23b-r9-final-acceptance.md#production-camera-web) covers unchanged deny, live revoke, retry, Gallery and audio paths. |
 | G4 Firefox | PASS | [R12 consent and recovery](evidence/m23b-r12/README.md#quarter-turn-correction-and-firefox) plus [fb153e5d](evidence/m23b-r12/README.md#g4-final-clean-exit--d892a4f2). Default prompts, denial and ended track, two CIS identities, advancing playback, presented counts and decoded hashes, GUI status 0 and STREAMOFF. RPM ff893bef verified again. R11 cycle counts remain reported with journal corroboration only. |
 | G5 Chrome | BLOCKED | UID 1000 normal profile, Chrome 157.0.8103.50. Owner keyring setup pending. |
-| G6 integrated regression | BLOCKED | Physical sweep and transport below. Chrome and exit checks outstanding. |
+| G6 integrated regression | BLOCKED | Physical sweep and transport below. Exit checks passed. Only Chrome integration remains unqualified. |
 
 ## R13 verification
 
@@ -71,3 +71,44 @@ STREAMOFF 10:48:59, no peers and four suspended receivers at 10:49:00.
 This checks the direct transport after the ISP update. The earlier
 [auxiliary GPU counters](mission23-front-wide-acceptance.md#b03--s5k4ha-identity-capture-exposure)
 remain scoped to that run. Firefox used MemFd. No universal zero-copy claim.
+
+## G5 browser rows and exit
+
+R12 launched /opt/google/chrome/chrome as UID 1000, PID 58334, with
+`--ozone-platform=wayland --disable-gpu http://127.0.0.1:18743/`.
+Normal profile, First Run present. The owner was asked in chat and on
+the handset, with the on-screen keyboard available. The handset request
+timed out at 10:49:17. At 10:51:18 gcr-prompter still held focus, the
+default collection alias remained / and Chrome had an untitled window.
+The last harness event was Firefox Stop at 10:15:48. No credential was
+collected, no prompt was bypassed, and no browser permission was seeded.
+
+| Chrome 157.0.8103.50 · 65eab002 | Result | Evidence or dependency |
+|---|---|---|
+| Production profile startup | BLOCKED | Owner must complete Default Keyring setup. |
+| Secure context, enumeration and native permission prompt | NOT RUN | No attributable Chrome page event. |
+| Allow, getUserMedia, live frames and upright S5K3J1 | NOT RUN | Requires loaded page and browser consent. |
+| Live revoke, ended track, denial and retry | NOT RUN | Requires active track. |
+| Restore, S5K4HA, advancing time, count and pixel hashes | NOT RUN | Requires permission recovery and guarded switch. |
+| Repeated Start and Stop, GUI close and idle after capture | NOT RUN | Pre-capture cleanup cannot qualify this row. |
+
+Stopped the loopback server and closed Chrome via its window. At 10:51:19
+main status 0. At :27 the transient unit had zero tasks and populated 0.
+At :34 it timed out in stop-sigterm. It was collected automatically.
+No remaining browser, crashpad, prompter, test unit, server, listener on
+18743, diagnostic camera worker or Flatpak test client. Removed both
+disposable Firefox profiles and R12 volatile test files. The production
+profile had no camera exception for the harness before or after.
+Unrelated defunct children under session and orientation services were
+left alone. No new camera or Panfrost kernel warning during R13.
+
+**Safe handover at 10:52:19.** Restored R11 original timeout file
+14dcb8e6 byte-for-byte, restarted the button manager and verified it active.
+300000 ms, never false, 5000 ms lock delay, no logind idle inhibitor.
+Both security provider and shell locked, display-off timeout confirmed.
+Torch 0. Six original permission/state comparisons and XDG decisions
+unchanged. Portal present, approved runtime verified, 22/22 hashes again.
+Provider 121433 active with zero restarts, supervised runtime 121436 and
+ISP 121453. Active and configured front_main, source 12055, zero peers,
+four suspended receivers, stale marker age 205712 ms following STREAMOFF.
+Zero failed units. No reboot, flash, build or endurance rerun.

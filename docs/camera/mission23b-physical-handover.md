@@ -323,3 +323,23 @@ recovery and graceful exit under DRI-only access. Recheck Firefox run
 52828975942. Retain the signed R8 RPM and the matching mozilla-openh264
 dependency for transaction tests. Both browser matrices remain open.
 See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).
+
+## M23B R13 · 2026-12-31
+
+[Current matrix](mission23b-r13-final-acceptance.md) ·
+[checkpoint ledger](evidence/m23b-r13/checkpoint-ledger.json) ·
+[runtime checksums](evidence/m23b-r12/runtime.sha256).
+G1–G4 passed. Handset locked, ordinary timeout restored, front_main idle.
+The deployed COSMIC and Firefox candidates are already qualified.
+Do not repeat the five-role sweep or endurance runs.
+
+Resume G5 with the owner available for normal unlock and Chrome Default
+Keyring setup. Restore only the R9 webrtc.html and R12 serve.py as
+/run/m23br12/webrtc.html and server.py. Run the server on handset
+loopback and launch the installed google-chrome-stable with the arguments
+in the matrix using the normal UID 1000 Wayland session and user bus.
+Wait directly on the browser for exit status. The transient wrapper
+timed out even with no remaining tasks. Use normal site controls and
+correlate the R9 observer with the browser events on each role. Return
+the loopback permission to Ask, remove the harness, verify release and
+recheck production state before closing the Chrome integration row.

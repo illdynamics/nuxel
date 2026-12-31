@@ -15,6 +15,33 @@
     "G5": "BLOCKED",
     "G6": "BLOCKED"
   },
-  "pending": ["owner keyring setup", "Chrome WebRTC", "exit verification and restoration"],
-  "MISSION_23B_NON_POWER_GATES_COMPLETE": "NO"
+  "pending": [
+    "owner unlock and Default Keyring setup on handset",
+    "G5 normal-profile Chrome WebRTC matrix",
+    "G6 Chrome integration and post-test release"
+  ],
+  "MISSION_23B_NON_POWER_GATES_COMPLETE": "NO",
+  "matrix_checkpoint": "c605838b",
+  "exit": {
+    "checked_at": "2026-12-31T10:52:19+01:00",
+    "locked": true,
+    "timeout_ms": 300000,
+    "never": false,
+    "lock_after_off_ms": 5000,
+    "original_grant_and_state_matches": 6,
+    "torch": 0,
+    "role": "front_main",
+    "provider": 121433,
+    "restarts": 0,
+    "owner": 121436,
+    "source": 12055,
+    "peers": 0,
+    "csis_suspended": 4,
+    "streamoff_cet": "10:48:59",
+    "failed_units": 0,
+    "runtime_verified": 22,
+    "diagnostic_processes": 0,
+    "chrome_pre_capture_exit": 0,
+    "chrome_transient_unit": "timeout after cgroup emptied"
+  }
 }
