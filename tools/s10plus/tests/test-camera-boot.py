@@ -52,6 +52,7 @@ class StartupContract(unittest.TestCase):
         ):
             self.assertIn(needle, text)
         boot = BOOT_UNIT.read_text()
+        self.assertIn("RemainAfterExit=yes", boot)
         self.assertIn("ExecStart=/usr/lib/nuxel/nuxel-camera-runtime --recover", boot)
         self.assertIn("WantedBy=nuxel-camera-provider.service", boot)
         rt = RUNTIME_UNIT.read_text()
