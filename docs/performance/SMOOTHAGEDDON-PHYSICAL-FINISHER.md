@@ -1,10 +1,14 @@
 # OPERATION SMOOTHAGEDDON — PHYSICAL FINISHER (standalone handset prompt)
 
-You are the on-handset finisher for SMOOTHAGEDDON. You have physical access
-to the Samsung Galaxy S10+ SM-G975F (`beyond2lte`, Exynos 9820, Mali-G76 MP12,
-native Linux). Your job is to **qualify, not to redesign**. Every offline
-change is already in the repository; this prompt measures real performance,
-confirms no functional regression, and prepares a safe rollback.
+## R7 acceptance
+
+[Ledger and test evidence](SMOOTHAGEDDON-OFFLINE-LEDGER.md) · v0.9.92-beta
+· source `e39f10e48ee1a811331ab8226d7f18e3f45c3af4`.
+
+**BLOCKED pending exclusive operator handoff.** No R7 handset measurements,
+snapshot or deployment yet. No calls, shared audio restarts or boot changes.
+M18B owns reboot persistence. Use the R7 archive in §2 only. Never run the
+headless smoke fixture on the phone because it overwrites live state.
 
 Handset identity to record first (never skip):
 - `uname -a`, `/proc/device-tree/model`, boot id, `cat /usr/share/nuxel/VERSION`,
@@ -12,17 +16,6 @@ Handset identity to record first (never skip):
 - Repo commit under test (the SMOOTHAGEDDON branch head) and the exact hashes
   of every changed artifact on the device.
 - Battery level, thermal zones, current brightness.
-
-**R5 offline checkpoint:** code and artifact source
-`e4222ac2f2bfe722fcf5d52dce0543f175d1e6ff`; final documentation-only delivery
-commit is its successor and is verified remote/PR parity at delivery. Validated
-ARM64 userspace artifact
-`build/out/smoothageddon-arm64/nuxel-smoothageddon-r3-userspace-arm64.tar.gz`
-(203,014 B, sha256
-`904ccf9c0abd374563079758f858aebfc27dd2df9c83ed70ffef9fb55f9918bf`, seven
-files, manifest source commit `e4222ac2`). Offline qualification has **not**
-accessed the handset; every physical check below remains PENDING until executed
-by the owner/finisher.
 
 **Hard rules**
 - Do NOT flash a kernel, TWRP, DTB/DTBO, CP/bootloader. Kernel flashing is NOT
@@ -52,41 +45,24 @@ by the owner/finisher.
 | R5 camera-provider compatibility | `shell/nuxel-camera-portal/nuxel_camera_provider.py` (canonical source; target pipeline string unchanged) | not installed by this seven-file artifact |
 | GPU session release-copy parity only | `release/s10plus/gpu/nuxel-session.sh` + manifest (matches canonical `tools/s10plus/a45/nuxel-session.sh`) | no audio restart; only relevant if deploying from GPU release tree |
 
-Validated R5 artifact hashes (source commit
-`e4222ac2f2bfe722fcf5d52dce0543f175d1e6ff`; archive built from canonical
-repository sources in an isolated Fedora 43 Linux/arm64 container):
+### R7 payload
 
-| File | Mode | SHA-256 |
-|---|---:|---|
-| `nuxel-smoothageddon-r3-userspace-arm64.tar.gz` (203,014 B) | 0644 | `904ccf9c0abd374563079758f858aebfc27dd2df9c83ed70ffef9fb55f9918bf` |
-| `/usr/lib/nuxel/nuxel-statusbar` (79,944 B ELF64 AArch64) | 0755 | `cdbc77466ac980a3705728ba91ac47379a3097711bc707a3df4009d327efa8d6` |
-| `/usr/lib/nuxel/nuxel-bridge/pwa_store.py` (61,790 B) | 0644 | `0507634fdcd4db6d8cae5b71bf3ac639bb17f8bebe45a3c35785b16029892217` |
-| `/usr/lib/nuxel/nuxel-bridge/api.py` (443,550 B) | 0644 | `219653b377157a4ed9f7efe7d181243f3799d8e9352bc96a005faa41e3acc2c1` |
-| `/usr/lib/nuxel/nuxel-bridge/bridge.py` (181,204 B) | 0644 | `f3f757642f25dfa851d404f679912907ce33c61275540cb38c302921f93718fd` |
-| `/usr/lib/nuxel/nuxel-bridge/media_store.py` (22,620 B) | 0644 | `df7c03296f66611932c9875372d37adedbc3a7ab1a97691ef74d1d56cde1ca54` |
-| `/usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js` (30,615 B) | 0644 | `209cc8bd7a8b266c351f3d34c8ca14f478e3eaaeb6a61e553cb995e7feae5d96` |
-| `/usr/lib/nuxel/nuxel-smooth-sample.py` (17,634 B) | 0755 | `42769103d07d15e583fbe439e502212f69a6f69cafd188a9757809916621331d` |
+| Target | Mode | SHA-256 |
+|---|---|---|
+| `/usr/lib/nuxel/nuxel-statusbar` | 0755 | `cdbc77466ac980a3705728ba91ac47379a3097711bc707a3df4009d327efa8d6` |
+| `/usr/lib/nuxel/nuxel-bridge/pwa_store.py` | 0644 | `0507634fdcd4db6d8cae5b71bf3ac639bb17f8bebe45a3c35785b16029892217` |
+| `/usr/lib/nuxel/nuxel-bridge/api.py` | 0644 | `2027f492d1b8deb3180f9c1fb3d16961191b8834fb2970e1037332c8cc92a3bf` |
+| `/usr/lib/nuxel/nuxel-bridge/bridge.py` | 0644 | `42d3023d9086ca41dca35f46590ee27b82fa3002e24bb963a6f438ec82cd0613` |
+| `/usr/lib/nuxel/nuxel-bridge/media_store.py` | 0644 | `df7c03296f66611932c9875372d37adedbc3a7ab1a97691ef74d1d56cde1ca54` |
+| `/usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js` | 0644 | `209cc8bd7a8b266c351f3d34c8ca14f478e3eaaeb6a61e553cb995e7feae5d96` |
+| `/usr/lib/nuxel/nuxel-smooth-sample.py` | 0755 | `42769103d07d15e583fbe439e502212f69a6f69cafd188a9757809916621331d` |
 
-Parity checks:
-- Extract the archive with `tar -xzf`, verify `manifest.json` reports
-  `source_commit == e4222ac2f2bfe722fcf5d52dce0543f175d1e6ff`, and run
-  `(cd "$STAGE" && sha256sum -c SHA256SUMS)`; all seven files and manifest must
-  report `OK`.
-- `sha256sum` each changed file on the device equals the manifest hash and the
-  canonical repo blob at `e4222ac2`.
-- The running **`nuxel-http-bridge.service`** (the process serving `api.py`,
-  `bridge.py`, `media_store.py` and `pwa_store.py`) loads the deployed files;
-  restart only `nuxel-http-bridge.service`, not PipeWire/WirePlumber/telephony.
-- The running `nuxel-statusbar` binary hash equals the extracted aarch64 ELF
-  (`cdbc77466ac980a3705728ba91ac47379a3097711bc707a3df4009d327efa8d6`).
-- The R5 camera-provider portability change is in canonical source but is not a
-  dependency of the seven packaged files and does not change the target
-  Fedora 43 pipeline (`use-bufferpool=false` remains in the built graph).
-- `nuxel-gpu-status --json` still reports `native-decon`, `Mali-G76 MC12
-  (Panfrost)`, `runtime_graphics_level == 4` (or documented level) with
-  `cpu_readbacks == 0`, `zero_cpu_copy_scanout == true`.
-
----
+Before staging, compare live versions and hashes with main and the manifest.
+Stop on unknown newer files or missing dependencies. Check camera.roles and
+camera.select-role in camera.json, CameraPWA in the launcher manifest, the
+launcher script cache key, provider sink property support and session hash
+separately. These are outside this archive. Retain the current camera stack.
+If already installed, record baseline unavailable unless matched evidence exists.
 
 ## 1. Baseline measurements (BEFORE deploying the candidate)
 
@@ -117,9 +93,7 @@ or run it from a checkout) and existing evidence tooling:
    and gaps, `copy_raw`/`upload`, PipeWire `DmaBuf` vs MemFd fallback, audio
    presence, privacy refusal and open/close/idle cycle; capture
    `smooth-baseline-camera.json`.
-7. **Concurrent audio and telephony under GPU load**: call + playback while
-   scrolling/playing video for 30 min; record call continuity, route readback,
-   audible dropouts/xruns, CPU/GPU, thermal and battery.
+7. **Audio and Phone** Inspect routing and service health without calls.
 8. **Screen-off / suspend-resume**: 2 min screen-off observation plus 10
    screen-off cycles and 10 suspend/resume cycles (if supported); record GPU
    runtime suspend, wake completion, panel/brightness restoration, thermal and
@@ -137,14 +111,15 @@ Copy them off-device with the evidence bundle. NEVER edit a number.
 
 ## 2. Candidate deployment (D0 NOT RUN OFFLINE)
 
-The validated R5 artifact was built from committed source `e4222ac2` in an
-isolated Fedora 43 `linux/arm64` container (QEMU user emulation). No Phoc,
-wlroots, Mesa, camera ISP, kernel or WebKit rebuild is part of this candidate;
-if any host check says those changed, stop and report a parity defect.
+After exclusive handoff and matched baseline, use a root Bash session.
+Record boot ID, SSH reachability, bridge ActiveState/SubState, shell-chrome
+owner, topbar PID and executable digest off-device. Proceed only for an active
+HTTP bridge and a healthy supervised bar. Leave enablement unchanged.
 
-```sh
-ART=/tmp/nuxel-smoothageddon-r3-userspace-arm64.tar.gz
-EXPECTED=904ccf9c0abd374563079758f858aebfc27dd2df9c83ed70ffef9fb55f9918bf
+```bash
+set -euo pipefail
+ART=/tmp/nuxel-smoothageddon-r7-userspace-arm64.tar.gz
+EXPECTED=aac2c9bd48fdf2f30b5fe359fbff3910bb6a700e9204b25cb247812b1ea7f75f
 printf '%s  %s\n' "$EXPECTED" "$ART" | sha256sum -c -
 STAGE=$(mktemp -d /tmp/smoothageddon-stage.XXXXXX)
 tar -xzf "$ART" -C "$STAGE"
@@ -161,44 +136,74 @@ usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js
 usr/lib/nuxel/nuxel-smooth-sample.py
 "
 
-BK=/var/lib/nuxel/smoothageddon-rollback/$(date -u +%Y%m%dT%H%M%SZ)
-install -d -m 0700 "$BK"
+umask 077
+cd /
+BK=$(mktemp -d /var/lib/nuxel/smooth-r7.XXXXXXXX)
+echo "Rollback directory $BK"
+mkdir "$BK/original" "$BK/absent"
+: > "$BK/before"
+: > "$BK/metadata"
 for rel in $REL_FILES; do
-  if [ -e "/$rel" ]; then
-    install -D -m 0644 "/$rel" "$BK/$rel"
+  test ! -L "$rel"
+  if test -e "$rel"; then
+    test -f "$rel"
+    cp -a --parents "$rel" "$BK/original/"
+    sha256sum "$rel" >> "$BK/before"
+    stat -c '%a %u %g %n' "$rel" >> "$BK/metadata"
   else
-    : > "$BK/$rel.absent"
+    mkdir -p "$BK/absent/$(dirname "$rel")"
+    touch "$BK/absent/$rel"
   fi
 done
-
-# Stage every file beside its target, verify its bytes, then replace atomically.
+(cd "$BK/original" && sha256sum -c "$BK/before")
+printf '%s\n' $REL_FILES > "$BK/targets"
+cat > "$BK/restore" <<'RESTORE'
+set -euo pipefail
+BK=$(dirname "$0")
+cd /
+(cd "$BK/original" && sha256sum -c "$BK/before")
+while read -r rel; do
+  if test -f "$BK/absent/$rel"; then
+    rm -f -- "$rel"
+    test ! -e "$rel"
+  else
+    tmp=$(mktemp "$rel.restore.XXXXXXXX")
+    cp -a "$BK/original/$rel" "$tmp"
+    mv -fT "$tmp" "$rel"
+    stat -c '%a %u %g %n' "$rel"
+  fi
+done < "$BK/targets" | diff -u "$BK/metadata" -
+sha256sum -c "$BK/before"
+RESTORE
+: > "$BK/staged"
+rollback() {
+  trap - EXIT
+  while read -r tmp rel; do rm -f -- "$tmp"; done < "$BK/staged"
+  bash "$BK/restore"
+  exit 1
+}
+trap rollback EXIT
+trap 'exit 1' INT TERM HUP
 for rel in $REL_FILES; do
   case "$rel" in
-    usr/lib/nuxel/nuxel-statusbar|usr/lib/nuxel/nuxel-smooth-sample.py) mode=0755 ;;
+    */nuxel-statusbar|*/nuxel-smooth-sample.py) mode=0755 ;;
     *) mode=0644 ;;
   esac
-  install -D -m "$mode" "$STAGE/files/$rel" "/$rel.new"
-  cmp "$STAGE/files/$rel" "/$rel.new"
+  tmp=$(mktemp "$rel.new.XXXXXXXX")
+  echo "$tmp $rel" >> "$BK/staged"
+  install -m "$mode" "$STAGE/files/$rel" "$tmp"
+  cmp "$STAGE/files/$rel" "$tmp"
 done
-for rel in $REL_FILES; do mv -f "/$rel.new" "/$rel"; done
-
-systemctl restart nuxel-http-bridge.service
-# Restart ONLY the shell-chrome supervisor (it owns nuxel-statusbar):
-pkill -f '/usr/lib/nuxel/nuxel-shell-chrome\.sh' 2>/dev/null || true
-sleep 1
-rm -f /run/nuxel/shell-chrome.owner
-setsid /usr/lib/nuxel/nuxel-shell-chrome.sh >/run/nuxel-shell-chrome.out 2>&1 </dev/null &
-sleep 1
-cat /run/nuxel/shell-chrome.json
+while read -r tmp rel; do mv -fT "$tmp" "$rel"; done < "$BK/staged"
+for rel in $REL_FILES; do cmp "$STAGE/files/$rel" "$rel"; done
+trap - EXIT INT TERM HUP
 ```
 
-**Do NOT restart PipeWire, WirePlumber, `nuxel-audio-session`,
-`nuxel-bridge.service`, radio/telephony units, or reboot for this deployment.**
-Re-run parity checks from §0 and record exact hashes/process identities. The
-seven-file package does not include a camera-provider binary; do not copy or
-restart camera/audio components as part of SMOOTHAGEDDON deployment.
-
----
+Save BK and a verified off-device copy before restarting anything. Restart
+only nuxel-http-bridge.service and send TERM to the verified old statusbar
+child if changed. Allow shell-chrome to respawn it. Verify the new process
+digest, bridge responses, all seven hashes, SSH, UI, GPU and recorded service
+states. On a critical failure use §6 immediately. Never remove supervisor locks.
 
 ## 3. Candidate measurements (AFTER deploy, same sessions as §1)
 
@@ -209,7 +214,7 @@ Repeat §1 exactly with `-candidate-` filenames:
 4. Home/app transitions 20 cycles → `smooth-candidate-transitions.json`
 5. FHD60 (1080p60) software playback → fps/dropped/A-V sync (3 runs)
 6. camera preview/recording → `smooth-candidate-camera.json`
-7. concurrent audio + telephony under GPU load (30 min)
+7. audio routing and Phone health without calls
 8. screen-off/suspend-resume cycles and telemetry
 9. `nuxel-gpu-status --json`, transport logs and 30+ min RSS/PSS/fd sampler
 
@@ -284,7 +289,7 @@ thresholds, not measured results.
 | Camera preview / recording | Preview holds ≥29.4 fps in 30 fps mode (or no worse than M21 baseline in 60 fps mode) with no >100 ms freeze; photo capture saves a real image; video recording completes with audio; privacy refusal still fails closed. |
 | DMA-BUF / zero-copy | Home `dmabuf_commits>0`, `imported_commits==dmabuf_commits`, `shm_commits==0`, `import_failures==0`, `cpu_readbacks==0`; native DECON `failed_commits=0`, `fence_timeouts=0`; camera RAW/DMA-BUF path shows `copy_raw=0` and no upload regression. |
 | MemFd fallback | A non-DMA-BUF consumer receives frames through the labelled MemFd fallback (`camera-gpu: negotiated MemFd-fallback`), descriptors remain bounded, and the path is reported as CPU shared memory—never zero-copy. |
-| Concurrent audio / telephony | Under 30 min of GPU/scroll/video/camera load plus a call and playback: no audible underrun/dropout >50 ms, call remains connected, route readback verified, and no PipeWire/WirePlumber restart is needed. |
+| Concurrent audio / telephony | During playback check for audible dropouts, route readback verified, and no PipeWire/WirePlumber restart is needed. |
 | Suspend/resume / screen-off | 10/10 suspend/resume cycles complete with no stuck `wake_pending`; panel turns off/on and brightness restores; 2 min screen-off shows GPU runtime suspended. |
 | Thermal / battery | No thermal trip/critical throttle; matched-load board/skin temperature ≤ baseline + 5 °C; discharge per hour no worse than baseline + 5%; battery current/voltage/temperature remain within normal operating data. |
 | CPU / GPU utilization | Idle GPU utilization ≤ matched baseline and no continuous wakeups; matched-load CPU utilization no worse by >10%; Home `cpu_readbacks=0` and no unexpected GPU fallback marker. |
@@ -342,20 +347,19 @@ Run with SMOOTHAGEDDON deployed. Record PASS/FAIL + evidence for each.
 - [ ] MFC remains BLOCKED_GUARDED; no new open of `/dev/video7` without firmware guard.
 
 **Telephony / audio (TELEPHONAGEDDON / EARAGEDDON — do not restart audio)**
-- [ ] Concurrent incoming call + audio playback during GPU load (drawer scroll/video + Gallery): ring, answer, mic uplink, earpiece/speaker path, no robotic/silence, end call.
+- [ ] Inspect Phone health and playback routing without placing or answering calls.
 - [ ] Audio playback during GPU load: no underrun/glitch; PipeWire quantum unchanged (48 kHz/1024).
 - [ ] SMS/data still work; VoLTE registration unchanged.
-- [ ] Read-only integration baseline inspected for R5: main `484b4b28`, CAMAGEDDON M22B `2f70e1f1`, BOOTAGEDDON `955a1f12`, USB-C `09b2a11a`, earpiece `3fcca810`, TELEPHONAGEDDON `5ef963e3`; do not merge or restart audio for SMOOTHAGEDDON. USB-C has only an unrelated `kernel/s10plus/build-kernel.sh` merge conflict; the other shared API/packaging hunks auto-merge cleanly in `git merge-tree`.
 - [ ] Do NOT restart `nuxel-audio-session`, PipeWire, WirePlumber, `nuxel-bridge.service` or telephony units as part of SMOOTHAGEDDON.
 
 **Boot / USB / system (BOOTAGEDDON / USBAGEDDON)**
-- [ ] Warm reboot boots to Home; no new boot-critical work added by this mission.
+- [ ] M18B only — warm reboot boots to Home; no new boot-critical work added by this mission.
 - [ ] Cold boot (owner-approved) still reaches Home; no bootloop.
 - [ ] USB: connect/disconnect — no telephony/USB detachment regression; status indicator correct.
 - [ ] `systemctl --failed` empty; no restart loop in `nuxel-wayland`, `nuxel-wl-fb`, `nuxel-bridge`.
 
 **Long-run stability**
-- [ ] 30+ min mixed load (scroll + video + camera + calls): RSS/PSS of `phoc`, `nuxel-pwa-host`, `WebKitWebProcess`, `nuxel-http-bridge` stable; fd counts stable (no leak); DMA-BUF/memfd fd classes bounded; statusbar shm allocations do not grow on static intervals.
+- [ ] 30+ min mixed load (scroll + video + camera): RSS/PSS of `phoc`, `nuxel-pwa-host`, `WebKitWebProcess`, `nuxel-http-bridge` stable; fd counts stable (no leak); DMA-BUF/memfd fd classes bounded; statusbar shm allocations do not grow on static intervals.
 - [ ] Thermal stays within the normal band; battery capacity/current/voltage/temperature and discharge per hour recorded; no thermal throttling panic.
 - [ ] Suspend/resume ×10 and screen-off ×10: still healthy; wake/present evidence clean.
 
@@ -368,47 +372,12 @@ Run with SMOOTHAGEDDON deployed. Record PASS/FAIL + evidence for each.
 
 ## 6. Rollback
 
-```sh
-BK=/var/lib/nuxel/smoothageddon-rollback/REPLACE_WITH_TIMESTAMP
-REL_FILES="
-usr/lib/nuxel/nuxel-statusbar
-usr/lib/nuxel/nuxel-bridge/pwa_store.py
-usr/lib/nuxel/nuxel-bridge/api.py
-usr/lib/nuxel/nuxel-bridge/bridge.py
-usr/lib/nuxel/nuxel-bridge/media_store.py
-usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js
-usr/lib/nuxel/nuxel-smooth-sample.py
-"
-
-# Restore each pre-existing file atomically; remove files that did not exist
-# before this deployment (marked by the *.absent file created in §2).
-for rel in $REL_FILES; do
-  case "$rel" in
-    usr/lib/nuxel/nuxel-statusbar|usr/lib/nuxel/nuxel-smooth-sample.py) mode=0755 ;;
-    *) mode=0644 ;;
-  esac
-  if [ -e "$BK/$rel" ]; then
-    install -D -m "$mode" "$BK/$rel" "/$rel.rollback"
-    mv -f "/$rel.rollback" "/$rel"
-  else
-    rm -f "/$rel"
-  fi
-done
-
-systemctl restart nuxel-http-bridge.service
-pkill -f '/usr/lib/nuxel/nuxel-shell-chrome\.sh' 2>/dev/null || true
-sleep 1
-rm -f /run/nuxel/shell-chrome.owner
-setsid /usr/lib/nuxel/nuxel-shell-chrome.sh >/run/nuxel-shell-chrome.out 2>&1 </dev/null &
-```
-
-Optional disposable cache cleanup: remove `*.still.jpg` under
-`/var/cache/nuxel/thumbnails`; waveform cache is memory-only and clears on
-`nuxel-http-bridge` restart. `nuxel-smooth-sample.py` is inert and may remain if
-it was not present at baseline. Verify `nuxel-gpu-status --json`, restored file
-hashes and services. Because R5 requires **NO kernel change**, rollback is
-userspace-only — no partition, boot image, TWRP or kernel flash is involved.
-Never restart audio/telephony during restore.
+Run `bash "$BK/restore"` as root using the recorded absolute directory.
+The script verifies backups, restores by sibling rename, removes originally
+absent files and checks hashes and numeric ownership/modes. If interrupted,
+repeat from the same backup. Restore the recorded active bridge and supervised
+bar as in §2, then compare service state, SSH, UI and GPU with baseline.
+Preserve the backup and evidence for M18B.
 
 ## 7. Report back
 

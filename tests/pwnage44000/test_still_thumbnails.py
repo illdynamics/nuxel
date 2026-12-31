@@ -75,7 +75,7 @@ if not ffmpeg:
     print('SKIP no host ffmpeg to synthesise a real still; static checks only')
 else:
     with tempfile.TemporaryDirectory() as td:
-        td = Path(td)
+        td = Path(td).resolve()  # Match thumbnail_root through symlinked temp directories.
         media = td / 'files' / 'Gallery'
         media.mkdir(parents=True)
         # 1600x1200 PNG via ffmpeg testsrc; the real decoder must downscale it.

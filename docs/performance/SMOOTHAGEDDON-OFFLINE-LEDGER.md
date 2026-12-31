@@ -1,5 +1,48 @@
 # SMOOTHAGEDDON — Offline Engineering Ledger
 
+## R7 acceptance · 2026-12-31
+
+**Hold deployment and merge.** Exclusive handset ownership is pending. No R7
+device access, rollback snapshot, installation or service change. M18B owns
+reboot and final persistence. No calls, shared audio restarts or boot changes.
+
+* Main reconciliation PASS. Source `e39f10e48ee1a811331ab8226d7f18e3f45c3af4` includes
+  main `ddeb94cf6bb04c70985580bbf3c76eb36db51a3a`. The bridge retains main's
+  non-media routes. The launcher retains hotspot support and the retired Edge
+  tile stays absent. The GPU session copy matches canonical and its checksums.
+* Package PASS. Local `build/out/smoothageddon-arm64/r7/nuxel-smoothageddon-r7-userspace-arm64.tar.gz`
+  (216054 bytes, v0.9.92-beta) has SHA-256 `aac2c9bd48fdf2f30b5fe359fbff3910bb6a700e9204b25cb247812b1ea7f75f`.
+  Manifest SHA-256 `84f9c372602c05592ad1e5ed321a67889f32b353a2d19baa2c2114b74a9f90b5`.
+  R6 temporary Git snapshot `797ef468515f393b20ad7dc360bd18e2d5af025a`
+  recorded a stale v0.9.90-beta environment label. The compiler does not
+  consume that label. C source, both protocol XMLs, build script and six staged
+  text files matched the merged checkout byte for byte. Fedora 43 GCC 15.3.1
+  ELF64 AArch64 build ID `1d59d70a05d05346295caeea07a660f8d54029a5`
+  matches the recovered build evidence by binary digest. R6 ldd and required
+  symbols passed. All seven extracted hashes and manifest verified.
+* Runtime BLOCKED. R6 sway failed with Operation not permitted. Historical R5
+  headless evidence for the same binary is separate from native R7 acceptance.
+  Never run the fixture smoke on the phone because it overwrites /run state.
+* R6 sampler, waveform, lookup/range and packaging checks each reported zero
+  failures. R7 camera bridge, media store, Edge contract, still thumbnails
+  and 353 rootfs input checks passed. The thumbnail test now resolves the
+  macOS temporary directory alias. The ISP test checks the 16 PipeWire slots
+  separately from the reserved MemFd slot. See PR #146 for final Linux CI.
+* Rollback rehearsal PASS in a disposable tree with GNU tools, including
+  failure after one replacement, prior mode 0711 and a missing sampler.
+  Live rollback and persistence installation BLOCKED.
+* NOT MEASURED on device for UI, Gallery, idle/dynamic bar, five cameras,
+  transport, buffer recovery, playback, suspend, audio and Phone. Baseline /
+  candidate are `null / null` for frame p95, gaps, fences, CPU, GPU, PSS,
+  FD counts, brightness, thermals and cache hits. No matched workload or
+  comparison. No zero-copy or performance claim. Investigate repeatable
+  >10% p95 or memory regressions. MFC, FIMG2D, WebKit and Flatpak remain deferred.
+
+[R7 payload hashes and rollback](SMOOTHAGEDDON-PHYSICAL-FINISHER.md)
+
+## Historical offline checkpoints
+
+
 **Mission:** OPERATION SMOOTHAGEDDON — system-wide graphics, rendering,
 shared-memory and buffer-transport optimisation for a smooth Nuxel daily driver.
 **Target:** Samsung Galaxy S10+ SM-G975F / beyond2lte / Exynos 9820 / Mali-G76 /
