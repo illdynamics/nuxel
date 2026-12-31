@@ -1,0 +1,11 @@
+
+  WARNING: Symbol version dump ./Module.symvers
+           is missing; modules will have no dependencies and modversions.
+
+  CC [M]  drivers/media/platform/s10-camera-v4l2/s5k-cis.o
+  Building modules, stage 2.
+  MODPOST 4 modules
+/bin/sh: scripts/mod/modpost: No such file or directory
+make[2]: *** [__modpost] Error 127
+make[1]: *** [modules] Error 2
+make: *** [sub-make] Error 2

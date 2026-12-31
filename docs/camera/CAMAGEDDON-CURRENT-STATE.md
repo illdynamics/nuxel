@@ -1,6 +1,8 @@
 # CAMAGEDDON — Authoritative Current State (single source of truth)
 
-**Last updated: 2026-12-29 (M22B R11 completion checkpoint).**
+**2026-12-31 · [M23B R14](mission23b-r14-final-acceptance.md) passed all six non-power gates.** M18B power qualification remains pending. M12 is deferred.
+
+### Historical M22B R11 checkpoint
 
 The M22B physical qualification is **complete on the preserved corrected R9D
 kernel** (`4.14.253-g73727632c863-dirty #2`, boot ID `cbfbe345-e691-4050-bc43-3ca294fb8821`,
@@ -110,3 +112,80 @@ active and logged five-second idle STREAMOFF. No test lease, reboot or flash;
 ## M22B R6 checkpoint — 2026-12-28
 
 See [R6 delta ledger](mission22b-r6-delta-ledger.md). The MemFd 30 FPS guard is in the production ISP capture loop and remains active. R6 added CPU demosaic timing, compiled the ISP natively, and installed binary SHA-256 `216c862dcedbfb86b9642f051d86099e5b67da03bbc801206ae222c2bca52e75` with the prior binary backed up on the handset. The first two probe setups were rejected by the normal provider lease and the read-only `rear_main_60=N` gate. A guarded CIS-before-CSIS reload then ran a video-only 65-second probe: 3,900 source frames (~60.11 FPS), 1,948 processed (30.0 FPS), 1,947 PipeWire queued and 1,923 encoded (~29.66 FPS). CPU demosaic averaged 21.253 ms/frame before RAW and publication copies; three source gaps were counted. The provider was restored, both high-load gates remain `N`, and idle STREAMOFF was logged. Five post-reload 30-frame baseline regressions passed with zero steady gaps or DMA/receiver errors. No R6 high-FPS, application, or A/V recording qualification is claimed.
+
+---
+
+## Mission 24A (ONYX R2) — offline complete, physical pending M24B
+
+- Branch `cs/pwn-cam-m24` from pinned base `0d54e03c`; batches c2db1f14 →
+  fc127f3a → 2e7efcb1 → 406174b0 → 48f3a996 → batch-6 docs/packaging.
+- Shared capability model schema v2 (71 modes across five sensors) is now the single
+  authoritative runtime inventory for native provider, GTK Camera, PWA Camera and
+  the trusted bridge; preference contract schema v1 shared by all surfaces.
+- Transactional mode switching: 17 boundaries with deterministic rollback, fault
+  injection verified at every boundary; max-still capture restores preview.
+- Seven profiles resolve dynamically; owner-pinned rear-ultrawide 3P9-A10
+  (2304×1728, native readout 60.04 fps) preserved as the everyday configuration.
+- Three independent mirror controls × five cameras; Gallery branding enforced
+  (Open Gallery), org.nuxel.Photos internal identity preserved.
+- Ten §39 special-purpose MODE_ENUM rows implemented in s5k-cis.c and cross-compiled
+  cleanly; .ko packaging pending M24B Linux CI. All physical qualification pending.
+- Status: MISSION_24A_OFFLINE_PASS. Details: mission24a-offline-checkpoint.md,
+  mission24a-offline-gates.json, mission24b-physical-handover.md.
+
+---
+
+## M23A R3 append (offline finisher, 2026-12-29)
+
+M23A R3 certified all 8 offline gates: `nuxel-isp` linked as genuine
+AArch64 ELF (`36614ec7…`, 68832 B); orientation test rewritten without
+vacuous assertions and mutation-verified; install certification done in a
+fresh temp root (two install defects fixed); reference runtime DTBO built
+(S-Boot still requires live-tree M23B). Details:
+`docs/camera/mission23a-r3-checkpoint.md`,
+`docs/camera/mission23a-r3-build-manifest.md`. Handset access 0;
+`PHYSICAL_TESTS_RUN=0`; M23B remains NOT RUN.
+
+
+## M23B R7 · 2026-12-30 · incomplete
+
+Build #2 verified loaded. R6 endurance retained. R7 has partial physical
+privacy evidence. Production GUI locked, browser video unqualified. M18B
+integration remains blocked.
+See the [R7 checkpoint and gate matrix](mission23b-r7-checkpoint.md).
+
+## M23B R8 · 2026-12-30 · incomplete
+
+Six groups open. Snapshot recovery and concurrent revocation observed. Camera Web needs graphical retest after HTTP repair. No browser certification.
+See the [R8 acceptance matrix](mission23b-r8-final-acceptance.md).
+
+## M23B R10 · 2026-12-30 · incomplete
+
+Entry verification on boot C confirmed branch/HEAD parity, runtime hashes,
+original permissions, provider idle and clean STREAMOFF. R10 closed no gate:
+the GitHub Actions incident still had Firefox 52828975942 and COSMIC
+52833503178 queued, and the handset's own 300 s idle timeout powered the
+display off at 23:34 CET (`IDLE_SCREEN_OFF`), locking the session behind a
+physical power press and normal owner unlock. COSMIC c6484af8 was re-staged
+and hash-verified at `/root/m23b-r10/`. No candidate installed, no reboot.
+Five gate groups remain open. See
+[R10 acceptance matrix](mission23b-r10-final-acceptance.md) and
+[R10 evidence](evidence/m23b-r10/README.md).
+
+## M23B R9 · 2026-12-30 · incomplete
+
+Privacy passed on the tested paths. All five sensors streamed through GTK.
+Camera Web f8da3bca saved photos on both front sensors with independent
+preview and photo mirroring. Absolute geometry, COSMIC recovery, Firefox,
+Chrome and the affected regressions keep five groups open. C 23:03 verified
+14 installed files, original permissions, front_main idle and STREAMOFF.
+No integration handover.
+See the [R9 acceptance matrix](mission23b-r9-final-acceptance.md).
+
+## M23B R14 · 2026-12-31
+
+G5 and G6 passed. All six M23B non-power gates are closed. M18B power
+qualification remains pending and M12 artistic calibration stays deferred.
+
+See the [R14 acceptance matrix](mission23b-r14-final-acceptance.md) and
+[physical handover](mission23b-physical-handover.md#m23b-r14--2026-12-31).

@@ -97,9 +97,8 @@ def run(argv, timeout=25.0):
 def _default_uplink() -> str:
     """The interface carrying the real IPv4 default route.
 
-    This must never be the AP vif (wlan1) nor a tether gadget: masquerading AP
-    traffic onto the AP itself is a no-op loop.  A secondary Wi-Fi vif on the
-    same phy has no default route, so the first non-gadget device wins.
+    A USB gadget with only a management subnet has no default route.
+    A reverse tether with a default route is a valid Internet uplink.
     """
     out = run(["/usr/sbin/ip", "-4", "route", "show", "default"]).stdout
     for line in out.splitlines():
@@ -108,8 +107,6 @@ def _default_uplink() -> str:
             continue
         dev = parts[parts.index("dev") + 1]
         if not IFACE_RE.fullmatch(dev) or dev in ("lo", "wlan1", "p2p0"):
-            continue
-        if dev.startswith(("usb", "ncm", "rndis")):
             continue
         if os.path.exists("/sys/class/net/" + dev):
             return dev
@@ -222,35 +219,14 @@ def _ap_capable_interface(requested: str | None) -> tuple[str, str]:
     if requested and not IFACE_RE.match(requested):
         return "", "invalid interface name"
 
-    # Find a real station vif to derive the phy from, preferring wlan0.
-    station = ""
-    for candidate in ("wlan0", "wlan1"):
-        if candidate != requested and os.path.isdir("/sys/class/net/" + candidate):
-            if _phy_name(candidate):
-                station = candidate
-                break
-    if not station:
-        # Fall back to any interface with a phy (including the requested one).
-        for candidate in sorted(os.listdir("/sys/class/net")):
-            if _phy_name(candidate):
-                station = candidate
-                break
-    # A caller that explicitly names an interface (a recovery re-arming the
-    # already-known AP vif) must not fail just because the station vif has
-    # momentarily disappeared: derive the phy from the numbered AP vif itself.
-    phy = ""
-    if requested and os.path.isdir("/sys/class/net/" + requested):
-        phy = _phy_name(requested)
-    if not station and not phy:
-        return "", "no Wi-Fi phy present"
-
-    phy = phy or _phy_name(station)
-    base = _station_mac(phy) or pathlib_read("/sys/class/net/%s/address" % station)
-
-    if not requested:
-        requested = "wlan1" if station != "wlan1" else "wlan0"
-    if requested == station:
+    requested = requested or APP_CLOAK
+    if requested == "wlan0":
         return "", "AP interface must be a secondary vif"
+    source = requested if os.path.isdir("/sys/class/net/" + requested) else "wlan0"
+    if not os.path.isdir("/sys/class/net/" + source):
+        return "", "no Wi-Fi phy present"
+    phy = _phy_name(source)
+    base = _station_mac(phy) or pathlib_read("/sys/class/net/%s/address" % source)
 
     # Use the existing vif as-is; never delete it (hostapd switches managed->AP).
     if not os.path.isdir("/sys/class/net/" + requested):
@@ -843,57 +819,12 @@ def _kill_strays(marker: str, exe: str) -> None:
                 pass
 
 
-def _station_operational() -> bool:
-    """True when the phy still carries a *connected* station vif.
-
-    On the vendor ``dhd`` driver the AP vif (wlan1) and the station (wlan0)
-    share one chip.  Deleting a live vif while a station is operational wedges
-    the driver's ifindex map ("Cannot find ifidx ... set to 0", "-527") and
-    forces a full dongle reset that drops every associated client AND the
-    owner's own upstream link.  So teardown must never delete the vif in that
-    state: it only releases the AP on it (hostapd already left it managed).
-    """
-    for vif in ("wlan0", "wlan1"):
-        try:
-            if os.path.isdir("/sys/class/net/" + vif) and _iface_running(vif):
-                link = run(["/usr/sbin/iw", "dev", vif, "link"], timeout=4).stdout or ""
-                if "Connected to" in link:
-                    return True
-        except OSError:
-            continue
-    return False
-
-
 def _release_ap_vif(iface: str) -> None:
-    """Release the AP vif without ever resetting the shared phy.
-
-    Deleting a live vif is the single most destructive call this helper can
-    make on this driver: it returns -527 and crashes the firmware (0x8007),
-    which resets the whole radio.  hostapd's own exit already returns the vif
-    to managed; a deleted vif is also no better than a stale one, because the
-    driver re-registers it at the same index on the next start.  So:
-      * never ``iw dev <ap> del`` while a station is operational;
-      * otherwise delete it only if it is already down, and treat the
-        ``-527``/"Unknown error" result as benign (the vif is gone/reused).
-    The address is flushed only when the vif is down, so flushing a live AP
-    cannot take the owner's station down with it.
-    """
-    if not iface or not IFACE_RE.match(iface) or not os.path.isdir("/sys/class/net/" + iface):
+    """Retire only our AP address and link, never delete the shared-phy vif."""
+    if iface != "wlan1" or not os.path.isdir("/sys/class/net/wlan1"):
         return
-    try:
-        running = _iface_running(iface)
-    except OSError:
-        running = False
-    if running or _station_operational():
-        # Do NOT delete: hostapd has already returned the vif to managed and a
-        # delete here resets the phy.  Leave it for the next start to reuse.
-        return
-    proc = run(["/usr/sbin/iw", "dev", iface, "del"], timeout=5)
-    if proc.returncode not in (0,) and "-527" not in (proc.stderr or "") \
-            and "Unknown error" not in (proc.stderr or ""):
-        log("ap vif release on %s returned rc=%d" % (iface, proc.returncode))
-    if os.path.exists("/sys/class/net/" + iface) and not _iface_running(iface):
-        run(["/usr/sbin/ip", "addr", "flush", "dev", iface], timeout=RTNL_TIMEOUT)
+    run(["/usr/sbin/ip", "addr", "del", AP_CIDR, "dev", iface], timeout=RTNL_TIMEOUT)
+    _link_down(iface)
 
 
 def stop(quiet: bool = False, persist: bool = True) -> dict:
@@ -910,7 +841,8 @@ def stop(quiet: bool = False, persist: bool = True) -> dict:
             iface = (json.load(f) or {}).get("interface") or ""
     except (OSError, ValueError):
         pass
-    _release_ap_vif(iface or APP_CLOAK)
+    if iface:
+        _release_ap_vif(iface)
     try:
         os.replace(STATE, STATE + ".off")
     except OSError:
@@ -924,7 +856,7 @@ def stop(quiet: bool = False, persist: bool = True) -> dict:
     if persist:
         write_boot_preference(False)
         set_boot_enabled(False)
-    return {"success": True, "enabled": not persist, "state": "off"}
+    return {"success": True, "enabled": False, "state": "off"}
 
 
 def _clear_ctrl_socket(iface: str) -> None:
@@ -987,10 +919,9 @@ def _count_stations(iface: str) -> int:
     if not iface or not IFACE_RE.match(iface) or not os.path.isdir("/sys/class/net/" + iface):
         return 0
     # Authoritative passive source: nl80211 station dump (no ctrl socket).
-    dump = run(["/usr/sbin/iw", "dev", iface, "station", "dump"], timeout=4).stdout or ""
-    sta = sum(1 for line in dump.splitlines() if line.startswith("Station "))
-    if sta:
-        return sta
+    dump = run(["/usr/sbin/iw", "dev", iface, "station", "dump"], timeout=4)
+    if dump.returncode == 0:
+        return sum(1 for line in dump.stdout.splitlines() if line.startswith("Station "))
     # Fallback: validated neighbours on the AP subnet (kernel ARP cache only).
     prefix = AP_ADDRESS.rsplit(".", 1)[0] + "."
     seen = set()
@@ -1259,11 +1190,7 @@ def status() -> dict:
     dhcp_pid = _read_pid(RUN + "/dnsmasq.pid")
     daemons_up = bool(_alive(ap_pid) and _alive(dhcp_pid))
     doc = {"schema_version": 1, "supported": shutil.which("hostapd") is not None,
-           # "enabled" == both daemons are running (or neither is): "the AP is
-           # installed and supposed to be up".  The kernel/vif operational check
-           # is "link_up"; conflating the two let the watchdog treat a downed AP
-           # as "not running" and skip the ambiguity confirmation.
-           "enabled": daemons_up or not (ap_pid or dhcp_pid),
+           "enabled": daemons_up,
            "daemons_up": daemons_up,
            "hostapd_pid": ap_pid if _alive(ap_pid) else None,
            "dnsmasq_pid": dhcp_pid if _alive(dhcp_pid) else None,
@@ -1301,7 +1228,9 @@ def status() -> dict:
         doc["nat_rules_present"] = _nat_installed(iface)
         cur = _default_uplink()
         doc["uplink_available"] = bool(cur)
-        doc["uplink"] = cur or doc.get("uplink", "")
+        doc["nat_applied"] = bool(cur and doc["nat_rules_present"])
+        doc["configured_uplink"] = doc["uplink"]
+        doc["uplink"] = cur
     else:
         doc["nat_rules_present"] = False
         doc["uplink_available"] = False
@@ -1375,13 +1304,17 @@ def start(ssid: str, password: str, interface: str | None = None,
     # soft-blocked (the Wi-Fi quick toggle may be OFF while the hotspot is ON -
     # the two are independent by requirement).  This only touches Wireless LAN
     # and never NetworkManager's station policy.
+    # Migrate an OFF preference saved by the old global Wi-Fi switch.
+    # Otherwise unblocking the shared radio can autoconnect the station.
+    if run(["nmcli", "radio", "wifi"]).stdout.strip() == "disabled":
+        result = set_station(False)
+        if not result["success"]:
+            return result
     rf_ok, rf_why = _ensure_wifi_unblocked()
     if not rf_ok:
         return {"success": False, "error": rf_why, "error_code": "RFKILL_BLOCKED"}
     # Idempotency cleanup (kills stray daemons, clears NAT, releases a stale
-    # AP vif) BEFORE we resolve the AP vif.  stop() no longer deletes the vif
-    # while a station is operational; it only releases it when that is safe,
-    # so this can never reset the shared phy on a healthy linked station.
+    # AP vif) BEFORE we resolve the AP vif. Preserve the static wlan1 device.
     stop(quiet=True, persist=False)
     # Never take the owner's connected station interface away.
     ap, reason = _ap_capable_interface(interface)
@@ -1477,7 +1410,7 @@ def start(ssid: str, password: str, interface: str | None = None,
         json.dump(doc, f)
     os.replace(tmp, STATE)
     out = status()
-    if out.get("enabled"):
+    if out.get("link_up"):
         # Persist the owner's "on" choice in two places: the durable marker
         # the watchdog/unit use to re-arm after a reboot or phy reset, and the
         # systemd unit's enabled state so the AP is started at boot (the
@@ -1490,7 +1423,7 @@ def start(ssid: str, password: str, interface: str | None = None,
         # used to leave Wi-Fi silently enabled) nor OFF (that would tear down
         # wlan0 and the AP).  rfkill's WLAN soft block is lifted because the
         # AP radio is shared; NM's station policy is not touched.
-    out["success"] = bool(out.get("enabled"))
+    out["success"] = bool(out.get("link_up"))
     if ok and not _uplink_dns_ok():
         out["dhcp_dns_warning"] = ("upstream DNS does not resolve; clients will "
                                    "get an address but no Internet DNS")
@@ -1555,7 +1488,7 @@ def ensure(ssid: str, password: str, interface: str | None = None) -> dict:
     if ap_alive:
         # The AP and both daemons are up: this is the normal state.  Only the
         # scoped rules may need to move; never restart the daemons for that.
-        if uplink and not obs["nat_present"]:
+        if uplink and (not obs["nat_present"] or uplink != st.get("configured_uplink", st.get("uplink"))):
             action = "renat"
             ok, why = apply_nat(ap, uplink)
             if ok:
@@ -1565,14 +1498,10 @@ def ensure(ssid: str, password: str, interface: str | None = None) -> dict:
                 _record_failure("NAT_FAILED", why)
                 log("NAT reconciliation failed: %s" % why)
             st = status()
-        elif not uplink and (st.get("uplink") or st.get("nat_applied")):
+        elif not uplink and (st.get("configured_uplink") or st.get("uplink") or st.get("nat_applied")):
             # Keep the local AP and leases alive through an upstream outage.
             log("uplink unavailable; preserving local AP and DHCP")
             update_state(uplink="", nat=False, nat_error="no IPv4 default route")
-            st = status()
-        elif uplink and uplink != st.get("uplink"):
-            action = "renat"
-            update_state(uplink=uplink, nat=True)
             st = status()
         # Any healthy observation clears the failure streak.
         if (not uplink or obs["nat_present"] or _nat_installed(ap)) and heal:
@@ -1742,9 +1671,37 @@ def read_persisted_credentials() -> tuple[str, str]:
     return ssid, password
 
 
+def set_station(enabled: bool) -> dict:
+    """Persist station ownership before NM autoconnect can run at boot."""
+    policy = "/etc/NetworkManager/conf.d/95-nuxel-station.conf"
+    def checked(*argv):
+        proc = run(list(argv), timeout=10)
+        if proc.returncode:
+            raise RuntimeError(proc.stderr.strip() or " ".join(argv) + " failed")
+
+    try:
+        if enabled:
+            if os.path.exists(policy):
+                os.unlink(policy)
+                checked("nmcli", "general", "reload", "conf")
+            checked("nmcli", "radio", "wifi", "on")
+            checked("nmcli", "device", "set", "wlan0", "managed", "yes", "autoconnect", "yes")
+        else:
+            checked("nmcli", "device", "set", "wlan0", "managed", "no")
+            checked("/usr/sbin/ip", "link", "set", "wlan0", "down")
+            _write_private(policy, "[device-nuxel-station]\nmatch-device=interface-name:wlan0\nmanaged=0\n", 0o644)
+        managed = run(["nmcli", "-g", "GENERAL.NM-MANAGED", "device", "show", "wlan0"])
+        if managed.returncode or managed.stdout.strip() != ("yes" if enabled else "no"):
+            raise RuntimeError("NetworkManager did not confirm station ownership")
+        return {"success": True, "wifi_enabled": enabled}
+    except (OSError, RuntimeError) as exc:
+        return {"success": False, "error": str(exc)}
+
+
 def main(argv) -> int:
     ap = argparse.ArgumentParser(prog="nuxel-hotspot")
-    ap.add_argument("verb", choices=("start", "stop", "status", "ensure"))
+    ap.add_argument("verb", choices=("start", "stop", "status", "ensure", "station-on", "station-off"))
+    ap.add_argument("--credentials-stdin", action="store_true")
     ap.add_argument("--ssid", default="")
     # --transient makes `stop` release the AP without persisting "off" for
     # boot.  systemd's ExecStop uses it so a shutdown/reboot never disables
@@ -1759,6 +1716,8 @@ def main(argv) -> int:
     if os.geteuid() != 0:
         print(json.dumps({"success": False, "error": "root required"}))
         return 1
+    if ns.verb == "start" and ns.credentials_stdin:
+        ns.ssid, ns.password = json.load(sys.stdin)
     if ns.verb in ("start", "ensure") and (not ns.password or not ns.ssid):
         p_ssid, p_pass = read_persisted_credentials()
         ns.ssid = ns.ssid or p_ssid or DEFAULT_SSID
@@ -1777,7 +1736,9 @@ def main(argv) -> int:
             except BlockingIOError:
                 res = {"success": True, "action": "busy", "state": "unknown"}
             else:
-                if ns.verb == "start":
+                if ns.verb in ("station-on", "station-off"):
+                    res = set_station(ns.verb == "station-on")
+                elif ns.verb == "start":
                     res = start(ns.ssid, ns.password, ns.interface)
                 elif ns.verb == "stop":
                     res = stop(persist=not ns.transient)

@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import struct
 import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -29,6 +30,18 @@ class Runtime(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
+
+    def test_runtime_terminates_and_reaps_capture_before_release(self):
+        # A real child notifies its parent when ready. No camera device opens.
+        with tempfile.TemporaryFile() as lease:
+            code = ("import os, signal, time; "
+                    "os.write(%d, str(os.getpid()).encode()); "
+                    "os.kill(os.getppid(), signal.SIGTERM); time.sleep(8)") % lease.fileno()
+            rc = runtime.run_capture([sys.executable, "-c", code], lease)
+            self.assertEqual(rc, -15)
+            lease.seek(0)
+            with self.assertRaises(ProcessLookupError):
+                os.kill(int(lease.read()), 0)
 
     def test_shared_receiver_active_peer_survives_unbind(self):
         driver = ROOT / 'drivers/s10-camera-v4l2'

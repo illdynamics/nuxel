@@ -1,0 +1,47 @@
+{
+  "mode": "dry_run",
+  "synthetic": false,
+  "device_records_used_for_acceptance": false,
+  "handset_accesses": 0,
+  "physical_tests_run": 0,
+  "gates": [
+    {
+      "gate": "front_front_switches",
+      "status": "DRY_RUN",
+      "required": 50,
+      "planned": 0,
+      "requirement": "alternate front_main <-> front_aux; require verified frame after each direction"
+    },
+    {
+      "gate": "front_rear_switches",
+      "status": "DRY_RUN",
+      "required": 50,
+      "planned": 0,
+      "requirement": "front_aux <-> each rear_main/rear_wide/rear_tele in both directions"
+    },
+    {
+      "gate": "preview_cycles",
+      "status": "DRY_RUN",
+      "required": 20,
+      "planned": 0,
+      "requirement": "verified first frame then clean release, no retained owner"
+    },
+    {
+      "gate": "genuine_aux_photos",
+      "status": "DRY_RUN",
+      "required": 20,
+      "planned": 0,
+      "requirement": "fresh physical samples, count pixel identity rather than retries"
+    },
+    {
+      "gate": "front_wide_recording",
+      "status": "DRY_RUN",
+      "required": 1,
+      "planned": 0,
+      "requirement": "single continuous >=600 s; 4HA-A00 native ~24 fps, natural microphone, no concatenation"
+    }
+  ],
+  "exclusive_use_required": true,
+  "scene": "printed asymmetric target at marked handset position; fixed exposure tolerance; natural ambient microphone",
+  "recording": "single continuous >=600s; no concatenation; assertion rejects mock or stale frames"
+}

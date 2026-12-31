@@ -6,6 +6,7 @@
 #   1. nuxel_camera_provider.py -> /usr/libexec/nuxel/nuxel_camera_provider.py
 #   2. nuxel-camera-provider.service -> /etc/systemd/system/
 #   3. polkit rule -> /etc/polkit-1/rules.d/50-nuxel-camera-provider.rules
+#   4. shared capability model (schema v2) -> /usr/share/nuxel/camera/
 #
 # Idempotent and reversible (backups are timestamped alongside each replaced
 # file).  Does NOT start the service (the camera portal impl starts it on an
@@ -26,6 +27,31 @@ backup() {
 # Provider script
 backup "$DEST_BIN"
 install -Dm0755 "$SRC_DIR/nuxel_camera_provider.py" "$DEST_BIN"
+# Shared Python runtime dependencies of the installed provider/GTK/switch
+# (previously only hand-installed by deployment tooling).  No source-tree
+# imports are allowed after install.
+for module in nuxel_camera_caps.py nuxel_camera_prefs.py nuxel_camera_switch.py; do
+    src="$SRC_DIR/$module"
+    [ -f "$src" ] || src="$SRC_DIR/../nuxel-camera-native/$module"
+    [ -f "$src" ] || { echo "missing camera runtime helper $module" >&2; exit 1; }
+    backup "/usr/libexec/nuxel/$module"
+    install -Dm0755 "$src" "/usr/libexec/nuxel/$module"
+done
+# Native GTK camera application.  Registered production path is
+# /usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py (app-registry.json);
+# the helper modules it imports live in the same directory.
+DEST_NATIVE_DIR="/usr/lib/nuxel/nuxel-camera-native"
+NATIVE_SRC="$SRC_DIR/../nuxel-camera-native/nuxel_camera_native.py"
+if [ -f "$NATIVE_SRC" ]; then
+    backup "$DEST_NATIVE_DIR/nuxel_camera_native.py"
+    install -Dm0755 "$NATIVE_SRC" "$DEST_NATIVE_DIR/nuxel_camera_native.py"
+    for helper in nuxel_camera_caps.py nuxel_camera_prefs.py nuxel_camera_switch.py; do
+        hsrc="$SRC_DIR/../nuxel-camera-native/$helper"
+        [ -f "$hsrc" ] || hsrc="$SRC_DIR/$helper"
+        backup "$DEST_NATIVE_DIR/$helper"
+        install -Dm0755 "$hsrc" "$DEST_NATIVE_DIR/$helper"
+    done
+fi
 
 # Native calibrated GStreamer ISP plugins (built against the target's
 # GStreamer headers; skipped with a clear message if gcc/pkg-config absent).
@@ -54,6 +80,18 @@ if [ -f "$GST_SRC_DIR/m12-calibration.json" ]; then
     backup /etc/nuxel/camera/m12-calibration.json
     install -m 0600 "$GST_SRC_DIR/m12-calibration.json" /etc/nuxel/camera/m12-calibration.json
 fi
+# Mission 24A: the one authoritative capability model (schema v2) serving GTK,
+# PWA and the bridge. World-readable; loaders also accept the live-deploy
+# /etc/nuxel/camera location (nuxel-deploy-live.py mapping).
+MODEL_SRC="$SRC_DIR/../../configs/nuxel/camera/capability-model.json"
+if [ -f "$MODEL_SRC" ]; then
+    mkdir -p /usr/share/nuxel/camera
+    backup /usr/share/nuxel/camera/capability-model.json
+    install -m 0644 "$MODEL_SRC" /usr/share/nuxel/camera/capability-model.json
+else
+    echo "nuxel camera provider: capability model not staged at $MODEL_SRC (skipped)" >&2
+fi
+
 # Per-sensor calibration profiles (qualification metadata for all five eyes).
 if [ -d "$GST_SRC_DIR/calibration" ]; then
     mkdir -p /etc/nuxel/camera/calibration
@@ -107,7 +145,19 @@ build_isp() {
         $pwlib $(pkg-config --libs libcrypto) $glflags -lm
 }
 ISP_BIN="/usr/libexec/nuxel/nuxel-isp"
-if command -v gcc >/dev/null 2>&1 && pkg-config --exists libcrypto 2>/dev/null && find_pw_include >/dev/null; then
+# A verified prebuilt target binary may be supplied as NUXEL_ISP_PREBUILT (an
+# ARM64 Linux ELF64 executable).  This is the deterministic path for offline
+# deliverable builds where the target sysroot lacks PipeWire/EGL development
+# headers; the staged binary is checked before installation.
+if [ -n "${NUXEL_ISP_PREBUILT:-}" ]; then
+    if [ ! -x "$NUXEL_ISP_PREBUILT" ] || ! head -c 4 "$NUXEL_ISP_PREBUILT" | grep -q "$(printf '\177ELF')"; then
+        echo "NUXEL_ISP_PREBUILT is not an executable ELF file: $NUXEL_ISP_PREBUILT" >&2
+        exit 1
+    fi
+    backup "$ISP_BIN"
+    install -Dm0755 "$NUXEL_ISP_PREBUILT" "$ISP_BIN"
+    echo "nuxel-isp installed from prebuilt ELF ($(readelf -h "$ISP_BIN" 2>/dev/null | awk -F: '/Machine/{gsub(/^ +/,"",$2);print $2}'))"
+elif command -v gcc >/dev/null 2>&1 && pkg-config --exists libcrypto 2>/dev/null && find_pw_include >/dev/null; then
     ISP_STAGE=$(mktemp "${ISP_BIN}.XXXXXX")
     if build_isp "$ISP_STAGE"; then
         backup "$ISP_BIN"

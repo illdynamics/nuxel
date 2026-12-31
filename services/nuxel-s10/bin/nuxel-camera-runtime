@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import stat
 import struct
 import subprocess
@@ -138,12 +139,33 @@ def wait_driver(bus, name, driver):
     raise ValueError(f'{name} did not bind {driver}, inspect current boot journal')
 
 
+def stack_loaded():
+    """True when this boot already carries the full approved live stack.
+
+    A service restart (or any re-run of --apply) must not demand a clean boot:
+    if every runtime module is loaded, the overlay nodes are present in the
+    live device tree and the rear-main client is bound to s5k-cis, the stack
+    is simply re-verified against the approval manifest."""
+    if not all((MODULE / name.replace('-', '_')).exists() for name in MODULES):
+        return False
+    if (not any(DT.glob('camera-csis@*')) or not (DT / 'camera-isppre-hold').exists()
+            or not (DT / 'subcam-mux').exists()):
+        return False
+    return bound('i2c', '0-0010', 's5k-cis')
+
+
 def load(rear_extra=False, rear_tele=False, front_main=False, front_aux=False, switchable=False):
     if switchable:
         rear_extra = rear_tele = front_main = front_aux = True
     digest(APPROVAL)
     approval = json.loads(APPROVAL.read_bytes())
-    require(manifest() == approval, 'approval mismatch')
+    if stack_loaded():
+        # Ordinary service restart on a live system: the approved overlay and
+        # modules are already loaded in this boot. Verify them against the
+        # approval instead of demanding a clean boot (manifest()/clean()).
+        verify_loaded()
+    else:
+        require(manifest() == approval, 'approval mismatch')
     if rear_extra and '3p9' not in approval:
         raise ValueError('3P9 artifacts are not in the approved manifest')
     if rear_extra and not Path('/lib/firmware/samsung/s10/s5k3p9.s5k').exists():
@@ -212,9 +234,11 @@ def load(rear_extra=False, rear_tele=False, front_main=False, front_aux=False, s
 def verify_loaded():
     """Re-check the running stack against the approved manifest.
 
-    The one-shot --apply path can only run on a clean boot, so a runtime
-    hand-off verifies the loaded modules, kernel and firmware directly
-    instead of calling manifest() (which requires an unloaded stack)."""
+    The cold-boot --apply path runs against a clean device tree; a live
+    re-apply (ordinary service restart) uses this instead: it verifies the
+    loaded modules, kernel and firmware directly against the approval
+    manifest rather than calling manifest()/clean() which require an
+    unloaded stack."""
     approval = json.loads(APPROVAL.read_bytes())
     digest(APPROVAL)
     kernel = os.uname()
@@ -564,6 +588,34 @@ def release_switch(lock, sensor):
         lock.close()
 
 
+def run_capture(command, lease):
+    """Keep the switch lease until the ISP has handled shutdown and exited."""
+    stopping = False
+
+    def request_stop(_sig, _frame):
+        nonlocal stopping
+        stopping = True
+
+    previous = {sig: signal.signal(sig, request_stop)
+                for sig in (signal.SIGTERM, signal.SIGINT)}
+    try:
+        with subprocess.Popen(command, pass_fds=(lease.fileno(),)) as worker:
+            while not stopping:
+                try:
+                    return worker.wait(timeout=0.1)
+                except subprocess.TimeoutExpired:
+                    continue
+            worker.terminate()
+            try:
+                return worker.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                worker.kill()
+                return worker.wait()
+    finally:
+        for sig, old in previous.items():
+            signal.signal(sig, old)
+
+
 def switch_status():
     if not Path(SWITCH_MUTEX).exists():
         return {'busy': False, 'bound': _bound_sensors(), 'owner': switch_json()}
@@ -730,9 +782,9 @@ if __name__ == '__main__':
                 print(json.dumps({'sensor': args.switch, 'selected': True,
                                   'pid': os.getpid()}), flush=True)
                 if args.command:
-                    result = subprocess.run(args.command, pass_fds=(lease.fileno(),))
-                    if result.returncode:
-                        raise ValueError(f'capture worker exited {result.returncode}')
+                    rc = run_capture(args.command, lease)
+                    if rc:
+                        raise ValueError(f'capture worker exited {rc}')
             finally:
                 release_switch(lease, args.switch)
         elif args.apply:

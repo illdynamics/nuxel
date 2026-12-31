@@ -61,6 +61,7 @@
 #include <time.h>
 #include <unistd.h>
 
+#define NUXEL_PAGED_MENU
 #include "nuxel-button-fsm.h"
 
 /* ---- paths (single source of truth: configs/nuxel/paths.conf) ------------ */
@@ -389,10 +390,14 @@ static void osd_menu(int open, int index) {
   snprintf(tmp, sizeof tmp, "%s.tmp", OSD_FILE);
   FILE *f = fopen(tmp, "w");
   if (!f) return;
-  fprintf(f, "{\"schema_version\":1,\"kind\":\"power-menu\",\"index\":%d,\"count\":%d,\"ts\":%ld,\"entries\":[",
-          index, nuxel_fsm_menu_count, (long)time(NULL));
-  for (int i = 0; i < nuxel_fsm_menu_count; i++)
-    fprintf(f, "%s{\"id\":\"%s\",\"label\":\"%s\",\"allowed\":%s}", i ? "," : "",
+  char boot[37] = "";
+  FILE *id = fopen("/proc/sys/kernel/random/boot_id", "r");
+  if (id) { (void)fgets(boot, sizeof boot, id); fclose(id); }
+  int start = menu_start(index), count = menu_size(index);
+  fprintf(f, "{\"schema_version\":1,\"kind\":\"power-menu\",\"boot\":\"%s\",\"pid\":%ld,\"advanced\":%d,\"index\":%d,\"count\":%d,\"ts\":%ld,\"entries\":[",
+          boot, (long)getpid(), !!start, index - start, count, (long)time(NULL));
+  for (int i = start; i < start + count; i++)
+    fprintf(f, "%s{\"id\":\"%s\",\"label\":\"%s\",\"allowed\":%s}", i > start ? "," : "",
             nuxel_fsm_menu[i].id, nuxel_fsm_menu[i].label,
             nuxel_fsm_menu[i].trigger_allowed ? "true" : "false");
   fprintf(f, "]}\n");
@@ -595,7 +600,27 @@ static int pwctl_volume_step(int dir) {
   return 1;
 }
 
+/* Preserve the handset's shared media-volume authority outside the menu. */
+static int media_step(int dir) {
+  if (access("/usr/bin/nuxel-media-volume", X_OK)) return 0;
+  char out[4096], label[48];
+  FILE *fp = popen(dir > 0 ? "NUXEL_MEDIA_VOLUME_FAST=1 /usr/bin/nuxel-media-volume up"
+                          : "NUXEL_MEDIA_VOLUME_FAST=1 /usr/bin/nuxel-media-volume down", "r");
+  if (!fp) return 1;
+  size_t len = fread(out, 1, sizeof out - 1, fp);
+  out[len] = 0;
+  int rc = pclose(fp);
+  int pct = json_int(out, "effective_percent", -1);
+  audit("MEDIA_VOLUME_STEP dir=%d rc=%d effective=%d", dir, rc, pct);
+  if (pct >= 0 && !json_int(out, "prompt_pending", 0)) {
+    snprintf(label, sizeof label, "%d%%%s", pct, json_int(out, "boost", 0) ? "  BOOST" : "");
+    osd_publish("volume", label, pct, 100);
+  }
+  return 1;
+}
+
 static void volume_step(int dir) {
+  if (media_step(dir)) return;
   /* Latency rule (PWNAGE-81000): emit the assigned volume cue immediately on
    * the key event, in parallel with the mixer update.  wpctl get/set/get can
    * take 100-150 ms on this phone; waiting for it put the cue well outside the
@@ -922,7 +947,8 @@ static void perform(const char *action, const char *source) {
    * It used to be translated to `home` because the A34 host did not implement
    * it; the current host does, so the menu Back entry and the edge gesture now
    * perform an actual Back instead of always jumping Home. */
-  if (!strcmp(action, "back") || !strcmp(action, "home") || !strcmp(action, "recents") ||
+  if (!strcmp(action, "reload-launcher") || !strcmp(action, "forward") || !strcmp(action, "stop") ||
+      !strcmp(action, "back") || !strcmp(action, "home") || !strcmp(action, "recents") ||
       !strcmp(action, "search") || !strcmp(action, "settings") || !strcmp(action, "lock") ||
       !strcmp(action, "screenshot") || !strcmp(action, "camera") || !strcmp(action, "voice-input") ||
       !strcmp(action, "notifications-panel") || !strcmp(action, "all-apps")) {
@@ -951,14 +977,20 @@ static void perform(const char *action, const char *source) {
  * an effect. Menu bookkeeping (OSD document, audit trail) happens here so the
  * menu on the glass and the menu in the log can never disagree. */
 static void menu_select(nuxel_fsm *f, int64_t t) {
-  (void)t;
   const nuxel_fsm_menu_entry *m = &nuxel_fsm_menu[f->menu_index];
+  if (!strcmp(m->action, "menu-advanced") || !strcmp(m->action, "menu-main")) {
+    f->menu_index = menu_start(f->menu_index) ? 0 : NUXEL_MAIN_ROWS;
+    f->menu_last_activity_ms = t;
+    osd_menu(1, f->menu_index);
+    return;
+  }
   if (m->trigger_allowed) {
     audit("MENU_SELECT id=%s action=%s", m->id, m->action);
     f->menu_open = 0;
     osd_menu(0, 0);
     perform(m->action, "menu");
   } else {
+    f->menu_open = 0;
     audit("MENU_REFUSED id=%s reason=%s", m->id, m->refusal ? m->refusal : "not-allowed");
     publish("MENU_REFUSED action=%s reason=%s", m->action, m->refusal ? m->refusal : "not-allowed");
     osd_publish("power-menu", "entry refused (see the audit log)", 0, 100);
@@ -995,6 +1027,7 @@ static void handle_action(nuxel_fsm *f, const char *a, const char *src) {
     return;                       /* the entry's own action follows from the FSM */
   }
   if (!strncmp(a, "menu-refused:", 13)) {
+    f->menu_open = 0;
     audit("MENU_REFUSED id=%s (the entry exists and is deliberately not executable)", a + 13);
     publish("MENU_REFUSED action=%s reason=%s", a + 13, "gated-or-no-flash-invariant");
     osd_publish("power-menu", "entry refused (see the audit log)", 0, 100);
@@ -1311,6 +1344,7 @@ int main(int argc, char **argv) {
     return 2;
   }
 
+  unlink(OSD_FILE); /* Never inherit a modal from a previous manager. */
   signal(SIGTERM, on_term);
   signal(SIGINT, on_term);
   cfg_load_actions();
@@ -1396,9 +1430,10 @@ int main(int argc, char **argv) {
     unsigned long held[(KEY_MAX / bits) + 1];
     memset(held, 0, sizeof held);
     if (ioctl(sel.key_fd, EVIOCGKEY(sizeof held), held) >= 0) {
-      static const unsigned probe[4] = { KEY_POWER, KEY_VOLUMEUP, KEY_VOLUMEDOWN,
+      /* Power held across boot is not a new long press. */
+      static const unsigned probe[] = { KEY_VOLUMEUP, KEY_VOLUMEDOWN,
                                          (unsigned)NUXEL_FSM_KEY_BIXBY };
-      for (int i = 0; i < 4; i++) {
+      for (size_t i = 0; i < sizeof probe / sizeof probe[0]; i++) {
         unsigned code = probe[i];
         if (code > KEY_MAX) continue;
         if (!(held[code / bits] & (1UL << (code % bits)))) continue;
@@ -1467,14 +1502,17 @@ int main(int argc, char **argv) {
         for (char *q = buf; q && *q; ) {
           char *nl = strchr(q, '\n');
           if (nl) *nl = 0;
-          if (!strcmp(q, "volume-up")) volume_step(+1);
+          if (fsm.menu_open && (!strcmp(q, "volume-up") || !strcmp(q, "volume-down") ||
+                                !strcmp(q, "menu-up") || !strcmp(q, "menu-down"))) {
+            menu_move(&fsm, strstr(q, "-up") ? -1 : 1, t);
+            osd_menu(1, fsm.menu_index);
+          }
+          else if (!strcmp(q, "volume-up")) volume_step(+1);
           else if (!strcmp(q, "volume-down")) volume_step(-1);
           else if (!strcmp(q, "volume-mute")) volume_mute_toggle();
-          else if (!strcmp(q, "menu-open")) { fsm.menu_open = 1; fsm.menu_index = 0; fsm.menu_last_activity_ms = t; osd_menu(1, 0); }
+          else if (!strcmp(q, "menu-open")) { menu_open_main(&fsm, t); osd_menu(1, 0); }
           else if (!strcmp(q, "menu-close")) { fsm.menu_open = 0; osd_menu(0, 0); }
-          else if (!strcmp(q, "menu-down")) { if (fsm.menu_open) { fsm.menu_index = (fsm.menu_index + 1) % nuxel_fsm_menu_count; osd_menu(1, fsm.menu_index); } }
-          else if (!strcmp(q, "menu-up")) { if (fsm.menu_open) { fsm.menu_index = (fsm.menu_index - 1 + nuxel_fsm_menu_count) % nuxel_fsm_menu_count; osd_menu(1, fsm.menu_index); } }
-          else if (!strncmp(q, "menu-select", 11)) {
+          else if ((!strcmp(q, "menu-select") || !strncmp(q, "menu-select ", 12))) {
             /* PWNAGE-80000: the native/HTML power-menu surface addresses a row
              * explicitly (`menu-select 3`).  The old parser only accepted the
              * bare word, so every finger tap was logged CTRL_UNKNOWN and did
@@ -1485,14 +1523,13 @@ int main(int argc, char **argv) {
             if (arg && *arg) {
               char *end = NULL;
               long v = strtol(arg, &end, 10);
-              if (end && *end == 0 && v >= 0 && v < nuxel_fsm_menu_count) selected = (int)v;
+              if (end && *end == 0 && v >= 0 && v < menu_size(fsm.menu_index)) selected = menu_start(fsm.menu_index) + (int)v;
               else {
                 for (int mi = 0; mi < nuxel_fsm_menu_count; mi++)
                   if (!strcmp(nuxel_fsm_menu[mi].id, arg)) { selected = mi; break; }
               }
             }
-            if (selected >= 0) {
-              fsm.menu_open = 1;
+            if (fsm.menu_open && selected >= 0 && menu_start(selected) == menu_start(fsm.menu_index)) {
               fsm.menu_index = selected;
               fsm.menu_last_activity_ms = t;
               audit("CTRL_MENU_SELECT index=%d id=%s", selected, nuxel_fsm_menu[selected].id);

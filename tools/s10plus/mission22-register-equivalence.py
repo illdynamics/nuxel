@@ -50,22 +50,28 @@ SENSOR_OF_ID = {'2L4': '2l4', '3P9': '3p9', '3M3': '3m3', '3J1': '3j1', '4HA': '
 # five sensors (verified against the parser dump).
 SLOT_ALIASES = {
     '2l4': ['A00', 'A05', 'A01', 'A02', 'A08', 'A04', 'A11', 'A03',
-            'A10', 'A09', 'A06', 'A07'],
+            'A10', 'A09', 'A06', 'A07',
+            # M24A §39 special-purpose gated rows (source indices 12..17).
+            'A12', 'A13', 'A14', 'A15', 'A16', 'A17'],
     '3p9': ['A10', 'A00', 'A01', 'A02', 'A03', 'A04', 'A05', 'A06',
             'A07', 'A08', 'A09', 'A11', 'A12', 'A13'],
-    '3m3': ['A00', 'A05', 'A01', 'A02', 'A03', 'A04', 'A06', 'A07', 'A09'],
+    '3m3': ['A00', 'A05', 'A01', 'A02', 'A03', 'A04', 'A06', 'A07', 'A09',
+            # M24A §39 special-purpose gated row (source index 8).
+            'A08'],
     '3j1': ['A12', 'A14', 'A00', 'A01', 'A02', 'A03', 'A04', 'A05', 'A06',
             'A07', 'A08', 'A13', 'A15', 'A16', 'A17', 'A18', 'A19', 'A20',
-            'A21'],
+            'A21',
+            # M24A §39 special-purpose gated high-speed rows (source idx 9..11).
+            'A09', 'A10', 'A11'],
     '4ha': ['A00', 'A01', 'A02', 'A03', 'A04', 'A05', 'A06'],
 }
 
 # s5k_load_firmware() gate overrides (slot -> module parameter).
 GATES = {
-    '2l4': {2: 'rear_main_60'},
+    '2l4': {2: 'rear_main_60', **{i: 'maximum_modes' for i in range(12, 18)}},
     '3p9': {1: 'maximum_modes'},
-    '3m3': {0: 'maximum_modes'},
-    '3j1': {0: 'maximum_modes'},
+    '3m3': {0: 'maximum_modes', 9: 'maximum_modes'},
+    '3j1': {0: 'maximum_modes', **{i: 'maximum_modes' for i in range(19, 22)}},
     '4ha': {1: 'maximum_modes', 2: 'maximum_modes', 3: 'maximum_modes',
             4: 'maximum_modes', 5: 'maximum_modes', 6: 'maximum_modes'},
 }

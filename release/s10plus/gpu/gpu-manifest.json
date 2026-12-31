@@ -272,7 +272,7 @@
       "kind": "session-script",
       "mode": "0755",
       "required": true,
-      "sha256": "252250c2a1318555ea2f73cc2a5a68877d2b1d5c0bba5d166c3ce86442f3d593",
+      "sha256": "b9838a5177694793794fbcf2e912a11dbb725fd6b38c54416b9d33725ffac315",
       "source": "nuxel-wayland-gpu-wrapper.sh"
     },
     {

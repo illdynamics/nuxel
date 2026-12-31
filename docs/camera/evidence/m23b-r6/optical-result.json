@@ -1,0 +1,48 @@
+{
+  "a_sha256": "104fb40ef41e3458c9595219082ba550df5eb412c297aa1589cbe5d12717a9f7",
+  "b_sha256": "1cb28d185db769c40f590f8ea3e2bf1eeebe5c1f69336a853ffe8ba452df8430",
+  "dimensions": [
+    3104,
+    2326
+  ],
+  "headline": "Front auxiliary",
+  "pair_metadata": [
+    {
+      "aspect": "4:3",
+      "capture": "exp=2369 gain=512 raw BA10 3104x2326",
+      "exposure_ev": 0.26,
+      "exposure_tolerance": 1.0,
+      "file_role": "s5k4ha",
+      "handset_position_id": "m23b-r6-stationary-20261230T0227CET-role-switch-only",
+      "mode_id": "4HA-A00",
+      "optical_uncropped_verified": true,
+      "scene": "owner-dark-room-20261230",
+      "sensor": "s5k4ha",
+      "uncropped": true
+    },
+    {
+      "aspect": "4:3",
+      "capture": "exp=1427 gain=512 raw BA10 1824x1368",
+      "exposure_ev": 0.0,
+      "file_role": "s5k3j1",
+      "handset_position_id": "m23b-r6-stationary-20261230T0227CET-role-switch-only",
+      "scene": "owner-dark-room-20261230",
+      "sensor": "s5k3j1",
+      "uncropped": true
+    }
+  ],
+  "physical_fov": {
+    "s5k3j1": "UNKNOWN",
+    "s5k4ha": "UNKNOWN"
+  },
+  "relative_coverage": {
+    "mean_luma_error": 0.11,
+    "physical_fov": "UNKNOWN",
+    "reason": "no low-error rigid correspondence",
+    "scale": 0.58,
+    "scale_error_margin": 0.0,
+    "verdict": "INCONCLUSIVE"
+  },
+  "status": "SYNTHETIC_OR_OFFLINE_PAIR_ONLY",
+  "wider_than_front_main": "UNVERIFIED"
+}

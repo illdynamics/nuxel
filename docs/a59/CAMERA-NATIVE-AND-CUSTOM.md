@@ -37,7 +37,7 @@ The camera result is split into "application installed/launchable" versus
 - It reads the honest hardware status (bridge `CameraStatus` /
   `/var/lib/nuxel/camera-topology.json`) and reports
   `Camera present` + `Live capture: NOT verified` with the FIMC-IS reason,
-  plus a `Refresh status` and `Open Photos` action. It never draws a fake
+  plus a `Refresh status` and `Open Gallery` action. It never draws a fake
   preview or synthetic test pattern.
 - Launches from the drawer as a native window
   (foreign-toplevel `title=Nuxel Camera app_id=nuxel_camera_native.py`).
