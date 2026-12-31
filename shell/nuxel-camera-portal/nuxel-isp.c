@@ -273,16 +273,15 @@ static void demosaic_nv12_scaled(const uint8_t *s, int stride, uint8_t *d,
             int oxx = mirror ? OW - 1 - ox : ox;
             int sx, sy;
             if (rot == 1) {
-                /* Output x traverses source y; output y traverses reversed
-                 * source x (clockwise display of the raw buffer). */
-                int b = crop_y + (int)(((int64_t)oxx * crop_h) / OW);
-                int a = crop_x + (int)(((int64_t)oy * crop_w) / OH);
+                /* source rotated 90 deg clockwise to upright: display row maps
+                 * along the source's width, display column reverses its height. */
+                int a = crop_x + (int)(((int64_t)oxx * crop_w) / OW);
+                int b = crop_y + (int)(((int64_t)oy * crop_h) / OH);
                 sx = b; sy = H - 1 - a;
             } else if (rot == 2) {
-                /* Output x traverses reverse source y; output y traverses
-                 * source x (counterclockwise display of the raw buffer). */
-                int b = crop_y + (int)(((int64_t)oxx * crop_h) / OW);
-                int a = crop_x + (int)(((int64_t)oy * crop_w) / OH);
+                /* source rotated 90 deg counterclockwise to upright. */
+                int a = crop_x + (int)(((int64_t)oxx * crop_w) / OW);
+                int b = crop_y + (int)(((int64_t)oy * crop_h) / OH);
                 sx = W - 1 - b; sy = a;
             } else if (rot == 3) {
                 /* 180 degrees plus independent user mirror, respecting crop. */

@@ -58,3 +58,50 @@ RaceDetected found in that journal window. R11 reported 10/10, ~20 fps,
 ff-r11h.log did not survive reboot. Exact counts remain reported only.
 No repeat endurance run. R11 seed script sets permissions.default.camera,
 so use fresh normal browser prompts to prove consent.
+
+## Quarter-turn correction and Firefox
+
+Production privacy file /etc/nuxel/privacy/camera.json is unblocked and
+matches R9 8be2e3e586db36cb81c88df5c35f08f0ddebb1710375152ff3aa68a366684f97.
+The separate 0383a9f0… file above describes camera hardware.
+
+09:46:44 Firefox S5K3J1, owner 61710 source 5279 peer 5433, normal portrait
+output, --rot ccw --mirror, negotiated MemFd. Live face and room were
+sideways and stretched at 1080×1920. No personal screenshots committed.
+fd27bf9f crossed the CPU crop axes in demosaic_nv12_scaled. The GPU shaders
+already map output x to the first crop coordinate and y to the second.
+R11 compiled this older source defect into 932d6149… with new framerate caps.
+Restored the pre-fd27bf9f quarter-turn math, left caps, mirrors, GPU,
+sensor registers and applications unchanged. Corrected the matching test
+oracle and added an independent full raster rotation of decoded 8×6 luma.
+That test failed on 8703713f (byte 1 got 16, expected 111) and passed with
+the patch. Orientation 6/6, provider 12 passed and four GI skips on host.
+
+Built once on handset in /root/m23b-r12 with GCC 15.3.1 using
+`gcc -O2 -march=armv8-a+crc -pthread -o nuxel-isp nuxel-isp.c $(pkg-config --cflags --libs libpipewire-0.3 egl glesv2 libdrm gbm) -lcrypto -lm`.
+Source 53d60891c8cd736422d33a8763a58b29f92347ada174934ff4c000ddacfd7b06,
+tone header unchanged. Installed /usr/libexec/nuxel/nuxel-isp
+de9993d1cb86788c1eb998a37a69e2d6fb6d2824e841c1ab918f359c840818b3
+by atomic rename at idle, restarted provider. Rollback at idle via
+`cp -a /root/m23b-r12/isp.r11 /usr/libexec/nuxel/nuxel-isp.prev && mv -f /usr/libexec/nuxel/nuxel-isp.prev /usr/libexec/nuxel/nuxel-isp && systemctl restart nuxel-camera-provider`.
+Supersedes geometry evidence for MemFd clients. No change to prior endurance,
+audio, consent, teardown race or zero-copy paths.
+
+Firefox RPM above, UID 1000 clean temporary profile with defaults, R9 page
+on 127.0.0.1:18743 with loopback event logging. Normal prompts. One hidden
+camera before grant, Nuxel-Camera after. Both live views visually upright
+at 1080×1920, ceiling above subject. Times below are video.currentTime in
+seconds. Firefox returned 0 for callback metadata.mediaTime throughout.
+The digest belongs to the previous completed callback, quoted by its own count.
+
+| CET and CIS | Owner / source / Firefox peer | RAW sequence/hash | Current time and presented | Decoded SHA256 prefixes |
+|---|---|---|---|---|
+| 09:48:34–39 S5K3J1 30a1 | 67121 / 5787 / 5821 | 122/252841f3 → 366/5f1f4462 | 7.168/173 → 11.275/270 | 148/51636541c85d88c0 → 246/c147ad832f6d984f |
+| 09:49:14–19 S5K4HA 48ab | 68454 / 5950 / 5977 | 228/fbd76196 → 325/6ba7e15a | 6.197/146 → 10.336/240 | 122/00e95301d1d98aea → 218/c56e8d1da63bc931 |
+
+Removed temporary permission live at 09:48:39, Track ended at 12.597 s,
+zero peers at :40. Block at :51 returned NotAllowedError, STREAMOFF :56.
+Changed role, reloaded and allowed, recovered above. Stop ended at 09:49:26,
+STREAMOFF :32, zero links and all CSIS suspended :33. Quit Firefox confirmed
+via UI. Process gone but transient r12-firefox.service timed out in stop-sigterm
+at 09:49:59. Clean shutdown remains under investigation.

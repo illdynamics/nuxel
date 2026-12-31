@@ -40,9 +40,9 @@ def _expect_point(W, H, OW, OH, rot, mirror, ox, oy):
     if rot == 0:
         return (cx + m * cw // OW, cy + oy * ch // OH)
     if rot == 1:  # clockwise
-        return (cy + m * ch // OW, H - 1 - (cx + oy * cw // OH))
+        return (cy + oy * ch // OH, H - 1 - (cx + m * cw // OW))
     if rot == 2:  # counter-clockwise
-        return (W - 1 - (cy + m * ch // OW), cx + oy * cw // OH)
+        return (W - 1 - (cy + oy * ch // OH), cx + m * cw // OW)
     if rot == 3:  # 180
         return (cx + cw - 1 - m * cw // OW, cy + ch - 1 - oy * ch // OH)
     raise AssertionError(rot)
@@ -123,8 +123,8 @@ int main(void){{
       if(rot==1||rot==2) aspect_crop({H},{W},{OW},{OH},&cx,&cy,&cw,&ch);
       else aspect_crop({W},{H},{OW},{OH},&cx,&cy,&cw,&ch);
       if(rot==0){{ sx=cx+m*cw/{OW}; sy=cy+oy*ch/{OH}; }}
-      else if(rot==1){{ int b=cy+m*ch/{OW}; int a=cx+oy*cw/{OH}; sx=b; sy={H}-1-a; }}
-      else if(rot==2){{ int b=cy+m*ch/{OW}; int a=cx+oy*cw/{OH}; sx={W}-1-b; sy=a; }}
+      else if(rot==1){{ int b=cy+oy*ch/{OH}; int a=cx+m*cw/{OW}; sx=b; sy={H}-1-a; }}
+      else if(rot==2){{ int b=cy+oy*ch/{OH}; int a=cx+m*cw/{OW}; sx={W}-1-b; sy=a; }}
       else {{ sx=cx+cw-1-m*cw/{OW}; sy=cy+ch-1-oy*ch/{OH}; }}
       printf(" %d,%d", sx, sy);
     }}
@@ -154,7 +154,7 @@ static void build_lut_local(void) {
     code += f"""
 int main(void){{
   static uint8_t src[{W}*{H}*2];
-  static uint8_t dst[{total} + {total}/2];
+  static uint8_t dst[{total} + {OW}*(({OH}+1)/2)];
   for(int y=0;y<{H};y++)for(int x=0;x<{W};x++){{
     uint16_t v=(uint16_t)(((x+1)*17+(y+1)*100)&0x3ff);
     if ((x&1) || (y&1)) v = 0;
@@ -246,6 +246,18 @@ class OrientationDecodedFixture(unittest.TestCase):
     y, so a wrong corner/rotation/mirror produces a detectably different order.
     """
 
+    def test_quarter_turns_match_rotated_uncropped_luma(self):
+        # Rotate the decoded raster itself so this oracle has no crop or
+        # sensor coordinate arithmetic in common with the ISP.
+        flat = run_decoded(8, 6, 8, 6, 0, 0)
+        rows = [flat[i:i + 8] for i in range(0, len(flat), 8)]
+        for rot, upright in [(1, list(zip(*rows[::-1]))),
+                             (2, list(zip(*rows))[::-1])]:
+            for mirror in (0, 1):
+                expected = [v for row in upright for v in (row[::-1] if mirror else row)]
+                self.assertEqual(run_decoded(8, 6, 6, 8, rot, mirror), expected,
+                                 (rot, mirror))
+
     def test_portrait_all_rotations_mirrors_luma_corners(self):
         W, H, OW, OH = 9, 6, 6, 9
         for rot in range(4):
@@ -292,7 +304,7 @@ static void build_lut_local(void) {
     code += f"""
 int main(void){{
   static uint8_t src[{W}*{H}*2];
-  static uint8_t dst[{total} + {total}/2];
+  static uint8_t dst[{total} + {OW}*(({OH}+1)/2)];
   for(int y=0;y<{H};y++)for(int x=0;x<{W};x++){{
     uint16_t v = 0;
     if (x == {sx} && y == {sy}) v = 900;
