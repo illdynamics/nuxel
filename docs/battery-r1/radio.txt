@@ -1,0 +1,16 @@
+Thu Dec 31 20:40:19 UTC 2026
+1431.07 9608.60
+GetCalls
+a(ussb) 0
+GetSignalInfo
+iiib -46 -96 97 true
+GetSimState
+s "ready"
+GetImsStatus
+"state" "registered"
+"active" "cid_attached"
+"registered" "true"
+GetVoiceStatus
+"registered" "call_list"
+Full
+24300

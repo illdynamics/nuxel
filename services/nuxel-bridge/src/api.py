@@ -1341,6 +1341,15 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
     # Shared session token
     server_token = None
 
+    def log_request(self, code='-', size='-'):
+        # Home polls this read-only journal every second. Retain the full
+        # access stream in debug mode and always log HTTP failures.
+        if (code == 200 and self.command == 'GET'
+                and self.path.partition('?')[0] == '/api/v1/edge-lighting/events'
+                and not logger.isEnabledFor(logging.DEBUG)):
+            return
+        super().log_request(code, size)
+
     def log_message(self, format, *args):
         """Override to use standard logging."""
         # Media GET requests include expiring app credentials.
