@@ -198,6 +198,7 @@ int main(void){
       wlr_nuxel_decon_buffer_ready(a,producer);
       mock_remained_frames=skipped?0:1;
       assert(commit_buffer(&b,a,1)==!skipped);
+      assert((b.first_submit_ms > 0) == !skipped && !b.first_retire_ms);
       assert(acquire_closes==(unsigned)skipped && producer_get(a)->fd==-1);
       if(!skipped) assert(b.producer==producer && fcntl(producer,F_GETFD)>=0);
       assert(!wlr_nuxel_decon_buffer_prepared(a));
@@ -206,6 +207,7 @@ int main(void){
         assert(b.pending==a && a->n_locks==1 && !b.completed);
         uint64_t one=1;assert(write(producer,&one,sizeof one)==sizeof one);
         finish_fence(&b);assert(b.front==a && b.completed==1);
+        assert(b.first_retire_ms >= b.first_submit_ms);
         assert(acquire_closes==1 && b.producer==-1);
       } else assert(!b.pending && a->n_locks==0 && !b.acquire_fences);
       expected_acquire_fd=-1;

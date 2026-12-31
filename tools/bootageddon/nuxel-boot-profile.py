@@ -14,9 +14,8 @@ Design rules
 * Separate the four different notions of "boot":
     kernel_s          kernel time reported by systemd-analyze
     userspace_s       userspace time reported by systemd-analyze
-    home_ready_s      first visible, responsive, locked launcher
-    daily_ready_s     Home + telephony (ModemManager registered) + network
-                      (NetworkManager connected or wifi link up)
+    home_ready_s      observed Home availability after authorized unlock
+    daily_ready_s     independently observed essential services
 * No credentials, no private messages, no phone numbers, no personal media:
   only counters, unit names, timings and IRQ totals are exported.
 * stdlib only; every external command is an argv list (never a shell).
@@ -32,6 +31,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -140,31 +140,24 @@ def uptime():
 # systemd timing
 # ---------------------------------------------------------------------------
 
-_UNIT_TIME_RX = re.compile(r"([0-9.]+)\s*(ms|s|min)\s+(\S+)")
+_DURATION = r"(?:\d+(?:\.\d+)?(?:min|ms|us|µs|h|s)\s*)+"
+_UNIT_TIME_RX = re.compile(rf"({_DURATION})\s+(\S+)$")
 
 
-def _seconds(value, unit):
-    v = float(value)
-    if unit == "ms":
-        return v / 1000.0
-    if unit == "min":
-        return v * 60.0
-    return v
+def _duration(value):
+    scale = {"h": 3600, "min": 60, "s": 1, "ms": .001, "us": 1e-6, "µs": 1e-6}
+    return round(sum(float(n) * scale[u] for n, u in
+                     re.findall(r"([0-9.]+)(min|ms|us|µs|h|s)", value)), 6)
 
 
 def parse_analyze_time(text):
-    """Parse ``systemd-analyze time`` into phases + total (seconds)."""
-    if not text:
-        return {"available": False, "raw": None, "phases_s": {}, "total_s": None}
-    line = text.strip().splitlines()[0] if text.strip() else ""
-    phases = {}
-    for value, unit, label in re.findall(r"([0-9.]+)\s*(ms|s|min)\s*\(([^)]+)\)", line):
-        phases[label.strip()] = round(_seconds(value, unit), 3)
-    total = None
-    m = re.search(r"=\s*([0-9.]+)\s*(ms|s|min)\s*$", line)
-    if m:
-        total = round(_seconds(m.group(1), m.group(2)), 3)
-    return {"available": total is not None, "raw": line.strip(),
+    """Parse compound systemd durations, including boots over a minute."""
+    line = next(iter((text or "").strip().splitlines()), "")
+    phases = {label.strip(): _duration(value) for value, label in
+              re.findall(rf"({_DURATION})\(([^)]+)\)", line)}
+    m = re.search(rf"=\s*({_DURATION})$", line)
+    total = _duration(m.group(1)) if m else None
+    return {"available": total is not None, "raw": line.strip() or None,
             "phases_s": phases, "total_s": total}
 
 
@@ -173,8 +166,8 @@ def parse_blame(text):
     for line in (text or "").splitlines():
         m = _UNIT_TIME_RX.match(line.strip())
         if m:
-            rows.append({"unit": m.group(3),
-                         "seconds": round(_seconds(m.group(1), m.group(2)), 3)})
+            rows.append({"unit": m.group(2),
+                         "seconds": _duration(m.group(1))})
     return rows
 
 
@@ -182,9 +175,9 @@ def parse_critical_chain(text):
     """Parse the @time lines of ``systemd-analyze critical-chain``."""
     rows = []
     for line in (text or "").splitlines():
-        m = re.match(r"[│├└─\s]*([^\s@]+) @([0-9.]+)s", line)
+        m = re.match(rf"[│├└─`\s-]*(\S+) @({_DURATION})", line)
         if m:
-            rows.append({"unit": m.group(1), "at_s": float(m.group(2))})
+            rows.append({"unit": m.group(1), "at_s": _duration(m.group(2))})
     return rows
 
 
@@ -201,7 +194,9 @@ def collect_systemd():
     out["critical_chain"] = parse_critical_chain(c["out"] if c["rc"] == 0 else "")
 
     f = _run(["systemctl", "--failed", "--no-legend", "--plain", "--no-pager"])
-    for line in f["out"].splitlines():
+    if f["rc"] != 0:
+        out["unit_failures"] = None
+    for line in f["out"].splitlines() if f["rc"] == 0 else []:
         parts = line.split()
         if parts:
             out["unit_failures"].append({
@@ -218,17 +213,18 @@ def collect_systemd():
         parts = line.split()
         if parts and parts[0].endswith(".service"):
             names.append(parts[0])
-    for name in sorted(set(names)):
-        show = _run(["systemctl", "show", name, "--no-pager",
-                     "--property=NRestarts,ActiveState,SubState,Result,"
-                     "ExecMainStartTimestampMonotonic"])
-        props = {}
-        for line in show["out"].splitlines():
-            if "=" in line:
-                k, v = line.split("=", 1)
-                props[k] = v
+    # One D-Bus client instead of spawning one process per service.
+    show = _run(["systemctl", "show", "--no-pager",
+                 "--property=Id,NRestarts,ActiveState,SubState,Result,"
+                 "ExecMainStartTimestampMonotonic,ActiveEnterTimestampMonotonic",
+                 *sorted(set(names))]) if names else {"out": ""}
+    for block in show["out"].strip().split("\n\n"):
+        props = dict(line.split("=", 1) for line in block.splitlines() if "=" in line)
+        name = props.get("Id")
+        if not name:
+            continue
         try:
-            restarts = int(props.get("NRestarts", "0") or 0)
+            restarts = int(props.get("NRestarts", ""))
         except ValueError:
             restarts = None
         if restarts:
@@ -244,6 +240,8 @@ def collect_systemd():
                 "sub": props.get("SubState"),
                 "result": props.get("Result"),
                 "restarts": restarts,
+                "exec_start_us": int(props.get("ExecMainStartTimestampMonotonic") or 0) or None,
+                "active_enter_us": int(props.get("ActiveEnterTimestampMonotonic") or 0) or None,
             }
     lst = _run(["systemctl", "list-timers", "--all", "--no-legend", "--no-pager"])
     for line in lst["out"].splitlines():
@@ -269,8 +267,8 @@ def _file_age_s(path):
 
 def collect_readiness():
     """Home / telephony / network readiness from on-device state."""
-    r = {"home": {"ready": False, "path": None, "age_s": None},
-         "lockscreen": {"ready": False, "path": None, "age_s": None},
+    r = {"home": {"ready": None, "path": None, "age_s": None},
+         "lockscreen": {"ready": None, "path": None, "age_s": None},
          "telephony": {"registered": False, "source": None},
          "network": {"up": False, "source": None},
          "graphical": {"compositor": None, "launcher": None}}
@@ -282,20 +280,20 @@ def collect_readiness():
                        ("lockscreen", "/run/nuxel/boot-locked")):
         st = _file_age_s(path)
         if st["exists"]:
-            r[name] = {"ready": True, "path": path, "age_s": st}
-            if r[name].get("path") is None:
-                r[name]["path"] = path
+            # /run/nuxel-home.state is an append-only diagnostic log. Its
+            # mtime can change hours after boot. Neither file proves input.
+            r[name].update(path=path, age_s=st)
 
-    # process-based: a running nuxel-ui or nuxel-wl-fb is graphical readiness
+    # Process presence is diagnostic only.
     ps = _run(["ps", "-eo", "pid,comm,args", "--no-headers"])
     for line in ps["out"].splitlines():
         fields = line.split(None, 2)
         if len(fields) < 3:
             continue
         comm = fields[1]
-        if "nuxel-ui" in comm:
+        if comm in ("nuxel-ui", "nuxel-pwa-host"):
             r["graphical"]["launcher"] = comm
-        if "nuxel-wl-fb" in comm:
+        if comm == "phoc":
             r["graphical"]["compositor"] = comm
 
     # telephony: ModemManager reports a registered modem only when registered
@@ -308,14 +306,9 @@ def collect_readiness():
                 r["telephony"] = {"registered": True, "source": "mmcli -m %s" % modem,
                                   "state": "registered"}
                 break
-    if not r["telephony"]["registered"]:
-        nm = _run(["nmcli", "-t", "-f", "RUNNING,STATE", "device"], timeout=8)
-        if nm["rc"] == 0 and re.search(r":connected", nm["out"]):
-            r["telephony"]["source"] = "nmcli (modem connection:connected)"
-
     # network: NetworkManager connected / wifi link up
     nm = _run(["nmcli", "-t", "-f", "STATE", "general"], timeout=8)
-    if nm["rc"] == 0 and "connected" in nm["out"]:
+    if nm["rc"] == 0 and nm["out"].strip().split(" ", 1)[0] == "connected":
         r["network"] = {"up": True, "source": "nmcli general STATE"}
     else:
         for path in ("/sys/class/net/wlan0/operstate", "/sys/class/net/wlan1/operstate",
@@ -389,15 +382,15 @@ def collect_nfc_log():
     """NFC storm counters from the kernel journal since boot."""
     res = _run(["journalctl", "-k", "-b", "0", "--no-pager",
                 "--output=short-monotonic"], timeout=30)
-    if res["rc"] == 0 and res["out"].strip():
-        info = parse_nuxel_nfc_log(res["out"])
-        info["source"] = "journalctl -k -b 0"
-        return info
-    dmesg = _run(["dmesg"], timeout=15)
-    if dmesg["rc"] == 0 and dmesg["out"].strip():
-        info = parse_nuxel_nfc_log(dmesg["out"])
-        info["source"] = "dmesg"
-        return info
+    for name, result in (("journalctl -k -b 0", res), ("dmesg", None)):
+        if result is None:
+            result = _run(["dmesg"], timeout=15)
+        # Rotated logs cannot supply zero counts for the missing early boot.
+        if result["rc"] == 0 and re.search(r"^\[\s*\d+\.\d+\] (?:\S+ kernel: )?Linux version ",
+                                           result["out"], re.M):
+            info = parse_nuxel_nfc_log(result["out"])
+            info["source"] = name
+            return info
     return {"available": False, "source": None, "nci_rx_frames": None,
             "core_reset_rsp": None, "core_init_rsp": None,
             "rf_discover_rsp": None, "proprietary_ntf_63f": None,
@@ -472,7 +465,12 @@ def collect_cpu_memory():
 
 
 def collect_storage():
-    out = {"mounts": [], "statvfs": {}}
+    out = {"mounts": [], "statvfs": {}, "diskstats": {}}
+    for line in (_read("/proc/diskstats") or "").splitlines():
+        fields = line.split()
+        if len(fields) >= 14 and fields[2] == "sda":
+            out["diskstats"] = {"sectors_read": int(fields[5]), "sectors_written": int(fields[9]),
+                                "io_ms": int(fields[12])}
     for part in ("/", "/var", "/home"):
         try:
             st = os.statvfs(part)
@@ -549,23 +547,29 @@ def profile(quick=False):
     userspace_s = phases.get("userspace")
     startup_s = at.get("total_s")
 
-    def _age_seconds(entry):
-        st = entry.get("age_s")
-        if isinstance(st, dict) and st.get("exists"):
-            return round(st["mtime_epoch"] - (ident["boot"].get("btime_epoch") or 0), 3)
-        return None
-
-    home_ready = None
-    if readiness["home"].get("ready"):
-        home_ready = _age_seconds(readiness["home"])
-        if home_ready is None:
-            home_ready = 0.0
-    daily_ready = None
-    if (readiness["home"].get("ready") and
-            readiness["telephony"].get("registered") and
-            readiness["network"].get("up")):
-        daily_ready = home_ready
-
+    if not nfc["available"]:
+        errors.append("kernel log missing boot start; NFC boot counts unavailable")
+    if sd["unit_failures"] is None:
+        errors.append("failed unit list unavailable")
+    if not sd["unit_states"]:
+        errors.append("service timestamps unavailable")
+    # T0, visibility, presentation, input and post-unlock events require
+    # independent observations. A running process is insufficient.
+    timeline = {f"T{i}": None for i in range(16)}
+    if kernel_s is not None and phases.get("initrd") is None:
+        timeline["T5"] = {"seconds": kernel_s, "clock": "device-monotonic",
+                          "source": "systemd-analyze kernel (includes early initramfs)"}
+    persisted = _read_json("/var/lib/nuxel/interfaces.json")
+    for key in ("interfaces", "nfc", "enabled"):
+        persisted = persisted.get(key) if isinstance(persisted, dict) else None
+    nfc["persisted_enabled"] = persisted if isinstance(persisted, bool) else None
+    decon = _read_json("/run/nuxel-zc-present.json")
+    if isinstance(decon, dict) and decon.get("backend") == "native-decon":
+        readiness["graphical"]["decon"] = {
+            k: decon.get(k) for k in ("pid", "monotonic_ms", "submitted", "completed",
+                                      "fence_timeouts", "failed_commits", "fatal", "display_on")}
+        for key in ("first_submit_ms", "first_retire_ms"):
+            readiness["graphical"]["decon"][key] = decon.get(key) or None
     doc = {
         "schema": SCHEMA,
         "schema_version": SCHEMA_VERSION,
@@ -574,14 +578,21 @@ def profile(quick=False):
             "kernel_s": kernel_s,
             "userspace_s": userspace_s,
             "systemd_total_s": startup_s,
-            "home_ready_s": home_ready,
-            "daily_ready_s": daily_ready,
+            "home_ready_s": None,
+            "daily_ready_s": None,
+            "power_to_responsive_lockscreen_s": None,
             "kernel_boot_epoch": ident["boot"].get("btime_epoch"),
             "kernel_to_userspace_s": kernel_s,
             "firmware_s": phases.get("firmware"),
             "loader_s": phases.get("loader"),
             "initrd_s": phases.get("initrd"),
         },
+        "timeline": timeline,
+        "sample_monotonic_s": time.monotonic(),
+        "battery": {k: _read_int("/sys/class/power_supply/battery/" + k)
+                    for k in ("capacity", "temp")},
+        "thermal_millidegrees": {p.parent.name: _read_int(str(p))
+                                 for p in Path("/sys/class/thermal").glob("thermal_zone*/temp")},
         "readiness": readiness,
         "systemd": sd,
         "nfc": nfc,
@@ -620,14 +631,32 @@ def _worst(values):
 def compare_runs(runs):
     """Compare a list of profile documents; returns grouped statistics."""
     groups = {}
+    seen = set()
     for doc in runs:
+        kind = doc.get("boot_kind")
+        if kind:
+            boot_id = doc["identity"]["boot"]["boot_id"]
+            if not boot_id or boot_id in seen:
+                raise ValueError("missing or duplicate matrix boot ID")
+            seen.add(boot_id)
         g = doc.get("configuration") or doc.get("group") or "run"
+        if kind:
+            g = f"{g}-{kind}"
         groups.setdefault(g, []).append(doc)
+
+    def failed(d):
+        units = d["systemd"].get("unit_failures")
+        return len(units) if units is not None else None
 
     def summarise(docs):
         pick = lambda f: [f(d) for d in docs]
+        physical = pick(lambda d: d["timings"].get("power_to_responsive_lockscreen_s"))
         return {
             "n": len(docs),
+            "power_to_responsive_lockscreen_s": {
+                "median": _median(physical) if None not in physical else None,
+                "worst": _worst(physical) if None not in physical else None,
+            },
             "kernel_s": {"median": _median(pick(lambda d: d["timings"]["kernel_s"])),
                          "worst": _worst(pick(lambda d: d["timings"]["kernel_s"]))},
             "userspace_s": {"median": _median(pick(lambda d: d["timings"]["userspace_s"])),
@@ -642,17 +671,17 @@ def compare_runs(runs):
                                "worst": _worst(pick(lambda d: d["nfc"].get("core_reset_rsp")))},
             "core_init_rsp": {"median": _median(pick(lambda d: d["nfc"].get("core_init_rsp"))),
                               "worst": _worst(pick(lambda d: d["nfc"].get("core_init_rsp")))},
-            "failed_units": {"median": _median(pick(lambda d: len(d["systemd"].get("unit_failures") or []))),
-                             "worst": _worst(pick(lambda d: len(d["systemd"].get("unit_failures") or [])))},
+            "failed_units": {"median": _median(pick(failed)),
+                             "worst": _worst(pick(failed))},
         }
 
     out = {group: summarise(docs) for group, docs in groups.items()}
     # delta between the first two groups (baseline -> candidate)
     names = list(groups)
-    if len(names) >= 2:
+    if len(names) == 2 and (not seen or names[0].rsplit("-", 1)[-1] == names[1].rsplit("-", 1)[-1]):
         base, cand = out[names[0]], out[names[1]]
         deltas = {}
-        for key in ("kernel_s", "userspace_s", "systemd_total_s",
+        for key in ("power_to_responsive_lockscreen_s", "kernel_s", "userspace_s", "systemd_total_s",
                     "home_ready_s", "daily_ready_s"):
             b = base[key]["median"]
             c = cand[key]["median"]
@@ -681,6 +710,9 @@ def render_markdown(doc):
     lines.append("")
     lines.append("| field | value |")
     lines.append("| --- | --- |")
+    lines.append("| physical power to responsive lockscreen | %s |" %
+                 _fmt(t.get("power_to_responsive_lockscreen_s")))
+    lines.append("| timing uncertainty (±s) | %s |" % _fmt(t.get("power_to_touch_uncertainty_s")))
     lines.append("| kernel | %s |" % _fmt(ident.get("kernel")))
     lines.append("| model | %s |" % _fmt(ident.get("model")))
     lines.append("| nuxel version | %s |" % _fmt(ident.get("nuxel_version")))
@@ -691,6 +723,9 @@ def render_markdown(doc):
     lines.append("")
     lines.append("| phase | seconds |")
     lines.append("| --- | --- |")
+    lines.append("| physical power to responsive lockscreen | %s |" %
+                 _fmt(t.get("power_to_responsive_lockscreen_s")))
+    lines.append("| timing uncertainty (±s) | %s |" % _fmt(t.get("power_to_touch_uncertainty_s")))
     lines.append("| kernel | %s |" % _fmt(t.get("kernel_s")))
     lines.append("| userspace | %s |" % _fmt(t.get("userspace_s")))
     lines.append("| systemd total | %s |" % _fmt(t.get("systemd_total_s")))
@@ -726,7 +761,9 @@ def render_markdown(doc):
         lines.append(at.get("raw") or "")
         lines.append("```")
     lines.append("")
-    if doc["systemd"].get("unit_failures"):
+    if doc["systemd"].get("unit_failures") is None:
+        lines.append("Failed units: unavailable.")
+    elif doc["systemd"].get("unit_failures"):
         lines.append("Failed units:")
         for u in doc["systemd"]["unit_failures"]:
             lines.append("- `%s` state=%s result=%s" % (
@@ -784,15 +821,17 @@ def render_markdown(doc):
 
 def render_compare(stats):
     lines = ["# BOOTAGEDDON comparison", "",
-             "| configuration | n | kernel median | kernel worst | userspace median | "
+             "| configuration | n | power to touch median | power to touch worst | kernel median | kernel worst | userspace median | "
              "userspace worst | home median | home worst | daily median | daily worst | "
              "CORE_RESET median | failed units worst |",
-             "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+             "| " + "--- | " * 14]
     for group, s in stats.items():
         if not isinstance(s, dict) or "n" not in s:
             continue
-        lines.append("| %s | %d | %s | %s | %s | %s | %s | %s | %s | %s | %s | %s |" % (
+        lines.append(("| " + "%s | " * 14).rstrip() % (
             group, s["n"],
+            _fmt(s["power_to_responsive_lockscreen_s"]["median"]),
+            _fmt(s["power_to_responsive_lockscreen_s"]["worst"]),
             _fmt(s["kernel_s"]["median"]), _fmt(s["kernel_s"]["worst"]),
             _fmt(s["userspace_s"]["median"]), _fmt(s["userspace_s"]["worst"]),
             _fmt(s["home_ready_s"]["median"]), _fmt(s["home_ready_s"]["worst"]),
@@ -810,6 +849,33 @@ def render_compare(stats):
 # CLI
 # ---------------------------------------------------------------------------
 
+def apply_observations(doc, observations):
+    """Attach reviewed events to one boot without mixing unrelated clocks."""
+    if not observations.get("boot_id") or observations["boot_id"] != doc["identity"]["boot"]["boot_id"]:
+        raise ValueError("observation boot ID mismatch")
+    events = observations["events"]
+    for name, event in events.items():
+        if name not in doc["timeline"] or doc["timeline"][name] is not None:
+            raise ValueError(f"unknown or already measured event {name}")
+        if not all(isinstance(event.get(k), str) and event[k].strip() for k in ("source", "clock")):
+            raise ValueError("each event needs a source and clock")
+        for key in ("seconds", "uncertainty_s"):
+            value = event.get(key)
+            if type(value) not in (int, float) or not math.isfinite(value) or value < 0:
+                raise ValueError(f"invalid {key} for {name}")
+    if not {"T0", "T13"} <= events.keys():
+        raise ValueError("T0 and T13 required")
+    start, touch = events["T0"], events["T13"]
+    if start["clock"] != touch["clock"] or not start["clock"].startswith(("video:", "host:", "external:")):
+        raise ValueError("power and touch need the same independent clock")
+    elapsed = float(touch["seconds"] - start["seconds"])
+    if elapsed <= 0 or doc.get("boot_kind") != "cold":
+        raise ValueError("physical power-to-touch requires a positive cold boot interval")
+    doc["timeline"].update(events)
+    doc["timings"]["power_to_responsive_lockscreen_s"] = elapsed
+    doc["timings"]["power_to_touch_uncertainty_s"] = start["uncertainty_s"] + touch["uncertainty_s"]
+
+
 def _load_run(path):
     data = json.loads(Path(path).read_text())
     if isinstance(data, list):
@@ -821,12 +887,14 @@ def _load_run(path):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="nuxel-boot-profile")
+    ap.add_argument("--profile", help="existing cold profile to annotate with --observations")
+    ap.add_argument("--observations", help="reviewed external event JSON bound to that boot ID")
     ap.add_argument("--out", help="write the machine-readable JSON profile here")
     ap.add_argument("--report", help="write the Markdown report here")
     ap.add_argument("--group", default="current",
                     help="configuration label for comparison (baseline|candidate)")
     ap.add_argument("--quick", action="store_true",
-                    help="collect a compact profile (skip unit/timer sweep)")
+                    help="collect a compact profile (omit unit/timer details)")
     ap.add_argument("--compare", nargs="+", metavar="JSON",
                     help="compare profile JSON files (baseline first)")
     ap.add_argument("--compare-out", help="write the comparison Markdown here")
@@ -836,7 +904,7 @@ def main(argv=None):
 
     if args.compare or args.collect:
         runs = []
-        for path in (args.compare or []):
+        for path in (args.compare or args.collect):
             for doc in _load_run(path):
                 doc.setdefault("configuration", "run")
                 runs.append(doc)
@@ -847,8 +915,14 @@ def main(argv=None):
         sys.stdout.write(md)
         return 0
 
-    doc = profile(quick=args.quick)
-    doc["configuration"] = args.group
+    if args.profile or args.observations:
+        if not (args.profile and args.observations):
+            ap.error("--profile and --observations must be supplied together")
+        doc = json.loads(Path(args.profile).read_text())
+        apply_observations(doc, json.loads(Path(args.observations).read_text()))
+    else:
+        doc = profile(quick=args.quick)
+        doc["configuration"] = args.group
     text = json.dumps(doc, indent=2, sort_keys=True) + "\n"
     if args.out:
         Path(args.out).parent.mkdir(parents=True, exist_ok=True)

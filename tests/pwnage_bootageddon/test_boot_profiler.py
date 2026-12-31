@@ -173,3 +173,50 @@ def test_cli_writes_json_and_markdown(tmp_path, capsys):
     assert doc["schema"] == "nuxel.boot-profile/1"
     assert "timings" in doc and "nfc" in doc
     assert os.path.isfile(rep)
+
+
+def test_actual_minute_long_diagnostic():
+    parsed = MOD.parse_analyze_time("Startup finished in 4.549s (kernel) + "
+                                    "1min 17.350s (userspace) = 1min 21.899s")
+    assert parsed["phases_s"] == {"kernel": 4.549, "userspace": 77.35}
+    assert parsed["total_s"] == 81.899
+    assert MOD.parse_blame("1min 4.5s a.service")[0]["seconds"] == 64.5
+    assert MOD.parse_critical_chain("demo.target @1min 14s")[0]["at_s"] == 74
+
+
+def test_partial_log_and_home_log_do_not_prove_readiness(monkeypatch):
+    def run(argv, **kwargs):
+        return {"rc": 0, "out": "disconnected" if argv[0] == "nmcli"
+                else "[ 5540.0] kernel: late entry"}
+    monkeypatch.setattr(MOD, "_run", run)
+    monkeypatch.setattr(MOD, "_read", lambda *a: None)
+    monkeypatch.setattr(MOD, "_file_age_s", lambda p: {"exists": True, "mtime_epoch": 42})
+    doc = MOD.profile()
+    assert doc["readiness"]["network"]["up"] is False
+    assert doc["readiness"]["home"]["ready"] is None
+    assert doc["timings"]["daily_ready_s"] is None
+    assert doc["timings"]["home_ready_s"] is None
+    assert doc["nfc"]["core_reset_rsp"] is None
+
+
+def test_observations_bound_to_boot_clock_and_kind():
+    import pytest
+    doc = _fake_profile(4, 50, None, None, 0)
+    doc.update(boot_kind="cold", timeline={"T0": None, "T13": None})
+    obs = {"boot_id": "wrong", "events": {
+        "T0": dict(seconds=1, clock="video:a", source="button", uncertainty_s=.02),
+        "T13": dict(seconds=22, clock="video:b", source="touch response", uncertainty_s=.03),
+    }}
+    with pytest.raises(ValueError, match="boot ID"):
+        MOD.apply_observations(doc, obs)
+    obs["boot_id"] = "abc"
+    with pytest.raises(ValueError, match="clock"):
+        MOD.apply_observations(doc, obs)
+    obs["events"]["T13"]["clock"] = "video:a"
+    MOD.apply_observations(doc, obs)
+    assert doc["timings"]["power_to_touch_uncertainty_s"] == .05
+    with pytest.raises(ValueError, match="duplicate"):
+        MOD.compare_runs([doc, doc])
+    metrics = MOD.compare_runs([doc])
+    assert metrics["baseline-cold"]["power_to_responsive_lockscreen_s"]["worst"] == 21
+    assert "21.000" in MOD.render_compare(metrics)

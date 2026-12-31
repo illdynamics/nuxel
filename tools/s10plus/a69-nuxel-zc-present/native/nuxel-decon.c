@@ -73,6 +73,9 @@ struct decon_backend {
     int fb, owner, retire, release, producer, brightness;
     uint32_t commit_seq;
     uint64_t generation, pending_generation, wake, pending_wake;
+    /* First content buffer per backend instance. A fence cannot identify
+     * the surface or prove that lockscreen input is ready. */
+    int64_t first_submit_ms, first_retire_ms;
     uint64_t submitted, completed, buffers_seen, reuse, timeouts, failures;
     uint64_t acquire_fences, synchronous_producers;
     /* Bounded rolling presentation pacing (section 14). Timestamps of the last
@@ -393,6 +396,7 @@ static int stats(void *data) {
         unsigned n1 = pace_measure(b, now_ms, 1000, &p50_5, &p95_5, &p99_5);
         unsigned n5 = pace_measure(b, now_ms, 5000, &p50_5, &p95_5, &p99_5);
         fprintf(f, "{\"pid\":%d,\"backend\":\"native-decon\",\"monotonic_ms\":%"PRId64
+            ",\"first_submit_ms\":%"PRId64",\"first_retire_ms\":%"PRId64
             ",\"buffers_seen\":%"PRIu64",\"reuse\":%"PRIu64",\"submitted\":%"PRIu64
             ",\"completed\":%"PRIu64",\"display_owned\":%d,\"fence_timeouts\":%"PRIu64
             ",\"failed_commits\":%"PRIu64",\"lock_generation\":%"PRIu64",\"wake_generation\":%"PRIu64
@@ -400,7 +404,8 @@ static int stats(void *data) {
             ",\"fps_1s\":%u,\"fps_5s\":%u,\"ft_ms_p50_5s\":%"PRId64",\"ft_ms_p95_5s\":%"PRId64",\"ft_ms_p99_5s\":%"PRId64
             ",\"max_gap_ms\":%"PRId64
             ",\"display_on\":%s,\"secure_authorized\":%s,\"wake_pending\":%s,\"fatal\":%s}\n",
-            getpid(), now_ms, b->buffers_seen, b->reuse, b->submitted, b->completed,
+            getpid(), now_ms, b->first_submit_ms, b->first_retire_ms,
+            b->buffers_seen, b->reuse, b->submitted, b->completed,
             !!b->front + !!b->pending, b->timeouts, b->failures, b->generation, b->wake,
             b->acquire_fences, b->synchronous_producers,
             n1, n5 / 5, p50_5, p95_5, p99_5,
@@ -563,7 +568,10 @@ static bool submit(struct decon_backend *b, struct wlr_buffer *buffer, uint32_t 
         fail(b, "fence event allocation"); return false;
     }
     wl_event_source_timer_update(b->deadline, DEADLINE_MS);
-    if (buffer) b->submitted++;
+    if (buffer) {
+        if (!b->submitted) b->first_submit_ms = monotonic_ms();
+        b->submitted++;
+    }
     /* wlroots applies commit_seq/frame_pending and emits its commit event
      * AFTER impl->commit returns. Even an already-ready fence must complete
      * from the event loop, never inside this transaction. The idle probe also
@@ -775,7 +783,9 @@ static int check_fences(int fd, uint32_t mask, void *data) {
     } else {
         b->completed++;
         struct timespec when; clock_gettime(CLOCK_MONOTONIC, &when);
-        pace_record(b, (int64_t)when.tv_sec * 1000 + when.tv_nsec / 1000000);
+        int64_t when_ms = (int64_t)when.tv_sec * 1000 + when.tv_nsec / 1000000;
+        if (b->completed == 1) b->first_retire_ms = when_ms;
+        pace_record(b, when_ms);
         struct wlr_output_event_present event = { .commit_seq=b->commit_seq,
             .presented=true, .when=when, .seq=b->completed, .refresh=16666667,
             .flags=WLR_OUTPUT_PRESENT_HW_COMPLETION };
