@@ -181,3 +181,23 @@ At 09:59:40–47 upright S5K4HA 87715/8142/8337 advanced 0/44d1a3eb →
 Next lens after 0.6 s. Only one new preview GET at :53. S5K2L4
 90034/8400/8406 upright live at :54, 20/440dbcaf.
 At 10:00:01 that same peer reached 137/ffd0541c before Home.
+
+## Physical reference and G3
+
+10:01:44–54 r12-reference.service displayed a handset choice of "My left"
+(affirmative) and "My right" for the white chest print as worn. The owner
+selected "My left" (Zenity successful exit in 10 s, timeout 100 s).
+Thus the print belongs on viewer right in an unmirrored save. Both live
+Camera Web previews had it on viewer left, both 1080×1920 JPEGs and both
+corrected WebMs on viewer right. Ceiling and head above the torso. Together
+with the reopen and switch above, this closes absolute orientation, preview
+reflection and saved handedness for G3 at 894d376b. Prior denial, live
+revoke, recovery, Gallery and audio rows retained from R9/R11. Any change
+to the shared front mirror contract requires rechecking these outputs.
+
+COSMIC UID 1000 m23b-r9 on the same ISP gave the opposite result. With
+default preview flip on, capture flip off, front_main 90604/8458
+MP_20261231_100038_985.jpg 01cd2514… showed the blue frame on viewer
+left, opposite Camera Web saves. Disabling preview flip hides the capture
+flip option. Even with mirror_captures true the save remained mirrored
+(MP_20261231_100116_881.jpg 5d7d7b6d…). Restored both settings at 10:01.
