@@ -196,22 +196,28 @@
       "stderr": ""
     },
     {
-      "path": "scripts/camera/nuxel_camera_caps.py",
+      "path": "shell/nuxel-camera-native/nuxel_camera_caps.py",
       "check": "python3 syntax + safety review",
       "passed": true,
-      "stderr": ""
+      "stderr": "",
+      "duplicate_source_path": "scripts/camera/nuxel_camera_caps.py",
+      "classification": "exact_duplicate_of_main_canonical"
     },
     {
-      "path": "scripts/camera/nuxel_camera_prefs.py",
+      "path": "shell/nuxel-camera-portal/nuxel_camera_prefs.py",
       "check": "python3 syntax + safety review",
       "passed": true,
-      "stderr": ""
+      "stderr": "",
+      "duplicate_source_path": "scripts/camera/nuxel_camera_prefs.py",
+      "classification": "exact_duplicate_of_main_canonical"
     },
     {
-      "path": "scripts/camera/nuxel_camera_switch.py",
+      "path": "shell/nuxel-camera-portal/nuxel_camera_switch.py",
       "check": "python3 syntax + safety review",
       "passed": true,
-      "stderr": ""
+      "stderr": "",
+      "duplicate_source_path": "scripts/camera/nuxel_camera_switch.py",
+      "classification": "exact_duplicate_of_main_canonical"
     },
     {
       "path": "scripts/boot/nuxel-cpbootd-manifest-check.sh",

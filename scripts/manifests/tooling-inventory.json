@@ -456,42 +456,6 @@
       "status": "active"
     },
     {
-      "path": "scripts/camera/nuxel_camera_caps.py",
-      "category": "camera",
-      "size_bytes": 9316,
-      "sha256": "baaa7af0699065a55eb9a1e344498e6c80e237120a847e385b9dddbd40ac7254",
-      "kind": "py",
-      "verification": "offline-validated",
-      "physical_qualification": false,
-      "safety_class": "SAFE_OFFLINE_LIBRARY",
-      "status": "active",
-      "purpose": "Loads and validates the shared schema-v2 camera capability model used across native, GTK, PWA, and bridge camera implementations."
-    },
-    {
-      "path": "scripts/camera/nuxel_camera_prefs.py",
-      "category": "camera",
-      "size_bytes": 8734,
-      "sha256": "d17d2c55505c3bae5b711f191aa315e6a4568744a46ec981fd62e36a8c3c1cd9",
-      "kind": "py",
-      "verification": "offline-validated",
-      "physical_qualification": false,
-      "safety_class": "SAFE_LOCAL_STATE",
-      "status": "active",
-      "purpose": "Versioned per-role camera preference store with schema validation, invalid-state recovery, and atomic writes."
-    },
-    {
-      "path": "scripts/camera/nuxel_camera_switch.py",
-      "category": "camera",
-      "size_bytes": 25667,
-      "sha256": "f0f8386dfce55c7f9c34c9be4fc4786f84a2556f72ffb11fe2ab480d236760a9",
-      "kind": "py",
-      "verification": "offline-validated",
-      "physical_qualification": false,
-      "safety_class": "REVIEW_REQUIRED_HARDWARE_TRANSACTION",
-      "status": "active",
-      "purpose": "Seventeen-boundary transactional camera mode-switch state machine with deterministic rollback and injectable hardware doubles."
-    },
-    {
       "path": "scripts/boot/nuxel-cpbootd-manifest-check.sh",
       "category": "boot",
       "size_bytes": 2022,
@@ -541,9 +505,10 @@
     }
   ],
   "summary": {
-    "tools": 48,
+    "tools": 45,
     "device_collected_files": 163,
     "device_collected_bytes": 2396236,
-    "r1b_new_imports": 7
+    "r1b_new_imports": 4,
+    "cross_source_exact_duplicates_resolved": 3
   }
 }

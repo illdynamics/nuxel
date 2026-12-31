@@ -23,11 +23,12 @@
     "handset_delta_hashed_candidates": 720,
     "handset_delta_unique_content_vs_r1": 692,
     "handset_delta_inspected": 24,
-    "handset_delta_newly_imported": 7,
+    "handset_delta_newly_imported": 4,
     "handset_delta_private_only": 17,
     "mac_vault_files_hash_verified": 22,
     "r1_files_hash_verified": 163,
-    "fedora_files_preserved": 110
+    "fedora_files_preserved": 110,
+    "handset_delta_exact_duplicates_resolved": 3
   },
   "archive_artifacts": [
     {
@@ -841,9 +842,9 @@
       "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py",
       "sha256": "baaa7af0699065a55eb9a1e344498e6c80e237120a847e385b9dddbd40ac7254",
       "size_bytes": 9316,
-      "disposition": "IMPORTED_ACTIVE_TOOL",
+      "disposition": "EXACT_DUPLICATE",
       "repository_paths": [
-        "scripts/camera/nuxel_camera_caps.py"
+        "shell/nuxel-camera-native/nuxel_camera_caps.py"
       ],
       "delivered_sha256": "baaa7af0699065a55eb9a1e344498e6c80e237120a847e385b9dddbd40ac7254",
       "reason": "reviewed source/config import"
@@ -853,9 +854,9 @@
       "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_prefs.py",
       "sha256": "d17d2c55505c3bae5b711f191aa315e6a4568744a46ec981fd62e36a8c3c1cd9",
       "size_bytes": 8734,
-      "disposition": "IMPORTED_ACTIVE_TOOL",
+      "disposition": "EXACT_DUPLICATE",
       "repository_paths": [
-        "scripts/camera/nuxel_camera_prefs.py"
+        "shell/nuxel-camera-portal/nuxel_camera_prefs.py"
       ],
       "delivered_sha256": "d17d2c55505c3bae5b711f191aa315e6a4568744a46ec981fd62e36a8c3c1cd9",
       "reason": "reviewed source/config import"
@@ -865,9 +866,9 @@
       "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_switch.py",
       "sha256": "f0f8386dfce55c7f9c34c9be4fc4786f84a2556f72ffb11fe2ab480d236760a9",
       "size_bytes": 25667,
-      "disposition": "IMPORTED_ACTIVE_TOOL",
+      "disposition": "EXACT_DUPLICATE",
       "repository_paths": [
-        "scripts/camera/nuxel_camera_switch.py"
+        "shell/nuxel-camera-portal/nuxel_camera_switch.py"
       ],
       "delivered_sha256": "f0f8386dfce55c7f9c34c9be4fc4786f84a2556f72ffb11fe2ab480d236760a9",
       "reason": "reviewed source/config import"

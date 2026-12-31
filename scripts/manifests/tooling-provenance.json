@@ -453,40 +453,43 @@
       "near_duplicate_of": null
     },
     {
-      "path": "scripts/camera/nuxel_camera_caps.py",
+      "path": "shell/nuxel-camera-native/nuxel_camera_caps.py",
       "sha256": "baaa7af0699065a55eb9a1e344498e6c80e237120a847e385b9dddbd40ac7254",
       "source_device": "nuxel-s10",
       "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py",
       "source_commit": null,
       "collected_at": "2026-12-31T16:27:29.667228+00:00",
       "original_permissions": "0o600",
-      "classification": "reusable-engineering-tool",
+      "classification": "exact_duplicate_of_main_canonical",
       "near_duplicate_of": null,
-      "transformation": "verbatim-private-original-preserved"
+      "transformation": "verbatim-private-original-preserved",
+      "duplicate_source_path": "scripts/camera/nuxel_camera_caps.py"
     },
     {
-      "path": "scripts/camera/nuxel_camera_prefs.py",
+      "path": "shell/nuxel-camera-portal/nuxel_camera_prefs.py",
       "sha256": "d17d2c55505c3bae5b711f191aa315e6a4568744a46ec981fd62e36a8c3c1cd9",
       "source_device": "nuxel-s10",
       "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_prefs.py",
       "source_commit": null,
       "collected_at": "2026-12-31T16:27:29.667228+00:00",
       "original_permissions": "0o600",
-      "classification": "reusable-engineering-tool",
+      "classification": "exact_duplicate_of_main_canonical",
       "near_duplicate_of": null,
-      "transformation": "verbatim-private-original-preserved"
+      "transformation": "verbatim-private-original-preserved",
+      "duplicate_source_path": "scripts/camera/nuxel_camera_prefs.py"
     },
     {
-      "path": "scripts/camera/nuxel_camera_switch.py",
+      "path": "shell/nuxel-camera-portal/nuxel_camera_switch.py",
       "sha256": "f0f8386dfce55c7f9c34c9be4fc4786f84a2556f72ffb11fe2ab480d236760a9",
       "source_device": "nuxel-s10",
       "source_path": "/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_switch.py",
       "source_commit": null,
       "collected_at": "2026-12-31T16:27:29.667228+00:00",
       "original_permissions": "0o600",
-      "classification": "reusable-engineering-tool",
+      "classification": "exact_duplicate_of_main_canonical",
       "near_duplicate_of": null,
-      "transformation": "verbatim-private-original-preserved"
+      "transformation": "verbatim-private-original-preserved",
+      "duplicate_source_path": "scripts/camera/nuxel_camera_switch.py"
     },
     {
       "path": "scripts/boot/nuxel-cpbootd-manifest-check.sh",

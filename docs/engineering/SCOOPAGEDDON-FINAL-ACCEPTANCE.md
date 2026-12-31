@@ -44,15 +44,15 @@ A bounded, read-only discovery covered `/root/`, `/usr/local/bin/`, `/usr/local/
 - Scoped live metadata inventory: **4,238** files; selected bounded source/config hash set: **720** files / **9,811,052** bytes.
 - `692` selected contents differed from the R1 private originals; `337` selected files exactly match an existing repository content hash.
 - Files needing independent safety review were streamed to the local private staging copy (24 files); none were executed.
-- Newly imported active tools: **7** (see table).
+- Newly inspected streamed candidates: **24**; **3** exact camera-module duplicates matched new main canonical files and were deduplicated; newly imported active tools in this delta: **4** (see table).
 - Remaining delta consists of runtime state/evidence, generated reference/protocol files, pre-existing source variants, historical backup variants, or private-only unsafe helpers. Explicit dispositions are in `scripts/manifests/cross-source-rescue-manifest.json`.
 - No handset file was deleted, moved, modified, rebooted, flashed, remounted, or reconfigured.
 
 | New repository path | Source device path | Disposition | Safety / verification |
 |---|---|---|---|
-| `scripts/camera/nuxel_camera_caps.py` | `/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py` | IMPORTED_ACTIVE_TOOL | shared capability-model loader; syntax + static review PASS |
-| `scripts/camera/nuxel_camera_prefs.py` | `/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_prefs.py` | IMPORTED_ACTIVE_TOOL | versioned preference store; syntax + static review PASS |
-| `scripts/camera/nuxel_camera_switch.py` | `/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_switch.py` | IMPORTED_ACTIVE_TOOL | injectable hardware-double transaction logic; syntax + static review PASS; no physical qualification claimed |
+| `shell/nuxel-camera-native/nuxel_camera_caps.py` (canonical) | `/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_caps.py` | EXACT_DUPLICATE | shared capability-model loader; hash + syntax PASS; no duplicate copy retained |
+| `shell/nuxel-camera-portal/nuxel_camera_prefs.py` (canonical) | `/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_prefs.py` | EXACT_DUPLICATE | versioned preference store; hash + syntax PASS; no duplicate copy retained |
+| `shell/nuxel-camera-portal/nuxel_camera_switch.py` (canonical) | `/usr/lib/nuxel/nuxel-camera-native/nuxel_camera_switch.py` | EXACT_DUPLICATE | injectable hardware-double transaction logic; hash + syntax PASS; no duplicate copy retained |
 | `scripts/boot/nuxel-cpbootd-manifest-check.sh` | `/usr/libexec/nuxel/nuxel-cpbootd-manifest-check.sh` | IMPORTED_ACTIVE_TOOL | read-only manifest SHA-256 preflight; `bash -n` PASS |
 | `scripts/networking/nuxel-zerotier-trust.py` | `/usr/libexec/nuxel/nuxel-zerotier-trust.py` | IMPORTED_ACTIVE_TOOL | sanitized reusable copy; dry-run by default, changes only with explicit `--apply`; syntax PASS |
 | `scripts/audio/nuxel-cs35.py` | `/usr/local/bin/nuxel-cs35.py` | IMPORTED_ACTIVE_TOOL | codec I2C diagnostic; syntax + static review PASS; requires explicit hardware/root |
@@ -82,7 +82,7 @@ Exact duplicate rules used SHA-256 first, then source comparison for near duplic
 - R1 private records: **163** unique records; vetted R1 imported tools: **41** unique tool hashes.
 - R2 private records: **22** hash-verified files; 7 wrapper duplicates and 8 private cleanup scripts documented.
 - R3 archive: **110** extracted files; **90** raw selection rows; **27** exact repository matches across the 90 raw files; no raw files left silently unreconciled.
-- R1B delta: **24** newly inspected files; **7** imported; **17** private-only/unrelated.
+- R1B delta: **24** newly inspected files; **4** imported; **3** exact duplicates of new main canonical camera modules; **17** private-only/unrelated.
 - The native current-tree comparisons intentionally preserve meaningful platform/device variants rather than replacing newer main implementations.
 
 All raw originals remain outside Git under `~/x/nuxel-scavenge-vault/`. The archive, staging directory, raw/private files, and VM material are excluded from the commit.

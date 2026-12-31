@@ -6,7 +6,7 @@ Recovered camera source and qualification utilities spanning the S10+ five-senso
 
 - M21 helpers: `bench.sh`, `cpumeasure.sh`, `dump.sh`, `fivesensor.sh`, `lifecycle.sh`, `reconnect.sh`, `expbuf-egl.c`, `expbuf-probe.c`, `hashspeed.c`, `memcpyspeed.c`, `nuxel-tone-curve.h`.
 - M23B capture/evidence utilities: `ref2.py`, `ref3.py`, `ref4.py`, `refdemosaic.py`.
-- M24 shared capability/switch modules: `nuxel_camera_caps.py`, `nuxel_camera_prefs.py`, `nuxel_camera_switch.py` (source-only switch logic with injectable hardware doubles; physical qualification remains pending).
+- M24 shared capability/switch modules: recovered handset originals are exact duplicates of canonical main files at `shell/nuxel-camera-native/nuxel_camera_caps.py` and `shell/nuxel-camera-portal/nuxel_camera_prefs.py` / `nuxel_camera_switch.py`; duplicates are recorded, not copied twice. Physical qualification remains pending.
 - `install-camera-provider.sh` is a device-mutating deployment helper and must not be run during rescue.
 
 ## Dependencies and safety
