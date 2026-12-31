@@ -1,0 +1,13 @@
+{
+ "file_role": "s5k4ha",
+ "sensor": "s5k4ha",
+ "mode_id": "4HA-A00",
+ "handset_position_id": "m23b-r6-stationary-20261230T0227CET-role-switch-only",
+ "aspect": "4:3",
+ "uncropped": true,
+ "optical_uncropped_verified": true,
+ "scene": "owner-dark-room-20261230",
+ "exposure_ev": 0.26,
+ "exposure_tolerance": 1.0,
+ "capture": "exp=2369 gain=512 raw BA10 3104x2326"
+}

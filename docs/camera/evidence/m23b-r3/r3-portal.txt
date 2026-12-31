@@ -1,0 +1,7 @@
+provider_active_before=active
+{"verified":true,"seq":108,"framesize":14439808,"sha256":"52fcfdb730653a8f5c409f8c341651840431d0cd491ef02af6d2fb830afa88af","width":3104,"height":2326,"bayer":"grbg10le","monotonic_ns":18508372669377,"node":"org.nuxel.Camera.main"}
+Traceback (most recent call last):
+  File "<stdin>", line 11, in <module>
+gi.repository.GLib.GError: g-dbus-error-quark: GDBus.Error:org.freedesktop.DBus.Error.AccessDenied: Portal operation not allowed: Unable to open /proc/660249/root (9)
+portal_consume_rc=1
+{"verified":true,"seq":108,"framesize":14439808,"sha256":"52fcfdb730653a8f5c409f8c341651840431d0cd491ef02af6d2fb830afa88af","width":3104,"height":2326,"bayer":"grbg10le","monotonic_ns":18508372669377,"node":"org.nuxel.Camera.main"}

@@ -146,6 +146,26 @@ CAMERA_ROLES = {
 }
 CAMERA_APP_IDS = ('nuxel-camera', 'org.nuxel.CameraPWA')
 
+
+def _camera_role_entries(model=None):
+    """Apply the shared wide-label gate without importing a second model."""
+    out = [{'id': key, 'name': label, 'sensor': sensor}
+           for key, (label, sensor) in CAMERA_ROLES.items()]
+    wide = False
+    if isinstance(model, dict):
+        opt = model.get('optical_evidence') or {}
+        conf = (model.get('interfaces') or {}).get('front_aux') or {}
+        wide = bool(conf.get('wide_label_enabled') is True and
+                    opt.get('wide_label_enabled') is True and
+                    opt.get('wider_than_front_main') in
+                    ('VERIFIED_PHYSICAL_PAIR', 'VERIFIED_SAME_POSITION_HORIZONTAL'))
+    for row in out:
+        if row['id'] == 'front_main':
+            row['name'] = 'Front 1×'
+        elif row['id'] == 'front_aux':
+            row['name'] = 'Front Wide' if wide else 'Front auxiliary'
+    return out
+
 # D-Bus reply timeout (seconds) for bridge -> nuxel-portal calls. Must exceed
 # NUXEL_PORTAL_TIMEOUT_SECONDS so a pending consent dialog resolves via the
 # portal's own timeout (auto-deny) instead of a 25s dbus default NoReply that
@@ -645,7 +665,9 @@ class NetworkManagerConnector:
         out = []
         for path in mgr.GetDevices():
             if self._device_type(path) == 2:
-                out.append(path)
+                _, props = self._device(path)
+                if str(props.Get(self.DEV_IFACE, 'Interface')) != 'wlan1':
+                    out.append(path)
         return out
 
     def _wifi_device(self):
@@ -905,6 +927,8 @@ class NetworkManagerConnector:
                 _, device_props = self._device(device_path)
                 interface = str(device_props.Get(self.DEV_IFACE, 'Interface'))
                 state = int(device_props.Get(self.DEV_IFACE, 'State'))
+                if interface == 'wlan0':
+                    wifi_enabled = wifi_enabled and device_props.Get(self.DEV_IFACE, 'Managed')
                 link = self._interface_link_facts(interface)
                 wifi_devices.append({
                     'interface': interface, 'state': state, 'path': device_path,
@@ -977,7 +1001,12 @@ class NetworkManagerConnector:
         try:
             self._refresh_proxy()
             props = dbus.Interface(self.nm_proxy, self.PROPS)
-            props.Set(self.NM_IFACE, 'WirelessEnabled', dbus.Boolean(bool(enabled)))
+            if os.path.exists('/sys/class/net/wlan0') and os.path.exists('/usr/libexec/nuxel/nuxel-hotspot'):
+                path = dbus.Interface(self.nm_proxy, self.NM_IFACE).GetDeviceByIpIface('wlan0')
+                _, station = self._device(path)
+                station.Set(self.DEV_IFACE, 'Managed', dbus.Boolean(bool(enabled)))
+            if enabled or not os.path.exists('/usr/libexec/nuxel/nuxel-hotspot'):
+                props.Set(self.NM_IFACE, 'WirelessEnabled', dbus.Boolean(bool(enabled)))
             status = self.get_status()
             if not status.get('available'):
                 return {'success': False, 'error': status.get('error', 'NetworkManager unavailable')}
@@ -3043,6 +3072,10 @@ class NuxelBridgeService(dbus.service.Object):
                     merged[cap] = value
         grants = self.capability_grants.get(app_id, {})
         canonical = resolve_capability(capability)
+        # The registry also lists wire aliases as keys. resolve_capability
+        # can therefore return the delegate itself even after a camera deny.
+        if capability in ('camera:preview', 'camera:capture') and grants.get('camera') == 'deny':
+            return False
         if grants.get(capability) == 'deny' or grants.get(canonical) == 'deny':
             return False
         if self._grant_live(app_id, capability):
@@ -3819,17 +3852,115 @@ class NuxelBridgeService(dbus.service.Object):
 
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def CameraStatus(self, app_id):
-        return json.dumps(self._camera_status_payload())
+        status = self._camera_status_payload()
+        if app_id == 'org.nuxel.CameraPWA':
+            # A fresh provider marker can belong to a different authorized app.
+            status['preview_allowed'] = self._check_capability(app_id, 'camera:capture')
+        return json.dumps(status)
 
     @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
     def CameraRoles(self, app_id):
         if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
             return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
         status = self._camera_status_payload()
-        return json.dumps({'success': True, 'roles': [
-            {'id': key, 'name': label, 'sensor': sensor}
-            for key, (label, sensor) in CAMERA_ROLES.items()],
+        model = None
+        try:
+            env_path = os.environ.get('NUXEL_CAMERA_CAPABILITY_MODEL')
+            for path in ([env_path] if env_path else []) + [
+                    '/usr/share/nuxel/camera/capability-model.json',
+                    '/etc/nuxel/camera/capability-model.json']:
+                with open(path) as fh:
+                    model = json.load(fh)
+                break
+        except (OSError, ValueError):
+            model = None
+        # Display names are advisory; the underlying role picker contains only
+        # these verified identities.  No invented zoom ratio or FOV numeric.
+        return json.dumps({'success': True, 'roles': _camera_role_entries(model),
             'role': status['role'], 'runtime_generation': status['runtime_generation']})
+
+    # Mission 24A: the shared capability model is one authoritative document;
+    # the bridge serves it verbatim (no separate JS/hardware inventory). The
+    # PWA bundle copy and the GTK loader resolve against the same schema v2.
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CameraCapabilities(self, app_id):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        env_path = os.environ.get('NUXEL_CAMERA_CAPABILITY_MODEL')
+        candidates = ([env_path] if env_path else []) + [
+            '/usr/share/nuxel/camera/capability-model.json',
+            '/etc/nuxel/camera/capability-model.json']
+        model = None
+        last_exc = None
+        for path in candidates:
+            try:
+                with open(path) as fh:
+                    model = json.load(fh)
+                break
+            except (OSError, ValueError) as exc:
+                last_exc = exc
+        if model is None:
+            return json.dumps({'success': False, 'error_code': 'CAPABILITY_MODEL_UNAVAILABLE',
+                               'error': str(last_exc)[:200]})
+        if model.get('schema') != 2 or not isinstance(model.get('modes'), list):
+            return json.dumps({'success': False, 'error_code': 'CAPABILITY_MODEL_INVALID'})
+        return json.dumps({'success': True, 'schema': model['schema'],
+                           'source_authorization': model.get('source_authorization'),
+                           'model': model})
+
+    # Mission 24A §14: one shared versioned preference contract serves GTK,
+    # the PWA and the provider. The bridge persists through the same
+    # PreferenceStore; defaults derive from the shared capability model (front
+    # preview mirror ON), so no surface can drift into a private inventory.
+    def _camera_prefs_store(self):
+        repo = os.environ.get('NUXEL_CAMERA_REPO') or os.path.abspath(
+            os.path.join(os.path.dirname(__file__), '..', '..', '..'))
+        for sub in ('shell/nuxel-camera-portal', 'shell/nuxel-camera-native'):
+            cand = os.path.join(repo, sub)
+            if os.path.isdir(cand) and cand not in sys.path:
+                sys.path.insert(0, cand)
+        # Installed images package both helpers beside the GTK application.
+        installed = '/usr/lib/nuxel/nuxel-camera-native'
+        if os.path.isdir(installed) and installed not in sys.path:
+            sys.path.append(installed)
+        from nuxel_camera_prefs import PreferenceStore
+        model = None
+        try:
+            from nuxel_camera_caps import load_model
+            model = load_model(os.environ.get('NUXEL_CAMERA_CAPABILITY_MODEL') or None)
+        except Exception:
+            model = None  # defaults degrade to all-OFF mirrors; never fabricated
+        return PreferenceStore(model=model)
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='s', out_signature='s')
+    def CameraGetPreferences(self, app_id):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        try:
+            store = self._camera_prefs_store()
+            data = store.load()
+        except Exception as exc:
+            return json.dumps({'success': False, 'error_code': 'PREFERENCES_UNAVAILABLE',
+                               'error': str(exc)[:200]})
+        return json.dumps({'success': True, 'schema': data['schema'],
+                           'cameras': data['cameras']})
+
+    @dbus.service.method(INTERFACE_NAME, in_signature='sss', out_signature='s')
+    def CameraSetPreferences(self, app_id, role, patch_json):
+        if app_id not in CAMERA_APP_IDS or not self._check_capability(app_id, 'camera:capture'):
+            return json.dumps({'success': False, 'error_code': 'PERMISSION_DENIED'})
+        if role not in CAMERA_ROLES:
+            return json.dumps({'success': False, 'error_code': 'INVALID_ROLE'})
+        try:
+            patch = json.loads(patch_json) if patch_json else {}
+            if not isinstance(patch, dict):
+                raise ValueError('patch must be an object')
+            store = self._camera_prefs_store()
+            entry = store.set_role(role, patch)
+        except Exception as exc:
+            return json.dumps({'success': False, 'error_code': 'PREFERENCE_REJECTED',
+                               'error': str(exc)[:200]})
+        return json.dumps({'success': True, 'role': role, 'entry': entry})
 
     @dbus.service.method(INTERFACE_NAME, in_signature='ss', out_signature='s')
     def CameraSelectRole(self, app_id, role):

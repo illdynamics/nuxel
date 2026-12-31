@@ -962,6 +962,8 @@ install -Dm0644 /nuxel/shell/nuxel-camera-native/org.nuxel.CameraNative.desktop 
     "$STAGE/usr/share/applications/org.nuxel.CameraNative.desktop"
 install -Dm0644 /nuxel/assets/app-icons/128/nuxel-camera-appicon.png \
     "$STAGE/usr/share/icons/hicolor/128x128/apps/org.nuxel.CameraNative.png"
+# Override the vendor desktop ID without replacing package-owned files.
+install -Dm0644 /nuxel/shell/config/google-chrome.desktop "$STAGE/usr/local/share/applications/google-chrome.desktop"
 install -Dm0644 /nuxel/shell/config/org.gnome.Calls.desktop "$STAGE/usr/share/applications/org.gnome.Calls.desktop"
 # Disabled unless an exact, locally tested rev26 probe has been approved.
 install -Dm0755 /nuxel/services/nuxel-s10/bin/nuxel-camera-runtime "$STAGE/usr/lib/nuxel/nuxel-camera-runtime"

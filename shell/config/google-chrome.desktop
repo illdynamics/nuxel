@@ -1,0 +1,10 @@
+[Desktop Entry]
+Type=Application
+Name=Google Chrome
+TryExec=/usr/bin/google-chrome-stable
+Exec=/usr/bin/google-chrome-stable --ozone-platform=wayland --disable-gpu --enable-features=WebRtcPipeWireCamera %U
+Icon=google-chrome
+Terminal=false
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=Google-chrome

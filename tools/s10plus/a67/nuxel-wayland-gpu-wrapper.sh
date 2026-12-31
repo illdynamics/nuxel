@@ -43,11 +43,30 @@ for node in /dev/mali0 /dev/udmabuf; do
 done
 
 if [ -e "$FALLBACK" ]; then
+  # M23B-R6 dead-decon recovery: the marker means the nuxel-decon backend is
+  # unusable this boot (kernel display stack never came up), but the kbase EGL
+  # GPU may still be alive.  Keep the headless backend, yet composite with the
+  # gles2 renderer on udmabuf so dmabuf app surfaces (COSMIC/wgpu, GTK-GL apps)
+  # are visible in screencopy -- pixman cannot import them and leaves those
+  # windows invisible.  Stay on pixman only when EGL is not ready this boot.
   export NUXEL_GPU=0
-  export WLR_RENDERER=pixman
   export WLR_BACKENDS=headless,libinput
   export WLR_HEADLESS_OUTPUTS=1
-  echo "nuxel-wayland: GPU fallback marker present; using pixman headless" >&2
+  # The profile helper treats the compositor fallback marker as not-ready by
+  # design; point it at a dummy path so it evaluates the live kbase EGL stack.
+  if [ -x /usr/lib/nuxel/nuxel-graphics-profile ] &&
+     NUXEL_GPU_FALLBACK_MARKER=/run/nuxel-fallback-marker-dummy      timeout 8 /usr/lib/nuxel/nuxel-graphics-profile probe --refresh >/run/nuxel-gpu-fallback-probe.json 2>&1 &&
+     grep -q '"ready": true' /run/nuxel-gpu-fallback-probe.json; then
+    export WLR_RENDERER=gles2
+    export MESA_LOADER_DRIVER_OVERRIDE=panfrost
+    export MESA_KBASE_NODE=/dev/mali0
+    export __EGL_VENDOR_LIBRARY_FILENAMES=/etc/nuxel/egl-kbase.json
+    export LIBGL_DRIVERS_PATH=/usr/lib64/dri
+    echo "nuxel-wayland: GPU fallback marker present; headless + kbase gles2 renderer" >&2
+  else
+    export WLR_RENDERER=pixman
+    echo "nuxel-wayland: GPU fallback marker present; using pixman headless" >&2
+  fi
 else
   export NUXEL_GPU=1
   export WLR_RENDERER=gles2

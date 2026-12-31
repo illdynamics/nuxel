@@ -20,7 +20,7 @@
   "gain_min": 32,
   "green_gain": 1.0,
   "height": 1368,
-  "mirror": true,
+  "mirror": false,
   "note": "shares CIS_CLK1 with 4HA and CSIS 17050000 with 3M3; requires --switch front_main lease",
   "orientation": "counterclockwise",
   "output_format": "NV12",

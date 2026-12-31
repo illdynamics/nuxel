@@ -1,0 +1,12 @@
+# M23B R3 — Chrome WebRTC getUserMedia attempt (2026-12-29)
+# chrome: /usr/bin/google-chrome-stable (installed), run in the Wayland session.
+# Observed blockers (environment, not camera):
+#  - as nuxel: /dev/dri/{card0,renderD128} root-only crw------- -> ANGLE/EGL fails,
+#    GPU process exits (EGL_NOT_INITIALIZED); with --disable-gpu software path.
+#  - a gcr-prompter "Authentication required — login keyring did not get unlocked"
+#    dialog blocked the page; after killing gcr-prompter the page loaded:
+#    test page: {"boot": true, "secure": true, "hasMD": true} -> getUserMedia called,
+#    but no mediaDevices resolution and no camera marker advance was ever observed.
+#  - chrome crashed (core dumped) during the runs; probe-filed as environment
+#    blocker (GPU/keyring crash), NOT a camera defect. WebRTC gate NOT PASSED.
+# no page modification was needed beyond a local test page; no app was modified.
