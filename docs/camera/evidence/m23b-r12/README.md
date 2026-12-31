@@ -141,3 +141,43 @@ At 09:51:23 switching mode and Next lens ~0.6 s apart gave a no-frames
 error and rollback. Retry restored auxiliary, picker switched to main.
 After recording fix Next lens with a two-second gap succeeded twice.
 Investigate the overlapping requests separately.
+
+## Rapid switch and integrated physical sweep
+
+f120071e with f8cf5ba5. Camera Web Next lens, active python3.14 MJPEG
+peers, matching owner, CIS probe and PipeWire source serial, 1080×1920
+portrait. The same room anchors were visible across all three rear fields
+of view. Chair left, table edge running up to the right, outlet strip and
+cable to its left. Window above table on wide. Main was out of focus.
+All upright. Front views and saves above. These post-fix checks supersede
+the earlier 09:45 rear bridge sweep.
+
+| CET | CIS | Generation / source / peer | RAW sequence/hash |
+|---|---|---|---|
+| 09:54:36 | S5K4HA 48ab | 79926 / 7211 / 7217 | Live and recorded above, fresh pair below |
+| 09:55:03–10 | S5K2L4 20c4 | 80897 / 7357 / 7363 | 132/4815a57d, fresh pair below |
+| 09:55:16–22 | S5K3P9 3109 | 81404 / 7411 / 7421 | 63/ea3bca81 → 296/f5c1e8b1 |
+| 09:55:28–35 | S5K3M3 30d3 | 81842 / 7468 / 7474 | 19/c7502e97 → 134/4da47d58 |
+| 09:55:41–45 | S5K3J1 30a1 | 82377 / 7522 / 7532 | 22/c7a5587d → 143/2c3752d8, Home STREAMOFF :51 |
+
+At boot the shared pins gpc1-5 and gpc1-4 caused -22 at 6-0010 and
+6-002d. The guarded switch physically probed both. The static diagnostic
+expects S5K4H7 while live auxiliary CIS is S5K4HA. Probe failures retained.
+
+Old mode handler stopped and reopened the same MJPEG stream on each tap.
+Superseded first-frame retry could reconnect after generation changed, then
+stop the new preview because both MediaStream objects were null. Now reuse
+the live MJPEG connection through mode selection and abandon obsolete waits.
+Microphone permission remains in startRecording. Node syntax clean and
+test-mission24a-pwa.py 16/16 including mode callback test.
+Served /usr/share/nuxel/pwa/nuxel-apps/camera-gallery/index.html
+66c5d30223649514d55f24547304932fe5de11417cf7232fdf63a8e12f8723d4
+and js/camera.js?v=m23b-r12-1
+dff85d1b2be151e0233b95c1671b3c814c4d2c004f711160370725ac1f566001.
+Backups /root/m23b-r12/{index.html,camera.js}.r11. Recents → Camera Web
+Close and relaunch required to replace the running document.
+At 09:59:40–47 upright S5K4HA 87715/8142/8337 advanced 0/44d1a3eb →
+193/db0cae27. Same peer through mode toggle. Switched back to photo then
+Next lens after 0.6 s. Only one new preview GET at :53. S5K2L4
+90034/8400/8406 upright live at :54, 20/440dbcaf.
+At 10:00:01 that same peer reached 137/ffd0541c before Home.

@@ -551,6 +551,7 @@
           throw new Error('Physical provider role or privacy changed');
         }
         var hostGrant = await host.cameraAuthorize();
+        if (request !== generation || suspended || document.hidden) return false;
         if (!hostGrant || !hostGrant.ok)
           throw new Error((hostGrant && hostGrant.error) || 'Camera permission host denied access');
       } else {
@@ -627,6 +628,7 @@
         // generous first-frame budget before declaring failure.
         var previewed = false;
         for (var mjpegAttempt = 0; mjpegAttempt < 3 && !previewed; mjpegAttempt++) {
+          if (request !== generation) return false;
           if (mjpegAttempt > 0) await startMjpegPreview();
           var waited = 0;
           while (!(state.mjpeg && state.mjpeg.frames > 0) && waited < 5000
@@ -634,6 +636,7 @@
             await new Promise(function (resolve) { setTimeout(resolve, 150); });
             waited += 150;
           }
+          if (request !== generation) return false;
           previewed = !!(state.mjpeg && state.mjpeg.frames > 0);
         }
         if (!previewed) {
@@ -740,7 +743,7 @@
       updateIndicator();
       return true;
     } catch (e) {
-      if (request !== generation && state.stream !== stream) return false;
+      if (request !== generation) return false;
       setStatus('Camera not available: ' + (e && e.message ? e.message : e), 'error');
       stopStream();
       return false;
@@ -1088,10 +1091,14 @@
 
     var sm = $('switch-mode');
     if (sm) sm.addEventListener('click', function () {
+      if (state.busy || (state.recordingId && !state.recording)) return;
+      var wasRecording = state.recording;
       if (state.recording) stopRecording(false);
       state.mode = state.mode === 'photo' ? 'video' : 'photo';
       updateModeUI();
-      // Reopen stream with/without audio as the mode requires.
+      // MJPEG preview is video-only in either mode. The recorder requests
+      // its own microphone grant and restores preview on completion.
+      if (wasRecording || (state.mjpeg && state.mjpeg.alive)) return;
       stopStream();
       startCamera();
     });

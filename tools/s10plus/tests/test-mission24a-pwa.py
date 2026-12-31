@@ -108,6 +108,33 @@ class PwaWiring(unittest.TestCase):
         """
         subprocess.run(['node', '-e', script, str(CAMERA_JS)], check=True)
 
+    @unittest.skipUnless(shutil.which('node'), 'node unavailable on host')
+    def test_mode_change_keeps_live_mjpeg_and_avoids_duplicate_restarts(self):
+        script = """
+        const assert = require('assert/strict');
+        const js = require('fs').readFileSync(process.argv[1], 'utf8');
+        const body = js.slice(js.indexOf("var sm = $('switch-mode')"),
+                              js.indexOf("var gb = $('gallery-btn')"));
+        let click, calls = [];
+        const state = {mode: 'photo', mjpeg: {alive: true}};
+        const bind = new Function('$', 'state', 'stopRecording', 'updateModeUI',
+                                  'stopStream', 'startCamera', body);
+        bind(() => ({addEventListener: (_, fn) => click = fn}), state,
+             () => calls.push('finish'), () => {}, () => calls.push('stop'),
+             () => calls.push('start'));
+        click();
+        assert.equal(state.mode, 'video');
+        assert.deepEqual(calls, []);
+        state.recording = true;
+        click();
+        assert.deepEqual(calls, ['finish']);
+        state.recording = false;
+        state.mjpeg = null;
+        click();
+        assert.deepEqual(calls, ['finish', 'stop', 'start']);
+        """
+        subprocess.run(['node', '-e', script, str(CAMERA_JS)], check=True)
+
     def test_select_role_reloads_per_camera_preferences(self):
         js = read(CAMERA_JS)
         # The selectRole finally block must reload this role's config (§13/§16).
