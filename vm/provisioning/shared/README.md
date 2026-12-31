@@ -7,3 +7,5 @@
   model weights never belong in Git.
 - Do not merge Mac HVF, Fedora KVM, x86_64 VirtualBox and ARM64 guest profiles
   into one universal launcher; keep explicit backend/architecture adapters.
+
+For Mac profiles, replace `SHARED_WORKSPACE`, `DISK_IMAGE`, and `FIRMWARE` with local placeholders at runtime.
