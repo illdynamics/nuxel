@@ -1,8 +1,9 @@
 # S10+ receiver qualification, 2026-12-31
 
-**Staged only. No live installation or calls.** PR #132 stays draft. The
-production radio still has a speaker override. Holding the phone to the ear
-for a test is unsafe until the receiver profile and isolation are confirmed.
+**Deployed userspace, no calls placed.** PR #132 stays draft. The production
+radio still has a speaker override in its permanent configuration; the
+qualification drop-in now overrides it to `earpiece` while the scoped test
+window is active.
 
 ## Provenance
 
@@ -36,15 +37,13 @@ installed executable. Its running image matched the installed SHA-256.
 | Idle readback | All 32 numeric route controls resolved. Both amp enables on, both mute enums 1 (unmuted), PCM gains 12, digital volumes 817. SPKDAT1 and both HPOUT switches off/off. RDMA1_EN and SPKAMP_EN 1. Audio mode 0. These are pre-call observations only. |
 | Crossbar | SPUS IN1/OUT1 0/0, SIFS1 1, UAIF1 SPK 2, both switches on, 48000 Hz, 16 bits, two channels. NSRC0 8, NSRC1 0. Both enumerate UAIF0 at 8 and UAIF1 at 9. SIFM1 0 means WDMA, WDMA1_EN 1 means On. |
 
-The observed idle route string was earpiece, but effective systemd configuration
-included 98-speaker-default.conf. Voice status at idle cannot prove the next
-call's route. The installed closed device policy only listed modem nodes. The
-candidate explicitly allows card 0 mixer and WDMA1 capture while retaining the
-closed policy. Legacy tracing and SDP dumps must be disabled during tests.
-The audio-session script already matched. Preserve the camera bus handling,
-the existing bounded-stop drop-in and the PipeWire WDMA1 source. Check actual
-PCM ownership during calls before attributing silence to NSRC0. Leave the
-NSRC1 candidate off. No kernel, camera, boot, peripheral or mixer changes.
+The installed closed device policy only listed modem nodes. The candidate
+explicitly allows card 0 mixer and WDMA1 capture while retaining the closed
+policy. Legacy tracing and SDP dumps are disabled by the qualification drop-in.
+The audio-session script already matched. Preserve the camera bus handling, the
+existing bounded-stop drop-in and the PipeWire WDMA1 source. Check actual PCM
+ownership during calls before attributing silence to NSRC0. The NSRC1 candidate
+remains off. No kernel, camera, boot, peripheral or mixer changes were made.
 
 ## Native build and verification
 
@@ -63,7 +62,8 @@ with /lib/ld-linux-aarch64.so.1. The target loader resolved every dependency.
 The staged units passed systemd-analyze verify, including a separate load with
 the test overrides. Effective production units have not changed.
 
-- 23/23 acceptance tests passed on the phone with private buses and mock radio.
+- 23/23 acceptance tests passed on the phone with private buses and mock radio;
+the new exact-`1200` dialer guard contract passed as well.
   The guarded bridge test refused CLI requests even for the permitted destination.
   The permit fixture uses a temporary directory. No real permit was issued.
 - The native one-shot guard test, codec/SDP vectors, software duplex and
@@ -77,12 +77,19 @@ the test overrides. Effective production units have not changed.
 - Historical offline sanitizer results belong to the earlier checkpoint.
   No fresh sanitizer claim for the integrated stack.
 
+GNOME Calls was absent at preflight. It was restored user-scoped from Flathub
+at version 51.1 with the existing `org.mobian_project.CallAudio=talk` and
+`org.ofono=talk` permissions, `autoload-plugins=['mm', 'ofono', 'sip']`, the
+branch wrapper at `/usr/lib/nuxel/nuxel-flatpak-calls`, and the matched oFono
+bridge enabled and active. The bridge reports the native modem online.
+
 ## Remaining physical gates
 
-The exclusive maintenance window has not been confirmed. Operator voicemail
-destination, plan charges and per-call approval are outstanding. No test calls,
-owner decisions, genuine inbound offers under test, route transitions or reboot
-occurred. Both GUIs, top audibility, bottom isolation, uplink, true network
-duplex, mute, volume, hangup, media restoration, accessories, service recovery,
-persistence and final parity are unverified. A voicemail greeting cannot
-certify speech intelligibility. See the [deployment and rollback procedure](deployment.md).
+The operating window was confirmed idle and the userspace deployment is live.
+Operator voicemail destination, plan charges and per-call approval remain
+outstanding. No test calls, owner decisions, genuine inbound offers under
+test, route transitions or reboot occurred. Both GUIs, top audibility, bottom
+isolation, uplink, true network duplex, mute, volume, hangup, media
+restoration, accessories, service recovery, persistence and final parity are
+unverified. A voicemail greeting cannot certify speech intelligibility. See
+the [deployment and rollback procedure](deployment.md).

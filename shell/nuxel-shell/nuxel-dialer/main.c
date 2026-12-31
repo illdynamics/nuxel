@@ -1011,6 +1011,14 @@ dialer_initiate_call(NuxelDialer *dialer)
         gtk_label_set_text(GTK_LABEL(dialer->call_status), "No voice network registered");
         return;
     }
+    /* Qualification guard: this build is intentionally scoped to the one
+     * owner-approved test destination.  Incoming calls and in-call DTMF are
+     * separate paths and remain available. */
+    if (strcmp(number, "1200") != 0) {
+        gtk_label_set_text(GTK_LABEL(dialer->call_status),
+                           "Only 1200 is permitted in this qualification build");
+        return;
+    }
     if (getenv("NUXEL_DIALER_TRACE"))
         g_message("[DialerProbe] initiate modem_ready=%d pending=%d", dialer->modem_ready, dialer->command_pending);
     native_command(dialer, "Dial", g_variant_new("(s)", number), "call:initiate");

@@ -1,6 +1,6 @@
 # PWN-EAR-FINAL — exact current state and source review
 
-**2026-12-31** · [R6 physical evidence](docs/ear-r6/physical-qualification.md) · Main a1d343b6 was merged at 811a18ed. Candidate 1272ae15 is staged. The running radio still uses the original binary.
+**2026-12-31** · [R6 physical evidence](docs/ear-r6/physical-qualification.md) · Main a1d343b6 was merged at 811a18ed. Candidate 1272ae15 is staged. The matched ARM64 userspace is deployed; physical calls remain unverified.
 Date: 2026-12-13. This historical receiver ledger was renamed to avoid a collision with other missions. See AUDIOGEDDON-EAR.md for the subsequent offline build and test results.
 
 ## Baseline and status vocabulary
