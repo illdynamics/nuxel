@@ -1,9 +1,9 @@
 # S10+ receiver qualification, 2026-12-31
 
 **Deployed userspace, no calls placed.** PR #132 stays draft. The production
-radio still has a speaker override in its permanent configuration; the
-qualification drop-in now overrides it to `earpiece` while the scoped test
-window is active.
+radio source unit defaults to `earpiece`; the qualification drop-in temporarily
+overrides the older saved speaker-default drop-in while the scoped test window
+is active.
 
 ## Provenance
 
@@ -42,8 +42,11 @@ explicitly allows card 0 mixer and WDMA1 capture while retaining the closed
 policy. Legacy tracing and SDP dumps are disabled by the qualification drop-in.
 The audio-session script already matched. Preserve the camera bus handling, the
 existing bounded-stop drop-in and the PipeWire WDMA1 source. Check actual PCM
-ownership during calls before attributing silence to NSRC0. The NSRC1 candidate
-remains off. No kernel, camera, boot, peripheral or mixer changes were made.
+ownership during calls before attributing silence to NSRC0. The board graph
+contains an independent NSRC1 -> SPUM ASRC2 -> SIFM1 -> WDMA1 microphone path;
+the R4 receiver route now selects it alongside NSRC0/UAIF1 feedback by default
+and restores the ordinary NSRC0/UAIF0 microphone route on teardown. No kernel,
+camera, boot, peripheral or mixer changes were made.
 
 ## Native build and verification
 
@@ -93,3 +96,27 @@ isolation, uplink, true network duplex, mute, volume, hangup, media
 restoration, accessories, service recovery, persistence and final parity are
 unverified. A voicemail greeting cannot certify speech intelligibility. See
 the [deployment and rollback procedure](deployment.md).
+
+## R4 candidate (2026-12-31)
+
+The matched candidate was rebuilt natively only for the affected ARM64
+`nuxel-radiod` after the board-source audit. The DAPM graph in the pinned
+`abox_cmpnt_v20.c` exposes `NSRC0 -> SPUM ASRC1 -> SIFM0 -> WDMA1` and
+`NSRC1 -> SPUM ASRC2 -> SIFM1 -> WDMA1`; `NSRC1` enumerates UAIF0 at value 8 and
+`SIFM1` selects WDMA at value 0. The receiver route now configures NSRC0=UAIF1
+for class-D feedback and NSRC1=UAIF0 -> SIFM1=WDMA -> WDMA1 for microphone
+capture, with read-back checks for all five controls. The old opt-in
+`NUXEL_NSRC0_DUPLEX_CANDIDATE=1` is no longer needed; an explicit `0` retains
+an investigation-only escape hatch. The route does not alter gains, protection
+registers, timings or fallback behavior.
+
+Live read-back before deployment remained idle, registered, zero calls, with
+NSRC0=8, NSRC1=0, SIFM0=0, SIFM1=0 and WDMA1_EN=1. The affected binary was
+backed up at `/var/tmp/ear-r4-backup.VCUawJbj/nuxel-radiod` and deployed by
+same-directory rename. Installed hash is
+`b1a2122e92bf35b49bcd6828c497ac46de1cf70562187639104b258126f267dc`.
+The service re-registered, reported `audio_route=earpiece`, zero failed units
+and the same scoped `1200-only` guard. No physical call or reboot has yet been
+performed; this is not acoustic proof. The saved `98-speaker-default.conf`
+drop-in still needs coordinated retirement for permanent receiver-default
+persistence. See the [deployment and rollback procedure](deployment.md).

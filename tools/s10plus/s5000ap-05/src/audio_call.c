@@ -249,8 +249,15 @@ static void call_audio_state_clear(void)
 static bool enum_set_verify(const char *name, const char *value);
 static bool bool_set_verify(const char *name, bool on);
 static bool mic_capture_route_apply(void);
+static bool duplex_capture_route_apply(void);
 static void route_restore_multimedia(void)
 {
+    /* Receiver feedback stays on NSRC0/UAIF1 and microphone capture stays on
+     * NSRC1/UAIF0.  Restore the ordinary WDMA1 capture source only after the
+     * call-owned feedback path has been released. */
+    (void)duplex_capture_route_apply();
+    (void)enum_set_verify("ABOX NSRC1", "0");
+    (void)enum_set_verify("ABOX SIFM1", "0");
     (void)mic_capture_route_apply();
     /* After a call ends, return the ABOX audio mode to NORMAL so the media
      * (multimedia) path is not left in IN_CALL mode.  The per-amp amplifier
@@ -286,6 +293,20 @@ static bool mic_capture_route_apply(void)
     return enum_set_verify("ABOX NSRC0", "8")     /* UAIF0 = codec mic I2S */
         && enum_set_verify("ABOX SIFM0", "0")     /* WDMA       */
         && enum_set_verify("ABOX WDMA1_EN", "1"); /* WDMA1 gate On */
+}
+
+/* Receiver calls need UAIF1 feedback on NSRC0, while the microphone needs
+ * UAIF0 on an independent converter.  The board DAPM graph exposes both
+ * NSRC0 -> SPUM ASRC1 -> SIFM0 -> WDMA1 and NSRC1 -> SPUM ASRC2 -> SIFM1 ->
+ * WDMA1.  Configure the second path explicitly; do not time-share NSRC0 or
+ * change any gain. */
+static bool duplex_capture_route_apply(void)
+{
+    return enum_set_verify("ABOX NSRC0", "9")     /* UAIF1 receiver feedback */
+        && enum_set_verify("ABOX SIFM0", "0")     /* WDMA (unused here)       */
+        && enum_set_verify("ABOX NSRC1", "8")     /* UAIF0 microphone         */
+        && enum_set_verify("ABOX SIFM1", "0")     /* WDMA                     */
+        && enum_set_verify("ABOX WDMA1_EN", "1"); /* WDMA1 gate On            */
 }
 
 static bool route_apply(const char *card, enum rtp_audio_route route);
@@ -1291,7 +1312,10 @@ static bool route_apply_locked(const char *card, enum rtp_audio_route route)
      * marker keeps multimedia and tunnel services from re-enabling the
      * speaker until teardown/recovery. */
     const char *duplex_env = getenv("NUXEL_NSRC0_DUPLEX_CANDIDATE");
-    bool duplex_candidate = duplex_env && !strcmp(duplex_env, "1");
+    /* The receiver contract is full duplex by default.  Keep the inherited
+     * numeric-off escape hatch for compatibility with the old qualification
+     * fixture, but do not make a normal call depend on a temporary env var. */
+    bool duplex_candidate = !duplex_env || strcmp(duplex_env, "0") != 0;
     /* A renumbered amp control must never become an arbitrary write. */
     if (system("timeout -k 1 3 amixer -c 0 cget numid=642 | grep -F \"name='Left AMP Mute'\" >/dev/null") ||
         system("timeout -k 1 3 amixer -c 0 cget numid=662 | grep -F \"name='Right AMP Mute'\" >/dev/null"))
@@ -1342,11 +1366,10 @@ static bool route_apply_locked(const char *card, enum rtp_audio_route route)
            * on NSRC0/UAIF1 while moving microphone capture to an independent path.
            * Only the explicitly supported NSRC1 -> SIFM1 -> WDMA1 pair is
            * selectable here; never time-slice the mux and never guess an enum. */
-          && enum_set_verify("ABOX NSRC0", "9")   /* UAIF1 */
-          && (!duplex_candidate ||
-              (enum_set_verify("ABOX NSRC1", "8") &&  /* UAIF0 mic source */
-               enum_set_verify("ABOX SIFM1", "0") &&  /* WDMA */
-               enum_set_verify("ABOX WDMA1_EN", "1")))
+          && (duplex_candidate ? duplex_capture_route_apply()
+                               : (enum_set_verify("ABOX NSRC0", "9") &&
+                                  enum_set_verify("ABOX SIFM0", "0") &&
+                                  enum_set_verify("ABOX WDMA1_EN", "1")))
           /* Left receiver amp: power while muted. */
           && ctl_set_verify(NUXEL_NUMID_LEFT_AMP_ENABLE, true)
           /* Left receiver profile (owner-confirmed audible tone): Boost=Enabled

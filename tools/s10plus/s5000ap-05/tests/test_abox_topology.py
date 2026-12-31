@@ -54,11 +54,27 @@ class TopologyContract(unittest.TestCase):
         src = (REF / "abox_cmpnt_v20.c").read_text()
         self.assertIn('{"NSRC1", "SIFS1", "SIFS1 OUT"}', src)
         self.assertIn('{"NSRC6", "UAIF1", "UAIF1 CAP"}', src)
-        # Presence in the hardware vocabulary is not proof of a safe or
-        # physically qualified concurrent route; production keeps NSRC0=9.
+        # The receiver call must keep feedback on NSRC0/UAIF1 while using the
+        # board's independent NSRC1/UAIF0 -> SIFM1/WDMA1 capture path.
         audio = (ROOT / "tools/s10plus/s5000ap-05/src/audio_call.c").read_text()
+        self.assertIn("static bool duplex_capture_route_apply", audio)
         self.assertIn('enum_set_verify("ABOX NSRC0", "9")', audio)
+        self.assertIn('enum_set_verify("ABOX NSRC1", "8")', audio)
+        self.assertIn('enum_set_verify("ABOX SIFM1", "0")', audio)
+        self.assertIn('enum_set_verify("ABOX WDMA1_EN", "1")', audio)
         self.assertIn("NUXEL_NSRC0_DUPLEX_CANDIDATE", audio)
+        self.assertIn("duplex_candidate = !duplex_env || strcmp(duplex_env, \"0\") != 0", audio)
+
+    def test_receiver_duplex_path_is_default_contract(self):
+        audio = (ROOT / "tools/s10plus/s5000ap-05/src/audio_call.c").read_text()
+        block = audio[audio.index("static bool duplex_capture_route_apply"):audio.index("static bool route_apply", audio.index("static bool duplex_capture_route_apply"))]
+        for needle in (
+            'enum_set_verify("ABOX NSRC0", "9")',
+            'enum_set_verify("ABOX NSRC1", "8")',
+            'enum_set_verify("ABOX SIFM1", "0")',
+            'enum_set_verify("ABOX WDMA1_EN", "1")',
+        ):
+            self.assertIn(needle, block)
 
 
 if __name__ == "__main__":

@@ -2,7 +2,7 @@
 
 **2026-12-31** · [R6 physical evidence](docs/ear-r6/physical-qualification.md) · The ARM64 build, idle preflight and private file restore rehearsal passed. Matched ARM64 userspace is live; both GUI verdicts, network duplex and persistence remain open.
 
-Status: offline preparation only; no physical PASS implied. PR #132 remains draft.
+Status: R4 ARM64 candidate deployed; no physical PASS implied. PR #132 remains draft.
 
 ## Preflight
 - Fetch main and inspect divergence; reconcile conflicts without dropping receiver changes or unrelated working device fixes. Preserve local changes. Inspect build-radiod.sh and build.sh; pcm_codec.c is present but not listed in their explicit source lists. Determine whether it is an unused unrelated addition or a required dependency before changing build inputs. Do not introduce IMS changes for this receiver mission.
