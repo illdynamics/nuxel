@@ -173,14 +173,10 @@ class ApiAndServiceContractTests(unittest.TestCase):
         self.assertIn('getpwnam("nuxel-bridge")', src)
         self.assertIn(
             "GDBusConnection *forward_bus = upstream_connection(b);\n"
-            "    if (!forward_bus && system_bus_owns_radio(b))", src)
+            "    if (!forward_bus && mobile && system_bus_owns_radio(b))", src)
         sensitive = src.split("method_is_sensitive(const char *method)", 1)[1]
         sensitive = sensitive.split("\n}\n", 1)[0]
-        for method in ("RejectCall", "HoldCall", "ResumeCall", "SendDtmf",
-                       "SetMute", "SetAudioRoute", "SetCallVolume",
-                       "StartCallRecording", "StopCallRecording",
-                       "AcceptanceBegin", "AcceptanceEnd"):
-            self.assertIn('!strcmp(method, "%s")' % method, sensitive)
+        self.assertIn("control_method_allowed(method)", sensitive)
 
     def test_dialer_clears_mute_and_invalidates_audio_ops_across_calls(self):
         src = (ROOT / "shell/nuxel-shell/nuxel-dialer/main.c").read_text()

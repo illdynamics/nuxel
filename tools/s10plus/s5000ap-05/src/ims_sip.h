@@ -164,6 +164,7 @@ size_t ims_sip_message_build_ex(char *out, size_t cap,
 struct ims_sip_response {
     int      code;              /* 100..699, or 0 when not a SIPS response */
     char     cseq_method[16];   /* "MESSAGE"/"REGISTER"/..; empty if absent */
+    uint32_t cseq;              /* CSeq number, for transaction matching */
     unsigned body_len;
     bool     have_content_length;
 };
@@ -200,6 +201,7 @@ size_t ims_sip_sms_response(char *out,size_t cap,const struct ims_sip_sms_reques
 #define IMS_SIP_BRANCH_MAX  96
 #define IMS_SIP_CALLID_MAX  160
 #define IMS_SIP_ADDR_MAX    256
+#define IMS_SIP_VIAS_MAX    2048
 
 struct ims_sip_vreq {
     char    method[16];             /* INVITE/ACK/...; empty if not a request */
@@ -209,13 +211,19 @@ struct ims_sip_vreq {
     char    to[IMS_SIP_ADDR_MAX];   /* full To header value */
     char    from_tag[IMS_SIP_TAG_MAX];
     char    to_tag[IMS_SIP_TAG_MAX];
-    char    via[IMS_SIP_ADDR_MAX];  /* top Via value */
+    char    via[IMS_SIP_VIAS_MAX];  /* all Via values, in wire order */
     char    branch[IMS_SIP_BRANCH_MAX];
     uint32_t cseq;
     char    contact[IMS_SIP_ADDR_MAX];
     char    p_asserted[IMS_SIP_ADDR_MAX]; /* first P-Asserted-Identity value, if any
                                           * (trusted caller identity on IMS) */
+    char    record_routes[IMS_SIP_VIAS_MAX]; /* complete response route chain */
     char    record_route[IMS_SIP_URI_MAX]; /* first entry, angle brackets stripped */
+    /* Raw bytes exactly as received, when the caller captured them. RFC 3261
+     * 8.2.6.2: a UAS copies the request header fields verbatim into its
+     * response, so differential carriers may compare the bytes. */
+    const void *raw;
+    size_t  raw_len;
     char    session_expires[64];    /* verbatim Delta-Seconds value */
     char    content_type[96];
     const uint8_t *body;
@@ -251,6 +259,9 @@ struct ims_sip_vreq_build {
 };
 
 struct ims_sip_vresp_build {
+    const struct ims_sip_vreq *request; /* when set, echo request headers verbatim */
+    const char *via;                /* request Via chain, echoed verbatim */
+    const char *source_ip;          /* packet source for Via received/rport */
     const char *impu;               /* local identity (To when no remote tag) */
     const char *local_ip;
     uint16_t    local_port;
@@ -273,6 +284,12 @@ struct ims_sip_vresp_build {
     const char *require;            /* Require header value, or NULL */
     bool        supported_100rel;
 };
+
+/* RFC 3261 18.2.1 / RFC 3581: the transport peer address observed for the
+ * request, used to add Via received/rport. Set from the protected socket
+ * receive path before feeding the dialog engine. */
+void ims_sip_set_rx_source(const char *ip);
+const char *ims_sip_get_rx_source(void);
 
 /* Format "<uri>;tag=<tag>" into `out` (typically From/To). Bounded. */
 size_t ims_sip_addr_format(char *out, size_t cap, const char *uri, const char *tag);

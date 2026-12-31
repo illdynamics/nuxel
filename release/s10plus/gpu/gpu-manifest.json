@@ -280,7 +280,7 @@
       "kind": "session-script",
       "mode": "0755",
       "required": true,
-      "sha256": "9e26d85fdcb50a7d4cdfc84d9f737a37aa5110254f182e4b4e9783cd2120fcdf",
+      "sha256": "edbde336e9d2c71f6533cc5d5cc4c93216fb816edf45defe133cbab15ae57835",
       "source": "nuxel-session.sh"
     }
   ],

@@ -43,14 +43,6 @@ for bin in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge; do
   done < <(readelf -d "$path" | awk '/NEEDED/{print $5}')
 done
 
-# The Python relay must parse with the production interpreter without writing
-# cache files into the checkout.
-/usr/bin/python3 - "$REPO/services/nuxel-callaudio-bridge/nuxel-callaudio-bridge.py" <<'PY'
-import pathlib, sys
-path = pathlib.Path(sys.argv[1])
-compile(path.read_text(), str(path), "exec")
-PY
-
 # Stage the target paths the Fedora phone rootfs builder installs and prove
 # every telephony artifact, unit, policy and boot link is present.
 install -d "$STAGE/usr/libexec/nuxel" "$STAGE/etc/systemd/system" \
@@ -60,16 +52,12 @@ install -d "$STAGE/usr/libexec/nuxel" "$STAGE/etc/systemd/system" \
 for bin in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge; do
   install -m 0755 "$OUT/$bin" "$STAGE/usr/libexec/nuxel/$bin"
 done
-install -m 0755 "$REPO/services/nuxel-callaudio-bridge/nuxel-callaudio-bridge.py" \
-  "$STAGE/usr/libexec/nuxel/nuxel-callaudio-bridge.py"
 install -m 0644 "$REPO/tools/s10plus/s5000ap-05/nuxel-radiod.service" \
   "$STAGE/etc/systemd/system/nuxel-radiod.service"
 install -m 0644 "$REPO/services/nuxel-radio-bridge/systemd/nuxel-radio-bridge.service" \
   "$STAGE/etc/systemd/system/nuxel-radio-bridge.service"
 install -m 0644 "$REPO/services/nuxel-ofono-bridge/systemd/nuxel-ofono-bridge.service" \
   "$STAGE/etc/systemd/system/nuxel-ofono-bridge.service"
-install -m 0644 "$REPO/services/nuxel-callaudio-bridge/systemd/nuxel-callaudio-bridge.service" \
-  "$STAGE/etc/systemd/system/nuxel-callaudio-bridge.service"
 install -m 0644 "$REPO/tools/s10plus/s5000ap-05/nl.nuxel.Radio1.conf" \
   "$STAGE/etc/dbus-1/system.d/nl.nuxel.Radio1.conf"
 install -m 0644 "$REPO/services/nuxel-radio-bridge/dbus/nl.nuxel.Radio1-bridge.conf" \
@@ -81,12 +69,11 @@ install -m 0644 "$REPO/services/nuxel-s10/dbus/session-local.conf" \
 install -m 0644 "$REPO/services/nuxel-s10/dbus/session-local.conf" \
   "$STAGE/usr/share/nuxel/etc/dbus-1/session-local.conf"
 for unit in nuxel-radiod.service nuxel-radio-bridge.service \
-            nuxel-ofono-bridge.service nuxel-callaudio-bridge.service; do
+            nuxel-ofono-bridge.service; do
   ln -sf "../$unit" "$STAGE/etc/systemd/system/multi-user.target.wants/$unit"
   test -f "$STAGE/etc/systemd/system/$unit"
   test -L "$STAGE/etc/systemd/system/multi-user.target.wants/$unit"
 done
-test -x "$STAGE/usr/libexec/nuxel/nuxel-callaudio-bridge.py"
 
 # Static packaging contract: the Fedora rootfs and release workflow must carry
 # all four telephony binaries and the receiver unit/policies, not a legacy
@@ -95,11 +82,9 @@ ROOTFS="$REPO/images/s10plus/build-phone-rootfs-inside-fedora.sh"
 for needle in \
   'stage-sms-userspace.sh "$STAGE" /nuxel' \
   'for _tel_bin in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge nuxel-messages' \
-  'nuxel-callaudio-bridge.py' \
   'nuxel-radiod.service' \
   'nuxel-radio-bridge.service' \
   'nuxel-ofono-bridge.service' \
-  'nuxel-callaudio-bridge.service' \
   'nl.nuxel.Radio1.conf' \
   'org.ofono.conf' \
   'session-local.conf'; do

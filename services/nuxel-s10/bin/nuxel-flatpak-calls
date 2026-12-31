@@ -14,6 +14,12 @@
 # autoload-plugins so GNOME Calls discovers the nuxel-ofono-bridge native
 # cellular origin (radiod stays the sole modem owner).
 set -u
+# TELEPHONAGEDDON R5: Nuxel Phone is the sole persistent call presenter.
+# This retained legacy path fails closed instead of starting GNOME Calls or
+# a competing session-bus presenter.  Restore a previous launcher only via
+# the repository recovery document / git history.
+echo "GNOME Calls presentation is retired; use Nuxel Phone." >&2
+exit 2
 APP=org.gnome.Calls
 if ! command -v flatpak >/dev/null 2>&1; then
     echo "Calls: flatpak is not installed" >&2

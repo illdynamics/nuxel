@@ -14,11 +14,12 @@ def test_consumers_follow_session_bus(directory):
     session = path.read_text()
     bus = session.index('if [ -S "$USER_BUS" ]; then')
     launcher = session.index("exec /usr/lib/nuxel/nuxel-pwa-host")
-    for package, unit in [("consent", "consent-agent"), ("callaudio-bridge", "callaudio-bridge")]:
-        name = f"nuxel-{unit}.service"
-        text = (ROOT / "services" / f"nuxel-{package}" / "systemd" / name).read_text()
-        assert "ConditionPathExists=/run/user/1000/bus" in text.split("[Service]")[0]
-        assert bus < session.index("systemctl --no-block start " + name) < launcher
+    name = "nuxel-consent-agent.service"
+    text = (ROOT / "services/nuxel-consent/systemd" / name).read_text()
+    assert "ConditionPathExists=/run/user/1000/bus" in text.split("[Service]")[0]
+    assert bus < session.index("systemctl --no-block start " + name) < launcher
+    assert bus < session.index("systemctl --no-block start nuxel-radio-bridge.service") < launcher
+    assert "nuxel-callaudio-bridge.service" not in session
     assert session.index("nuxel-security-state-rpc 20") < session.index("starting supervised shell chrome")
     frontend = session.index("$PORTAL_ENVV /usr/libexec/xdg-desktop-portal ")
     for backend in ("nuxel", "gtk"):

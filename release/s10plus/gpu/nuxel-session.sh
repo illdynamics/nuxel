@@ -353,8 +353,6 @@ if [ -S "$USER_BUS" ]; then
   # starting an already-active unit is a no-op).
   systemctl --no-block start nuxel-consent-agent.service 2>/dev/null || \
     say "consent agent unavailable; permission prompts will be denied"
-  systemctl --no-block start nuxel-callaudio-bridge.service 2>/dev/null || \
-    say "callaudio bridge unavailable"
   # PWNAGE-R34: the per-user Radio1 bridge must be live before Home launches
   # nuxel-messages/nuxel-dialer.  The two session buses use EXTERNAL auth, so
   # uid-1000 apps cannot join the root compositor bus where radiod lives; the

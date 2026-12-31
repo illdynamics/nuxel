@@ -7,7 +7,7 @@ import subprocess
 import sys
 import time
 
-APPS = ("nuxel-phone", "gnome-calls")
+APPS = ("nuxel-phone",)
 DIRECTORY = Path("/run/nuxel-radio")
 
 
@@ -40,8 +40,6 @@ def main():
         raise SystemExit("No approval")
     pid = service_pid("nuxel-radiod")
     service_pid("nuxel-radio-bridge")
-    if app == "gnome-calls":
-        service_pid("nuxel-ofono-bridge")
     calls = subprocess.check_output(
         ["busctl", "--address=unix:path=/run/nuxel-wayland/bus", "call",
          "nl.nuxel.Radio1", "/nl/nuxel/Radio1", "nl.nuxel.Radio1", "GetCalls"])

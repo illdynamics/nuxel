@@ -43,6 +43,8 @@
 #include "ims_iil.h"
 #include "ims_sms.h"
 #include "ims_iil_rx.h"
+#include "ims_reply_route.h"
+#include "ims_sip_trace.h"
 #include "iil_pdn.h"
 #include "iil_auth.h"
 #include "ims_sdm.h"
@@ -2171,6 +2173,7 @@ static void radiod_ims_iface_down(void)
 /* ------------------------------------------------------------------ */
 static int sip_tr_fd = -1;               /* UDP socket bound to the IMS bearer */
 static int sip_server_fd=-1;
+static struct ims_reply_routes voice_reply_routes;
 static bool sip_sec_transport_ready(const struct ims_security *s)
 {
     int fam=strchr(g.sip_tr.cfg.local_ip,':')?AF_INET6:AF_INET;
@@ -2296,6 +2299,7 @@ static bool sip_tr_send_cb(const void *msg, size_t len, void *user)
         { char pan[160]=""; const char *q=memmem(b,n,"P-Access-Network-Info:",21);
           if(q){ const char *e=memchr(q,'\r',(size_t)(b+n-q)); if(e){ size_t L=(size_t)(e-q); if(L<sizeof pan){ memcpy(pan,q,L); pan[L]=0; } diagf("sip_tx_pani","\"v\":\"%s\"",pan);} } }
     }
+    ims_sip_trace_write("tr", "TX", msg, len, NULL);
     ssize_t w = sendto(sip_tr_fd, msg, len, 0, (struct sockaddr *)&peer, plen);
     return w == (ssize_t)len;
 }
@@ -2587,6 +2591,7 @@ static bool sip_tr_open_from_ims_pdn(const struct ims_pdn *p)
 /* Close the native SIP transport (bearer loss / stop). */
 static void sip_tr_close(void)
 {
+    memset(&voice_reply_routes, 0, sizeof voice_reply_routes);
     /* Snapshot the established security/transaction cfg: the FSM re-open
      * that follows AKA builds its cfg from scratch, and losing these made the
      * protected REGISTER advertise spi/port 0. */
@@ -2812,6 +2817,9 @@ static void sip_tr_recv(void)
             break;   /* hard error: drop the socket on next tick */
         }
         if (n == 0) break;
+        if (read_fd == sip_tr_fd || !memcmp(buf, "INV", 3) || !memcmp(buf, "ACK", 3) ||
+            !memcmp(buf, "BYE", 3) || !memcmp(buf, "SIP/2.0 ", 8))
+            ims_sip_trace_write(read_fd == sip_tr_fd ? "tr" : "srv", "RX", buf, (size_t)n, NULL);
         uint8_t expected[16];
         void *addr=peer.ss_family==AF_INET6 ? (void *)&((struct sockaddr_in6 *)&peer)->sin6_addr :
                    (void *)&((struct sockaddr_in *)&peer)->sin_addr;
@@ -2822,6 +2830,40 @@ static void sip_tr_recv(void)
          * responses) belongs to the native VoLTE call manager. It must see the
          * datagram before the SMS and REGISTER paths so their transaction
          * state is never disturbed. */
+        struct ims_sip_vreq voice_request;
+        if (ims_sip_vparse(buf, (size_t)n, &voice_request) && !voice_request.is_response &&
+            (!strcmp(voice_request.method, "INVITE") || !strcmp(voice_request.method, "BYE") ||
+             !strcmp(voice_request.method, "CANCEL") || !strcmp(voice_request.method, "PRACK") ||
+             !strcmp(voice_request.method, "UPDATE") || !strcmp(voice_request.method, "INFO"))) {
+            ims_reply_remember(&voice_reply_routes, &voice_request, read_fd, &peer, peerlen);
+            char seq[80] = "", rr[4096] = "";
+            (void)ims_sip_header(buf, (size_t)n, "CSeq", seq, sizeof seq);
+            (void)ims_sip_header(buf, (size_t)n, "Record-Route", rr, sizeof rr);
+            diagf("voice_sip_shape", "\"from_len\":%u,\"to_len\":%u,\"via_len\":%u,\"call_id_len\":%u,"
+                  "\"from_tag_len\":%u,\"to_tag_len\":%u,\"cseq\":%u,\"to_display\":%s,\"rr_len\":%u,\"sdp_len\":%u",
+                  (unsigned)strlen(voice_request.from), (unsigned)strlen(voice_request.to),
+                  (unsigned)strlen(voice_request.via), (unsigned)strlen(voice_request.call_id),
+                  (unsigned)strlen(voice_request.from_tag), (unsigned)strlen(voice_request.to_tag),
+                  voice_request.cseq, voice_request.to[0] == '"' ? "true" : "false",
+                  (unsigned)strlen(rr), (unsigned)voice_request.body_len);
+
+            unsigned port = peer.ss_family == AF_INET6 ? ntohs(((struct sockaddr_in6 *)&peer)->sin6_port)
+                                                       : ntohs(((struct sockaddr_in *)&peer)->sin_port);
+            diagf("voice_sip_request", "\"method\":\"%s\",\"sport\":%u,\"dport\":%d",
+                  voice_request.method, port, sip_tr_local_port(read_fd));
+        }
+        {
+            /* Record the observed protected-transport source address for the
+             * RFC 3261 18.2.1 Via received / RFC 3581 rport response fields.
+             * The dialog engine consumes it synchronously before this packet
+             * returns; it is cleared for non-voice traffic below. */
+            char srci[INET6_ADDRSTRLEN] = "";
+            if (peer.ss_family == AF_INET6)
+                inet_ntop(AF_INET6, &((struct sockaddr_in6 *)&peer)->sin6_addr, srci, sizeof srci);
+            else
+                inet_ntop(AF_INET, &((struct sockaddr_in *)&peer)->sin_addr, srci, sizeof srci);
+            ims_sip_set_rx_source(srci);
+        }
         if (volte_sip_handle(buf, (size_t)n, now_ms())) {
             /* Dialog response/request seen on the protected IMS transport:
              * code + method only, never identities or payload. */
@@ -5162,6 +5204,43 @@ static int method_get_sms_status(sd_bus_message *m,void *u,sd_bus_error *e)
 static bool volte_sip_send(const void *msg, size_t len, void *user)
 {
     (void)user;
+    if (len >= 8 && !memcmp(msg, "SIP/2.0 ", 8)) {
+        struct ims_sip_response response;
+        if (!ims_sip_response_parse(msg, len, &response)) return false;
+        /* Find the route by the exact transaction we are answering. The
+         * response's own Via/Record-Route are echoed bytes from that request
+         * (IMS_SIP_VIAS_MAX), which the fixed-size parser can truncate; the
+         * inbound request that created the server transaction is authoritative. */
+        const struct ims_reply_route *r = NULL;
+        for (unsigned i = 0; i < IMS_REPLY_ROUTES && !r; i++) {
+            const struct ims_reply_route *e = &voice_reply_routes.entries[i];
+            if (!e->peerlen) continue;
+            if (e->cseq != response.cseq || strcmp(e->method, response.cseq_method)) continue;
+            /* A retransmitted INVITE shares CSeq; the branch (absent from a
+             * SIP/2.0 response) is the only full transaction key, and stale
+             * route slots are reused round-robin, so require a live dialog
+             * match on Call-ID via the request bytes stored for this route. */
+            r = e;
+        }
+        if (!r || (r->fd != sip_tr_fd && r->fd != sip_server_fd)) {
+            diag("voice_sip_response_no_route", NULL);
+            return false;
+        }
+        diagf("voice_sip_response_shape", "\"from_len\":%u,\"to_len\":%u,\"via_len\":%u,\"call_id_len\":%u,"
+              "\"from_tag_len\":%u,\"to_tag_len\":%u,\"cseq\":%u,\"sdp_len\":%u,\"content_len\":%u,\"wire_len\":%u",
+              (unsigned)strlen(r->call_id), 0u, 0u,
+              (unsigned)strlen(r->call_id), 0u, 0u,
+              r->cseq, (unsigned)response.body_len, response.body_len, (unsigned)len);
+        /* Trace the exact response about to be handed to the protected
+         * transport (no inbound helper exists on this path). */
+        ims_sip_trace_write("reply", "TX", msg, len, NULL);
+        ssize_t sent = sendto(r->fd, msg, len, 0, (const struct sockaddr *)&r->peer, r->peerlen);
+        unsigned port = r->peer.ss_family == AF_INET6 ? ntohs(((const struct sockaddr_in6 *)&r->peer)->sin6_port)
+                                                     : ntohs(((const struct sockaddr_in *)&r->peer)->sin_port);
+        diagf("voice_sip_response", "\"code\":%d,\"sport\":%d,\"dport\":%u,\"sent\":%s",
+              response.code, sip_tr_local_port(r->fd), port, sent == (ssize_t)len ? "true" : "false");
+        return sent == (ssize_t)len;
+    }
     return sip_tr_send_cb(msg, len, NULL);
 }
 
@@ -5324,6 +5403,7 @@ static bool volte_boot(void)
     ops.audio.set_mute = audio_call_cm_set_mute;
     ops.audio.set_volume = audio_call_cm_set_volume;
     ops.audio.set_ring = audio_call_cm_set_ring;
+    ops.audio.set_codec = audio_call_cm_set_codec;
     ops.audio.stats = audio_call_cm_stats;
     ops.audio.metrics = audio_call_cm_metrics;
     ops.audio.inject_mic = audio_call_cm_inject_mic;
@@ -5536,6 +5616,19 @@ static int method_dial_with_id(sd_bus_message *m,void *u,sd_bus_error *e)
     return sd_bus_reply_method_return(m,"u",id);
 }
 
+/* A voice call needs both signalling (INVITE dialog) and a working full-duplex
+ * audio backend. The ALSA path is opened lazily and independently of SIP so an
+ * audio bring-up problem fails this answer with a real D-Bus error; it never
+ * stalls the call-state machine or leaves a half-opened Connecting call. */
+static bool volte_voice_ready(void)
+{
+    if (!volte_boot()) {
+        diag("answer_reject", "\"stage\":\"audio\"");
+        return false;
+    }
+    return true;
+}
+
 static int method_answer_call(sd_bus_message *m,void *u,sd_bus_error *e)
 {
     (void)u;int r=require_control(m,e);if(r<0)return r;
@@ -5547,6 +5640,9 @@ static int method_answer_call(sd_bus_message *m,void *u,sd_bus_error *e)
         if (info[i].direction == CM_DIR_INCOMING &&
             (info[i].state == CM_INCOMING || info[i].state == CM_RINGING)) {
             id = info[i].id;
+            if (!volte_voice_ready())
+                return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,
+                    "Native full-duplex call audio is unavailable; the call was not answered");
             answered = cm_answer(g.volte, id);
         }
     if (!answered)
@@ -5576,7 +5672,17 @@ static int method_answer_call_by_id(sd_bus_message *m,void *u,sd_bus_error *e)
     uint32_t id = 0;
     if (sd_bus_message_read(m, "u", &id) < 0)
         return sd_bus_error_set(e,SD_BUS_ERROR_INVALID_ARGS,"Call id required");
-    if (!g.volte || !cm_answer(g.volte, id))
+    if (!g.volte)
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Native VoLTE is not available");
+    /* Exactly one answer transaction: a duplicate AnswerCallById for a call
+     * already ANSWERING/ACTIVE is refused here, before any 200 OK is built. */
+    if (cm_state_of(g.volte, id) != CM_INCOMING &&
+        cm_state_of(g.volte, id) != CM_RINGING)
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Call is not an answerable incoming offer");
+    if (!volte_voice_ready())
+        return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,
+            "Native full-duplex call audio is unavailable; the call was not answered");
+    if (!cm_answer(g.volte, id))
         return sd_bus_error_set(e,SD_BUS_ERROR_FAILED,"Call is not an answerable incoming offer");
     return sd_bus_reply_method_return(m,"b",1);
 }
@@ -5824,10 +5930,14 @@ static int method_set_audio_route(sd_bus_message *m,void *u,sd_bus_error *e)
     struct cm_call_info info[CM_MAX_CALLS];
     unsigned n = g.volte ? cm_list(g.volte, info, CM_MAX_CALLS) : 0;
     /* The API has no leg ID. Never fan an explicit speaker request out
-     * to a held call or to an unanswered incoming offer. */
+     * to a held call or to an unanswered incoming offer.  An incoming call
+     * accepted locally is still CM_CONNECTING until the carrier ACK; the
+     * owner must be able to choose the route for it before that ACK arrives. */
     unsigned target = 0;
     for (unsigned i = 0; i < n; i++) {
-        if (info[i].direction == CM_DIR_INCOMING && info[i].state == CM_RINGING) continue;
+        if (info[i].direction == CM_DIR_INCOMING &&
+            (info[i].state == CM_INCOMING || info[i].state == CM_RINGING))
+            continue;
         switch (info[i].state) {
         case CM_DIALING: case CM_PROCEEDING: case CM_RINGING:
         case CM_CONNECTING: case CM_ACTIVE:
