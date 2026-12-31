@@ -236,6 +236,15 @@ class TestPhotoModeWiring(unittest.TestCase):
         finally:
             self.mod.os.path.exists = orig_exists
         self.assertEqual(captured.get('mode'), '3P9-A10')
+        captured.clear()
+        s._prefs_for_role = lambda: {"photo_mode": None}
+        s._target_photo_mode = lambda: "3P9-A10"
+        self.mod.os.path.exists = lambda p: True
+        try:
+            W._take_photo(s)
+        finally:
+            self.mod.os.path.exists = orig_exists
+        self.assertEqual(captured, {"save": "photo"})
 
 
 class TestPolicyBackedSwitcher(unittest.TestCase):

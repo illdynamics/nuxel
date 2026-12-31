@@ -119,6 +119,9 @@ class StartupContract(unittest.TestCase):
             try:
                 cal = {"role": "rear_main", "sensor": "S5K2L4", "capture": str(capture)}
                 mod._validate_role_startup("rear_main", cal)
+                manifest.unlink()
+                with self.assertRaisesRegex(mod.ProviderError, "missing or malformed"):
+                    mod._validate_role_startup("rear_main", cal)
                 manifest.write_text(json.dumps({"config": "hash"}))
                 with self.assertRaisesRegex(mod.ProviderError, "does not approve 2l4"):
                     mod._validate_role_startup("rear_main", cal)

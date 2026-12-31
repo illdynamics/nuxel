@@ -1185,7 +1185,9 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         data = self._still_frame or self._frame
         if not (self._verified and data and time.monotonic() - self._last_frame < 1):
             return
-        target = self._target_photo_mode()
+        # A profile default must not open a second queue over the live provider.
+        # Only an explicit photo-mode selection requests a mode transaction.
+        target = self._prefs_for_role().get("photo_mode")
         if (target and CAMERA_MODEL is not None and target != self._active_cfg_mode()
                 and any(os.path.exists(n) for n in ("/dev/v4l-subdev0", "/dev/video0"))):
             # §12: honour the photo-mode preference by capturing the still at

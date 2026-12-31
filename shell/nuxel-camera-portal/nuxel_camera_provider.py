@@ -1269,19 +1269,14 @@ def _validate_role_startup(role, calibration):
     if privacy_blocked():
         raise ProviderError("camera privacy policy blocks capture (%s)" % PRIVACY_POLICY)
     manifest_path = os.environ.get("NUXEL_CAMERA_RUNTIME_APPROVAL") or "/etc/nuxel/camera/runtime-approved.json"
-    # The root runtime is the authoritative approval verifier.  When the
-    # device-layout manifest is present the provider additionally fails closed
-    # on an incomplete or missing role entry; an absent manifest is rejected
-    # by the runtime's verify_loaded() before any capture node is opened.
-    if os.path.exists(manifest_path):
-        manifest = _read_json(manifest_path, None)
-        if not isinstance(manifest, dict) or not manifest:
-            raise ProviderError("runtime-approved.json is missing or malformed")
-        key_map = {"s5k2l4": "2l4", "s5k3p9": "3p9", "s5k3m3": "3m3",
-                   "s5k3j1": "3j1", "s5k4ha": "4ha"}
-        key = profile_name.split("-", 1)[0]
-        if key in key_map and not manifest.get(key_map[key]):
-            raise ProviderError("runtime-approved.json does not approve %s" % key_map[key])
+    manifest = _read_json(manifest_path, None)
+    if not isinstance(manifest, dict) or not manifest:
+        raise ProviderError("runtime-approved.json is missing or malformed")
+    key_map = {"s5k2l4": "2l4", "s5k3p9": "3p9", "s5k3m3": "3m3",
+               "s5k3j1": "3j1", "s5k4ha": "4ha"}
+    key = profile_name.split("-", 1)[0]
+    if key in key_map and not manifest.get(key_map[key]):
+        raise ProviderError("runtime-approved.json does not approve %s" % key_map[key])
 
 
 def run_provider(device="/dev/video0", node_name="org.nuxel.Camera.main",
