@@ -1,9 +1,9 @@
 # OPERATION TELEPHONAGEDDON R2 — RESURRECTAGEDDON
 
-**Branch:** `cs/pwn-tel-in-final`  
-**PR:** https://github.com/illdynamics/nuxel/pull/133 (draft, not merged)  
-**Original remote checkpoint:** `26709b360bbee65c196f17f22ff9b38a2c4fad6a`  
-**Remote head at this ledger update:** `45acce976ab0342bfea0c97dba00ccc5183977a7`  
+**Branch:** `cs/pwn-tel-in-final`
+**PR:** https://github.com/illdynamics/nuxel/pull/133 (draft, not merged)
+**Original remote checkpoint:** `26709b360bbee65c196f17f22ff9b38a2c4fad6a`
+**Remote head at this ledger update:** `45acce976ab0342bfea0c97dba00ccc5183977a7`
 **Scope:** offline telephony reconstruction, synthetic validation, build and
 integration only. No handset, TWRP, deployment, live IMS or real calls.
 

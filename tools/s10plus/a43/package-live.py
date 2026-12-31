@@ -242,6 +242,7 @@ items.update({
     'shell/config/org.nuxel.Photos.desktop',
     'shell/config/org.nuxel.Files.desktop',
     'shell/nuxel-browser-native/nuxel_browser_native.py',
+    'services/nuxel-s10/bin/nuxel-flatpak-calls',
     'services/nuxel-s10/bin/nuxel-flatpak-firefox',
     'services/nuxel-s10/bin/nuxel-audio-perms.sh',
     # A84: the audio session script (Pulse socket + PipeWire session ACL) and

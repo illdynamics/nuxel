@@ -71,10 +71,6 @@ build() {
     install -m 0755 "$WORK/$out" "$OUT/$out"
 }
 
-# SMS and voice share the production daemon. Never substitute a partial
-# SMS-only link for the complete IMS/call/audio implementation.
-bash "$ROOT/tools/s10plus/s5000ap-05/build-radiod.sh" "$OUT/nuxel-radiod"
-
 # The canonical production daemon (VoLTE, SMS, data, full-duplex call audio).
 CC="$CC" SYSROOT="$SYSROOT" PKG_CONFIG="$PKG_CONFIG" \
 PKG_CONFIG_SYSROOT_DIR="$PKG_CONFIG_SYSROOT_DIR" \
