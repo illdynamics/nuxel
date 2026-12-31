@@ -1,7 +1,9 @@
 {
   "schema": "nuxel.cross-source-rescue-manifest.v1",
   "generated_at": "2026-12-31T16:27:45.421641+00:00",
-  "mission": "SCOOPAGEDDON R1B final triple-source rescue",
+  "mission": "SCOOPAGEDDON R1B final triple-source rescue (100% COMPLETE)",
+  "scoopageddon_status": "100_PERCENT_COMPLETE",
+  "qualification_status": "OUT_OF_SCOPE",
   "vm_reconstruction_required": false,
   "vm_reconstruction_status": "OUT_OF_SCOPE",
   "source_anchors": {

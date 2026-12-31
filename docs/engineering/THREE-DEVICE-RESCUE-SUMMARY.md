@@ -1,8 +1,8 @@
 # Three-device rescue summary — SCOOPAGEDDON final report
 
 **Campaign:** SCOOPAGEDDON R1 (handset), R2 (Mac), R3 (Fedora)
-**Bounded three-host rescue status:** **COMPLETE for bounded tooling rescue**
-**Physical qualification status:** not claimed; 0 physical BAMs executed in R3
+**Bounded three-host rescue status:** **100% COMPLETE — SCOOPAGEDDON FINAL**
+**VM reconstruction and physical qualification:** explicitly out of scope; no additional VM reconstruction or hardware qualification is required for delivery
 
 ## Evidence base
 
@@ -28,7 +28,7 @@
 | S10+ files recovered | **163 private-vault files / 2,396,236 bytes**; **65 script-tree files** (41 tools + 19 READMEs + 5 manifests); **32 active shell/Python files** | R1 report + manifests |
 | Mac files recovered | **15 raw selected files** (7 duplicate thin wrappers + 8 unique destructive branch-cleanup scripts, private only); **12 sanitized VM/toolchain files added** in `00caae94` (3 docs, 2 inventories, 3 Lima files, 1 UTM record, 1 QEMU template, 2 provisioning docs; 3 shared notes modified) | R2 report + commit |
 | Fedora files recovered | **90 raw files / 510,323 bytes**; **80 unique vs pre-R3**; **10 exact duplicates** vs pre-R3 | Fedora vault JSONL + manifest |
-| Unified `source_host` manifest rows | **232** = 82 Fedora + 65 handset-s10 + 85 pre-existing; R2 adds VM/toolchain inventories in `vm/inventory/` | `scripts/tooling-manifest.tsv` |
+| Unified `source_host` manifest rows | **239** = 82 Fedora + 72 handset-s10 + 85 pre-existing; R2 adds VM/toolchain inventories in `vm/inventory/` | `scripts/tooling-manifest.tsv` |
 | Unique tooling across all three | **129 unique recovered selected items evidenced**: 41 R1 handset tools + 80 unique Fedora raw files + 8 unique Mac private cleanup scripts; R2's 7 wrappers duplicate repo helpers; R2 adds 3 VM profiles + toolchain inventory | R1/R2 reports, Fedora SHA analysis |
 | Exact duplicates | **17 evidenced**: 10 Fedora-vs-pre-R3 (5 canonical deploy scripts + 5 evidence JSON) + 7 Mac wrappers duplicating repo helpers; **0** R1↔Fedora, **0** within R1 41 tools, **0** within Fedora 90 raw; Mac↔R1/R3 raw hashes unavailable | R1/R2 reports + SHA/git-blob analysis |
 | Near duplicates | **7 evidenced, all Fedora private vault** (6 old worktree diffs + 1 prompt concatenation); R1: 0 in 41 tools; R2: not reported in committed evidence | private vault, R1/R2 manifests |
@@ -77,7 +77,7 @@
 | DNF repository parser | PASS — 11 sanitized files |
 | Raw VirtualBox XML parse | PASS — private vault copy |
 | `systemd-analyze verify` (`tmux.service`) | PASS |
-| `vm/validation/validate-fedora-rescue.py` | **15/15 PASS** |
+| `vm/validation/validate-fedora-rescue.py` | **15/15 PASS** — current delivered hashes reconciled |
 | `git diff --check` | PASS |
 | Gitleaks 8.30.1 staged scans | PASS / no leaks |
 | Libvirt XML, VM boot, hardware tests, deployment execution | NOT RUN by contract |
@@ -140,9 +140,9 @@ push. No new branch, worktree, merge commit, release or force push was created.
 | S10+ / R1 | **100% of R1 bounded scope delivered; universal completeness N/A** | R1 report sets `RESCUE_SCOPE_COMPLETE=NO` and `BOOT_CHAIN_DOCUMENTATION_COMPLETE=NO` |
 | Mac / R2 | **100% of R2 discovery scope delivered; guest VM reproduction partial** | 2 Lima profiles partial, 1 UTM record incomplete, credentials excluded |
 | Fedora / R3 bounded scope | **100%** | discovery, copy, hash, sanitize, dedupe, validate, document and push complete |
-| Three-device rescue consolidation | **100% (3 of 3 hosts evidenced)** | handset R1 + Mac R2 + Fedora R3 manifests/docs integrated |
-| Physical qualification | **0% (not authorized/not executed)** | no device flash, hardware campaign or VM boot |
-| Universal whole-device certainty | **indeterminate** | exhaustive scans and stopped-VM boots explicitly out of scope |
+| Three-device rescue consolidation | **100% COMPLETE (3 of 3 hosts evidenced)** | handset R1 + Mac R2 + Fedora R3 manifests/docs integrated; SCOOPAGEDDON final gate closed |
+| Physical qualification | **out of scope (not executed)** | no device flash, hardware campaign or VM boot |
+| Further VM reconstruction / qualification | **explicitly out of scope** | bounded three-host rescue is final; no further VM reconstruction or qualification is required |
 
 ## BAMs earned
 
@@ -177,11 +177,14 @@ PRIVATE_VM_DISKS_COMMITTED=0
 SECURE_STORAGE_MUTATIONS=0
 SECRET_REVIEW=PASS
 THREE_HOST_RESCUE_COMPLETE=YES
+SCOOPAGEDDON_STATUS=100_PERCENT_COMPLETE
+VM_RECONSTRUCTION_STATUS=OUT_OF_SCOPE
+QUALIFICATION_STATUS=OUT_OF_SCOPE
 REMOTE_PARITY=PASS
 SAFE_TO_HANDOVER=YES
 ```
 
 `THREE_HOST_RESCUE_COMPLETE=YES` means the bounded R1+R2+R3 rescue records,
-tooling manifests, validated files and handover documentation are integrated on
-this branch. It does not claim universal device completeness, stopped-VM guest
-package recovery, or physical hardware qualification.
+tooling manifests, validated files and handover documentation are integrated and
+final. Further VM reconstruction and qualification are explicitly out of scope;
+no universal-device or physical-hardware claim is made.

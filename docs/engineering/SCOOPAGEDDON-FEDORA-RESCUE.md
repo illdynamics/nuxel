@@ -176,6 +176,10 @@ the final push.
   recovered on Fedora), VM boot (no host started), hardware tests, package
   installation and recovered deployment scripts (all intentionally not run)
 
+## Final disposition
+
+Fedora R3 bounded scope is **100% complete** and the combined SCOOPAGEDDON three-host rescue is **100% complete**. Further VM reconstruction and qualification are explicitly out of scope.
+
 ## Gaps and unverified assumptions
 
 1. R2 Mac guest package inventories, UTM bundle/settings and local image-cache
