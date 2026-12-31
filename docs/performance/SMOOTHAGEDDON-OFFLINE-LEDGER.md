@@ -6,17 +6,19 @@
 device access, rollback snapshot, installation or service change. M18B owns
 reboot and final persistence. No calls, shared audio restarts or boot changes.
 
-* Main reconciliation PASS. Source `e39f10e48ee1a811331ab8226d7f18e3f45c3af4` includes
-  main `ddeb94cf6bb04c70985580bbf3c76eb36db51a3a`. The bridge retains main's
+* Main reconciliation PASS. Source `0743929580f2fc100d0a12376714aaea18cba234` includes
+  main `7e274d2b41df2afb3a47df338ccd1d7ec197a4c4`. The bridge retains main's
   non-media routes. The launcher retains hotspot support and the retired Edge
   tile stays absent. The GPU session copy matches canonical and its checksums.
 * Package PASS. Local `build/out/smoothageddon-arm64/r7/nuxel-smoothageddon-r7-userspace-arm64.tar.gz`
-  (216054 bytes, v0.9.92-beta) has SHA-256 `aac2c9bd48fdf2f30b5fe359fbff3910bb6a700e9204b25cb247812b1ea7f75f`.
-  Manifest SHA-256 `84f9c372602c05592ad1e5ed321a67889f32b353a2d19baa2c2114b74a9f90b5`.
+  (216473 bytes, v0.9.92-beta) has SHA-256 `228d67e2f6ba4cdb9d351197486b223266383b278a881c7ae6947ba217926fc2`.
+  Manifest SHA-256 `2c1aaa1e65d5d56eea70e469bb3dd4b31ffb7450401f1733c4eaa016f0e8ceab`.
   R6 temporary Git snapshot `797ef468515f393b20ad7dc360bd18e2d5af025a`
   recorded a stale v0.9.90-beta environment label. The compiler does not
-  consume that label. C source, both protocol XMLs, build script and six staged
-  text files matched the merged checkout byte for byte. Fedora 43 GCC 15.3.1
+  consume that label. C source, both protocol XMLs, build script and five text
+  files matched R6. Replaced api.py from the TEL #133 merge. All six text
+  files match the reconciled checkout. Launcher activation, incoming Phone
+  presentation and 66 lockscreen checks passed offline. Fedora 43 GCC 15.3.1
   ELF64 AArch64 build ID `1d59d70a05d05346295caeea07a660f8d54029a5`
   matches the recovered build evidence by binary digest. R6 ldd and required
   symbols passed. All seven extracted hashes and manifest verified.

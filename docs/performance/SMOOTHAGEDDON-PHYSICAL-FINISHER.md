@@ -3,7 +3,7 @@
 ## R7 acceptance
 
 [Ledger and test evidence](SMOOTHAGEDDON-OFFLINE-LEDGER.md) · v0.9.92-beta
-· source `e39f10e48ee1a811331ab8226d7f18e3f45c3af4`.
+· source `0743929580f2fc100d0a12376714aaea18cba234`.
 
 **BLOCKED pending exclusive operator handoff.** No R7 handset measurements,
 snapshot or deployment yet. No calls, shared audio restarts or boot changes.
@@ -51,12 +51,14 @@ Handset identity to record first (never skip):
 |---|---|---|
 | `/usr/lib/nuxel/nuxel-statusbar` | 0755 | `cdbc77466ac980a3705728ba91ac47379a3097711bc707a3df4009d327efa8d6` |
 | `/usr/lib/nuxel/nuxel-bridge/pwa_store.py` | 0644 | `0507634fdcd4db6d8cae5b71bf3ac639bb17f8bebe45a3c35785b16029892217` |
-| `/usr/lib/nuxel/nuxel-bridge/api.py` | 0644 | `2027f492d1b8deb3180f9c1fb3d16961191b8834fb2970e1037332c8cc92a3bf` |
+| `/usr/lib/nuxel/nuxel-bridge/api.py` | 0644 | `7dcda313fb2f73973e8c28d7e566327247eb455b944f2a486c415fbd35c570c4` |
 | `/usr/lib/nuxel/nuxel-bridge/bridge.py` | 0644 | `42d3023d9086ca41dca35f46590ee27b82fa3002e24bb963a6f438ec82cd0613` |
 | `/usr/lib/nuxel/nuxel-bridge/media_store.py` | 0644 | `df7c03296f66611932c9875372d37adedbc3a7ab1a97691ef74d1d56cde1ca54` |
 | `/usr/share/nuxel/pwa/nuxel-apps/photos/js/photos.js` | 0644 | `209cc8bd7a8b266c351f3d34c8ca14f478e3eaaeb6a61e553cb995e7feae5d96` |
 | `/usr/lib/nuxel/nuxel-smooth-sample.py` | 0755 | `42769103d07d15e583fbe439e502212f69a6f69cafd188a9757809916621331d` |
 
+Verify TEL #133 lock_controls.py, native Phone, Home assets and PWA host
+separately. This package carries only the updated API from that delta.
 Before staging, compare live versions and hashes with main and the manifest.
 Stop on unknown newer files or missing dependencies. Check camera.roles and
 camera.select-role in camera.json, CameraPWA in the launcher manifest, the
@@ -119,7 +121,7 @@ HTTP bridge and a healthy supervised bar. Leave enablement unchanged.
 ```bash
 set -euo pipefail
 ART=/tmp/nuxel-smoothageddon-r7-userspace-arm64.tar.gz
-EXPECTED=aac2c9bd48fdf2f30b5fe359fbff3910bb6a700e9204b25cb247812b1ea7f75f
+EXPECTED=228d67e2f6ba4cdb9d351197486b223266383b278a881c7ae6947ba217926fc2
 printf '%s  %s\n' "$EXPECTED" "$ART" | sha256sum -c -
 STAGE=$(mktemp -d /tmp/smoothageddon-stage.XXXXXX)
 tar -xzf "$ART" -C "$STAGE"
