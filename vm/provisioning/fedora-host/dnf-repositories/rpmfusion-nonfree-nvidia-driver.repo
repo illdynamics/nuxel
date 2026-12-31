@@ -1,0 +1,26 @@
+[rpmfusion-nonfree-nvidia-driver]
+enabled=1
+skip_if_unavailable=True
+name=RPM Fusion for Fedora $releasever - Nonfree - NVIDIA Driver
+repo_gpgcheck=0
+metalink=https://mirrors.rpmfusion.org/metalink?repo=nonfree-fedora-nvidia-driver-$releasever&arch=$basearch
+gpgkey=file:///usr/share/distribution-gpg-keys/rpmfusion/RPM-GPG-KEY-rpmfusion-nonfree-fedora-$releasever
+gpgcheck=1
+
+[rpmfusion-nonfree-nvidia-driver-debuginfo]
+enabled=0
+skip_if_unavailable=True
+name=RPM Fusion for Fedora $releasever - Nonfree - NVIDIA Driver Debug
+repo_gpgcheck=0
+metalink=https://mirrors.rpmfusion.org/metalink?repo=nonfree-fedora-nvidia-driver-debug-$releasever&arch=$basearch
+gpgkey=file:///usr/share/distribution-gpg-keys/rpmfusion/RPM-GPG-KEY-rpmfusion-nonfree-fedora-$releasever
+gpgcheck=1
+
+[rpmfusion-nonfree-nvidia-driver-source]
+enabled=0
+skip_if_unavailable=True
+name=RPM Fusion for Fedora $releasever - Nonfree - NVIDIA Driver Source
+repo_gpgcheck=0
+metalink=https://mirrors.rpmfusion.org/metalink?repo=nonfree-fedora-nvidia-driver-source-$releasever&arch=$basearch
+gpgkey=file:///usr/share/distribution-gpg-keys/rpmfusion/RPM-GPG-KEY-rpmfusion-nonfree-fedora-$releasever
+gpgcheck=1

@@ -1,0 +1,30 @@
+[fedora]
+enabled=1
+skip_if_unavailable=False
+name=Fedora $releasever - $basearch
+metadata_expire=7d
+countme=1
+repo_gpgcheck=0
+metalink=https://mirrors.fedoraproject.org/metalink?repo=fedora-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$releasever-$basearch
+gpgcheck=1
+
+[fedora-debuginfo]
+enabled=0
+skip_if_unavailable=False
+name=Fedora $releasever - $basearch - Debug
+metadata_expire=7d
+repo_gpgcheck=0
+metalink=https://mirrors.fedoraproject.org/metalink?repo=fedora-debug-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$releasever-$basearch
+gpgcheck=1
+
+[fedora-source]
+enabled=0
+skip_if_unavailable=False
+name=Fedora $releasever - Source
+metadata_expire=7d
+repo_gpgcheck=0
+metalink=https://mirrors.fedoraproject.org/metalink?repo=fedora-source-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$releasever-$basearch
+gpgcheck=1

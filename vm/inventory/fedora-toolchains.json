@@ -1,0 +1,707 @@
+{
+  "schema_version": 1,
+  "source_host": "fedora",
+  "captured_utc": "2026-12-31T15:12:46.862377+00:00",
+  "host_role": "fedora-engineering-laptop",
+  "os": {
+    "NAME": "Fedora Linux",
+    "VERSION_ID": "43",
+    "PRETTY_NAME": "Fedora Linux 43 (Workstation Edition)"
+  },
+  "kernel_running": "6.17.1-300.fc43.x86_64",
+  "architecture": "x86_64",
+  "cpu_model": "11th Gen Intel(R) Core(TM) i7-11800H @ 2.30GHz",
+  "memory_bytes": 33376059392,
+  "gpu": {
+    "model": "NVIDIA GeForce RTX 3060 Laptop GPU",
+    "vram_mib": 6144,
+    "driver": "580.142",
+    "compute_capability": "8.6"
+  },
+  "tool_versions": {
+    "gcc": {
+      "available": true,
+      "version_output": "gcc (GCC) 15.3.1 20260722 (Red Hat 15.3.1-1) | Copyright (C) 2025 Free Software Foundation, Inc. | This is free software; see the source for copying conditions.  There is NO | warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE."
+    },
+    "g++": {
+      "available": true,
+      "version_output": "g++ (GCC) 15.3.1 20260722 (Red Hat 15.3.1-1) | Copyright (C) 2025 Free Software Foundation, Inc. | This is free software; see the source for copying conditions.  There is NO | warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE."
+    },
+    "aarch64-linux-gnu-gcc": {
+      "available": true,
+      "version_output": "aarch64-linux-gnu-gcc (GCC) 15.2.1 20250808 (Red Hat Cross 15.2.1-1) | Copyright (C) 2025 Free Software Foundation, Inc. | This is free software; see the source for copying conditions.  There is NO | warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE."
+    },
+    "aarch64-linux-gnu-g++": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: aarch64-linux-gnu-g++: command not found"
+    },
+    "clang": {
+      "available": true,
+      "version_output": "clang version 21.1.8 (Fedora 21.1.8-6.fc43) | Target: x86_64-redhat-linux-gnu | Thread model: posix | InstalledDir: /usr/bin"
+    },
+    "ld": {
+      "available": true,
+      "version_output": "GNU ld version 2.45.1-5.fc43 | Copyright (C) 2025 Free Software Foundation, Inc. | This program is free software; you may redistribute it under the terms of | the GNU General Public License version 3 or (at your option) a later version."
+    },
+    "aarch64-linux-gnu-ld": {
+      "available": true,
+      "version_output": "GNU ld version 2.45-1.fc43 | Copyright (C) 2025 Free Software Foundation, Inc. | This program is free software; you may redistribute it under the terms of | the GNU General Public License version 3 or (at your option) a later version."
+    },
+    "cmake": {
+      "available": true,
+      "version_output": "cmake version 3.31.11 |  | CMake suite maintained and supported by Kitware (kitware.com/cmake)."
+    },
+    "meson": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: meson: command not found"
+    },
+    "ninja": {
+      "available": true,
+      "version_output": "1.13.1"
+    },
+    "dtc": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: dtc: command not found"
+    },
+    "rpmbuild": {
+      "available": true,
+      "version_output": "RPM version 6.0.2"
+    },
+    "mock": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: mock: command not found"
+    },
+    "podman": {
+      "available": true,
+      "version_output": "podman version 5.8.9"
+    },
+    "buildah": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: buildah: command not found"
+    },
+    "docker": {
+      "available": true,
+      "version_output": "Docker version 29.10.1, build c48360f"
+    },
+    "qemu-aarch64-static": {
+      "available": true,
+      "version_output": "qemu-aarch64 version 10.1.5 (qemu-10.1.5-1.fc43) | Copyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers"
+    },
+    "qemu-x86_64-static": {
+      "available": true,
+      "version_output": "qemu-x86_64 version 10.1.5 (qemu-10.1.5-1.fc43) | Copyright (c) 2003-2025 Fabrice Bellard and the QEMU Project developers"
+    },
+    "qemu-system-x86_64": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: qemu-system-x86_64: command not found"
+    },
+    "qemu-system-aarch64": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: qemu-system-aarch64: command not found"
+    },
+    "python3-path": {
+      "available": true,
+      "version_output": "Python 3.11.8"
+    },
+    "python3-system": {
+      "available": true,
+      "version_output": "Python 3.14.10"
+    },
+    "pip": {
+      "available": true,
+      "version_output": "pip 26.1.2 from /home/wicked/.asdf/installs/python/3.11.8/lib/python3.11/site-packages/pip (python 3.11)"
+    },
+    "rustc": {
+      "available": true,
+      "version_output": "rustc 1.100.0 (0ef1bc386 2026-11-09) (Fedora 1.100.0-1.fc43)"
+    },
+    "cargo": {
+      "available": true,
+      "version_output": "cargo 1.100.0 (3acc79c0c 2026-11-05) (Fedora 1.100.0-1.fc43)"
+    },
+    "rustup": {
+      "available": true,
+      "version_output": "rustup 1.29.3 (edbc831ce 2026-11-02) | info: This is the version for the rustup toolchain manager, not the rustc compiler. | info: the currently active `rustc` version is `rustc 1.100.1 (20ddd0171 2026-11-25)`"
+    },
+    "git": {
+      "available": true,
+      "version_output": "git version 2.56.1"
+    },
+    "git-lfs": {
+      "available": true,
+      "version_output": "git-lfs/3.7.1 (GitHub; linux amd64; go 1.25.12 X:nodwarf5)"
+    },
+    "dracut": {
+      "available": true,
+      "version_output": "dracut 107-8.fc43"
+    },
+    "kmod": {
+      "available": true,
+      "version_output": "kmod version 34.2 | +ZSTD +XZ +ZLIB +LIBCRYPTO"
+    },
+    "pesign": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: pesign: command not found"
+    },
+    "sbsign": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: sbsign: command not found"
+    },
+    "openssl": {
+      "available": true,
+      "version_output": "OpenSSL 3.5.9 29 Sep 2026 (Library: OpenSSL 3.5.9 29 Sep 2026)"
+    },
+    "nvcc": {
+      "available": true,
+      "version_output": "nvcc: NVIDIA (R) Cuda compiler driver | Copyright (c) 2005-2026 NVIDIA Corporation | Built on Fri_May_08_10:53:34_AM_PDT_2026 | Cuda compilation tools, release 13.2, V13.2.86"
+    },
+    "nvidia-smi": {
+      "available": true,
+      "version_output": "NVIDIA-SMI version  : 580.142 | NVML version        : 580.142 | DRIVER version      : 580.142 | CUDA Version        : 13.0"
+    },
+    "gdb": {
+      "available": true,
+      "version_output": "GNU gdb (Fedora Linux) 18.1-1.fc43 | Copyright (C) 2026 Free Software Foundation, Inc. | License GPLv3+: GNU GPL version 3 or later <http://gnu.org/licenses/gpl.html> | This is free software: you are free to change and redistribute it."
+    },
+    "perf": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: perf: command not found"
+    },
+    "bpftrace": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: bpftrace: command not found"
+    },
+    "strace": {
+      "available": true,
+      "version_output": "strace -- version 7.3 | Copyright (c) 1991-2026 The strace developers <https://strace.io>. | This is free software; see the source for copying conditions.  There is NO | warranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE."
+    },
+    "valgrind": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: valgrind: command not found"
+    },
+    "shellcheck": {
+      "available": true,
+      "version_output": "ShellCheck - shell script analysis tool | version: 0.11.0 | license: GNU General Public License, version 3 | website: https://www.shellcheck.net"
+    },
+    "adb": {
+      "available": true,
+      "version_output": "Android Debug Bridge version 1.0.41 | Version 37.0.0p1-android-tools | Installed as /usr/bin/adb | Running on Linux 6.17.1-300.fc43.x86_64 (x86_64)"
+    },
+    "fastboot": {
+      "available": true,
+      "version_output": "fastboot version 37.0.0p1-android-tools | Installed as /usr/bin/fastboot"
+    },
+    "heimdall": {
+      "available": true,
+      "version_output": "v2.2.2"
+    },
+    "vulkaninfo": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: vulkaninfo: command not found"
+    },
+    "vainfo": {
+      "available": false,
+      "version_output": "/bin/sh: line 1: vainfo: command not found"
+    },
+    "llama-server": {
+      "available": true,
+      "version_output": "version: 0.4.0-dev (build 10811, commit 1863ac033) | built with GNU 15.2.1 for Linux x86_64"
+    }
+  },
+  "python_packages": {
+    "path_python": "3.11.8 via asdf",
+    "system_python": "3.14.10 via Fedora RPM",
+    "pyfdt": "0.3",
+    "numpy": "1.26.4",
+    "Pillow": "12.3.0",
+    "torch": "2.10.0",
+    "bpy": "5.0.1"
+  },
+  "packages": {
+    "native_compilers": [
+      {
+        "name": "gcc",
+        "evr": "15.3.1-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "gcc-c++",
+        "evr": "15.3.1-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "clang",
+        "evr": "21.1.8-6.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "llvm",
+        "evr": "21.1.8-6.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "binutils",
+        "evr": "2.45.1-5.fc43",
+        "arch": "x86_64"
+      }
+    ],
+    "cross_aarch64": [
+      {
+        "name": "gcc-aarch64-linux-gnu",
+        "evr": "15.2.1-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "binutils-aarch64-linux-gnu",
+        "evr": "2.45-1.fc43",
+        "arch": "x86_64"
+      }
+    ],
+    "build_systems": [
+      {
+        "name": "make",
+        "evr": "1:4.4.1-11.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "cmake",
+        "evr": "3.31.11-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "ninja-build",
+        "evr": "1.13.1-4.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "pkgconf",
+        "evr": "2.3.0-3.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "pkgconf-pkg-config",
+        "evr": "2.3.0-3.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "autoconf",
+        "evr": "2.72-7.fc43",
+        "arch": "noarch"
+      },
+      {
+        "name": "automake",
+        "evr": "1.18.1-2.fc43",
+        "arch": "noarch"
+      },
+      {
+        "name": "libtool",
+        "evr": "2.5.4-8.fc43",
+        "arch": "x86_64"
+      }
+    ],
+    "packaging": [
+      {
+        "name": "rpm",
+        "evr": "6.0.2-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "rpm-build",
+        "evr": "6.0.2-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "rpmdevtools",
+        "evr": "9.6-13.fc43",
+        "arch": "noarch"
+      },
+      {
+        "name": "perl-Digest-SHA",
+        "evr": "1:6.04-521.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "sqlite-devel",
+        "evr": "3.50.2-4.fc43",
+        "arch": "x86_64"
+      }
+    ],
+    "containers": [
+      {
+        "name": "podman",
+        "evr": "5:5.8.9-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "podman-sequoia",
+        "evr": "0.2.0-3.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "docker-ce",
+        "evr": "3:29.10.1-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "docker-ce-cli",
+        "evr": "1:29.10.1-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "docker-ce-rootless-extras",
+        "evr": "0:29.10.1-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "docker-buildx-plugin",
+        "evr": "0:0.39.1-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "docker-compose-plugin",
+        "evr": "0:5.8.0-1.fc43",
+        "arch": "x86_64"
+      }
+    ],
+    "emulation_and_virtualization": [
+      {
+        "name": "qemu-guest-agent",
+        "evr": "2:10.1.5-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "qemu-user-static",
+        "evr": "2:10.1.5-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "qemu-user-static-aarch64",
+        "evr": "2:10.1.5-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "VirtualBox-7.2",
+        "evr": "7.2.22_175245_fedora40-1",
+        "arch": "x86_64"
+      },
+      {
+        "name": "vagrant",
+        "evr": "0:2.4.9-1",
+        "arch": "x86_64"
+      }
+    ],
+    "kernel_boot_firmware": [
+      {
+        "name": "kernel-core",
+        "evr": "6.17.1-300.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "kernel-core",
+        "evr": "6.18.8-200.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "kernel-devel",
+        "evr": "6.18.8-200.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "kernel-devel",
+        "evr": "6.17.1-300.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "kernel-devel-matched",
+        "evr": "6.18.8-200.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "kernel-headers",
+        "evr": "6.18.3-200.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "dracut",
+        "evr": "107-8.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "dracut-config-rescue",
+        "evr": "107-8.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "dracut-live",
+        "evr": "107-8.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "dracut-network",
+        "evr": "107-8.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "dracut-squash",
+        "evr": "107-8.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "kmod",
+        "evr": "34.2-2.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "kmod-nvidia-6.17.1-300.fc43.x86_64",
+        "evr": "3:580.142-2.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "kmod-nvidia-6.18.8-200.fc43.x86_64",
+        "evr": "3:580.119.02-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "flashrom",
+        "evr": "1.4.0-3.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "nvidia-gpu-firmware",
+        "evr": "20261019-1.fc43",
+        "arch": "noarch"
+      }
+    ],
+    "device_tools": [
+      {
+        "name": "android-tools",
+        "evr": "1:37.0.0p1-2.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "heimdall",
+        "evr": "2.2.2-2.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "heimdall-frontend",
+        "evr": "2.2.2-2.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "flashrom",
+        "evr": "1.4.0-3.fc43",
+        "arch": "x86_64"
+      }
+    ],
+    "gpu_and_compute": [
+      {
+        "name": "xorg-x11-drv-nvidia-cuda",
+        "evr": "3:580.142-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "xorg-x11-drv-nvidia-cuda-libs",
+        "evr": "3:580.142-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "nvidia-persistenced",
+        "evr": "3:580.142-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "nvidia-settings",
+        "evr": "3:580.142-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "nvidia-gpu-firmware",
+        "evr": "20261019-1.fc43",
+        "arch": "noarch"
+      },
+      {
+        "name": "cuda-toolkit",
+        "evr": "13.2.2-1",
+        "arch": "x86_64"
+      },
+      {
+        "name": "cuda-toolkit-13-2",
+        "evr": "13.2.2-1",
+        "arch": "x86_64"
+      },
+      {
+        "name": "cuda-compiler-13-2",
+        "evr": "13.2.2-1",
+        "arch": "x86_64"
+      },
+      {
+        "name": "nsight-compute-2026.1.1",
+        "evr": "2026.1.1.2-1",
+        "arch": "x86_64"
+      },
+      {
+        "name": "nsight-systems-2025.6.3",
+        "evr": "2025.6.3.541_256337736014v0-0",
+        "arch": "x86_64"
+      },
+      {
+        "name": "mesa-vulkan-drivers",
+        "evr": "25.3.6-3.fc43",
+        "arch": "x86_64"
+      }
+    ],
+    "python_rust_git": [
+      {
+        "name": "python3",
+        "evr": "3.14.10-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "python3-devel",
+        "evr": "3.14.10-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "python3-pip",
+        "evr": "25.1.1-19.fc43",
+        "arch": "noarch"
+      },
+      {
+        "name": "cargo",
+        "evr": "1.100.0-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "rust",
+        "evr": "1.100.0-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "rust-std-static",
+        "evr": "1.100.0-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "git",
+        "evr": "2.56.1-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "git-core",
+        "evr": "2.56.1-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "git-lfs",
+        "evr": "3.7.1-6.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "jq",
+        "evr": "1.8.1-3.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "gdb",
+        "evr": "18.1-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "strace",
+        "evr": "7.3-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "abrt",
+        "evr": "2.17.9-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "abrt-cli",
+        "evr": "2.17.9-1.fc43",
+        "arch": "x86_64"
+      }
+    ],
+    "kernel_headers_and_libs": [
+      {
+        "name": "glibc-devel",
+        "evr": "2.42-17.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "openssl-devel",
+        "evr": "1:3.5.9-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "elfutils-devel",
+        "evr": "0.197-1.fc43",
+        "arch": "x86_64"
+      },
+      {
+        "name": "elfutils-libelf-devel",
+        "evr": "0.197-1.fc43",
+        "arch": "x86_64"
+      }
+    ]
+  },
+  "not_installed_or_missing": [
+    "meson",
+    "dtc",
+    "mock",
+    "buildah",
+    "gcc-c++-aarch64-linux-gnu / aarch64-linux-gnu-g++",
+    "qemu-system-x86_64",
+    "qemu-system-aarch64",
+    "qemu-img",
+    "libvirt",
+    "virt-install",
+    "virt-manager",
+    "cloud-init",
+    "multipass",
+    "gnome-boxes",
+    "pesign",
+    "sbsigntools",
+    "perf",
+    "bpftrace",
+    "valgrind",
+    "vulkan-tools/vulkaninfo",
+    "libva-utils/vainfo",
+    "python3-pyfdt RPM (pip pyfdt 0.3 present in PATH Python 3.11)"
+  ],
+  "llama_cpp": {
+    "binary": "/usr/local/bin/llama-server",
+    "binary_version": "0.4.0-dev (build 10811, commit 1863ac033)",
+    "source_checkout": "/x/llama.cpp",
+    "source_commit": "1863ac0333fdf84b66c02bed947f066fa290b316",
+    "cuda_enabled": true,
+    "build_type": "Release",
+    "build_cache_evidence": "scripts/fedora/gpu/llama-cpp-build-config.txt",
+    "model_weights_included": false
+  },
+  "dnf_repositories": [
+    "cuda-fedora43.repo",
+    "docker-ce.repo",
+    "fedora-cisco-openh264.repo",
+    "fedora-updates.repo",
+    "fedora.repo",
+    "rpmfusion-free-updates.repo",
+    "rpmfusion-free.repo",
+    "rpmfusion-nonfree-nvidia-driver.repo",
+    "rpmfusion-nonfree-updates.repo",
+    "rpmfusion-nonfree.repo",
+    "virtualbox.repo"
+  ],
+  "evidence": {
+    "full_rpm_manifest_private": "fedora/inventory/rpm-all.tsv",
+    "relevant_rpm_manifest": "vm/provisioning/fedora-host/packages-relevant.tsv",
+    "raw_private_vault": "~/x/nuxel-scavenge-vault/fedora/"
+  },
+  "limitations": [
+    "Only the active and installed XMM host packages were queried read-only; no dnf refresh/install was performed.",
+    "Host is x86_64; aarch64 support is cross-GCC/binutils plus qemu-user-static, not native aarch64.",
+    "Kernel 6.18.8 packages exist alongside running 6.17.1; kmod-nvidia versions differ accordingly.",
+    "R1/R2 Mac handset and Mac host manifests were not present for cross-device deduplication."
+  ]
+}

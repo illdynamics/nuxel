@@ -1,0 +1,29 @@
+[fedora-cisco-openh264]
+enabled=1
+skip_if_unavailable=True
+name=Fedora $releasever openh264 (From Cisco) - $basearch
+metadata_expire=14d
+repo_gpgcheck=0
+metalink=https://mirrors.fedoraproject.org/metalink?repo=fedora-cisco-openh264-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$releasever-$basearch
+gpgcheck=1
+
+[fedora-cisco-openh264-debuginfo]
+enabled=0
+skip_if_unavailable=True
+name=Fedora $releasever openh264 (From Cisco) - $basearch - Debug
+metadata_expire=14d
+repo_gpgcheck=0
+metalink=https://mirrors.fedoraproject.org/metalink?repo=fedora-cisco-openh264-debug-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$releasever-$basearch
+gpgcheck=1
+
+[fedora-cisco-openh264-source]
+enabled=0
+skip_if_unavailable=True
+name=Fedora $releasever openh264 (From Cisco) - $basearch - Source
+metadata_expire=14d
+repo_gpgcheck=0
+metalink=https://mirrors.fedoraproject.org/metalink?repo=fedora-cisco-openh264-source-$releasever&arch=$basearch
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-fedora-$releasever-$basearch
+gpgcheck=1
