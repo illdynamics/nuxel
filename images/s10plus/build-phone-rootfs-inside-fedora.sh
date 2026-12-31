@@ -30,7 +30,8 @@ dnf -y install tar gzip e2fsprogs findutils coreutils file rpm shadow-utils acl 
     gcc gcc-c++ cmake make pkgconf-pkg-config kernel-headers \
     wayland-devel wayland-protocols-devel \
     gtk3-devel webkit2gtk4.1-devel alsa-lib-devel git openssl \
-    gtk4-devel libadwaita-devel json-glib-devel glib2-devel pulseaudio-libs-devel
+    gtk4-devel libadwaita-devel json-glib-devel glib2-devel pulseaudio-libs-devel \
+    systemd-devel sqlite-devel opencore-amr-devel vo-amrwbenc-devel
 # --- BOTH Fedora 43 aarch64 repositories are REQUIRED (briq-04a) --------------
 # The GA "Everything" repo alone is NOT enough and the failure is not cosmetic:
 #   * `stevia` / `stevia-phosh-osk-provider` (the phosh on-screen keyboard) do
@@ -100,7 +101,7 @@ dnf -y --installroot="$STAGE" --releasever=43 --use-host-config \
     NetworkManager NetworkManager-wifi wpa_supplicant libnl3 libnl3-cli iw wireless-regdb ModemManager geoclue2 geoclue2-demos bluez bluez-deprecated bluez-obexd \
     mesa-dri-drivers mesa-libEGL mesa-libgbm libinput \
     gtk3 webkit2gtk4.1 gtk4 libadwaita glib-networking libproxy \
-    pipewire wireplumber pipewire-utils alsa-lib pulseaudio-libs opencore-amr sqlite-libs mpg123 mpv \
+    pipewire wireplumber pipewire-utils alsa-lib pulseaudio-libs opencore-amr vo-amrwbenc sqlite-libs mpg123 mpv \
     pipewire-gstreamer gstreamer1 gstreamer1-plugins-base gstreamer1-plugins-good \
     flatpak pulseaudio-utils \
     polkit nftables upower greetd \
@@ -554,9 +555,47 @@ install -m 0755 "$B/nuxel-wl-snapshot"         "$STAGE/usr/local/bin/nuxel-wl-sn
 install -m 0755 "$B/nuxel-screenshot"          "$STAGE/usr/lib/nuxel/nuxel-screenshot"
 # console control for the same configuration the Settings app uses
 install -m 0755 /nuxel/tools/s10plus/a32/nuxelctl                     "$STAGE/usr/bin/nuxelctl"
-# Install nuxel-radiod, nuxel-radio-bridge and nuxel-messages before checking
-# the application paths in the staged filesystem.
+# Stage the same four binaries verified before image construction.
 bash /nuxel/tools/s10plus/a43/stage-sms-userspace.sh "$STAGE" /nuxel
+# CallAudio is a Python relay; install it beside the native bridges.
+install -Dm0755 /nuxel/services/nuxel-callaudio-bridge/nuxel-callaudio-bridge.py \
+    "$STAGE/usr/libexec/nuxel/nuxel-callaudio-bridge.py"
+# D-Bus policies and the corrected shared session-bus policy.
+install -Dm0644 /nuxel/tools/s10plus/s5000ap-05/nl.nuxel.Radio1.conf \
+    "$STAGE/etc/dbus-1/system.d/nl.nuxel.Radio1.conf"
+install -Dm0644 /nuxel/services/nuxel-radio-bridge/dbus/nl.nuxel.Radio1-bridge.conf \
+    "$STAGE/etc/dbus-1/system.d/nl.nuxel.Radio1-bridge.conf"
+install -Dm0644 /nuxel/services/nuxel-ofono-bridge/dbus/org.ofono.conf \
+    "$STAGE/etc/dbus-1/system.d/org.ofono.conf"
+install -Dm0644 /nuxel/services/nuxel-s10/dbus/session-local.conf \
+    "$STAGE/etc/dbus-1/session-local.conf"
+install -Dm0644 /nuxel/services/nuxel-s10/dbus/session-local.conf \
+    "$STAGE/usr/share/nuxel/etc/dbus-1/session-local.conf"
+install -Dm0755 /nuxel/services/nuxel-s10/bin/nuxel-dbus-session-profile \
+    "$STAGE/usr/libexec/nuxel/nuxel-dbus-session-profile"
+# Units for every owner in the native telephony/audio path, enabled at boot.
+install -Dm0644 /nuxel/services/nuxel-s10/systemd/nuxel-dbus-session-profile.service \
+    "$STAGE/etc/systemd/system/nuxel-dbus-session-profile.service"
+install -Dm0644 /nuxel/tools/s10plus/s5000ap-05/nuxel-radiod.service \
+    "$STAGE/etc/systemd/system/nuxel-radiod.service"
+install -Dm0644 /nuxel/services/nuxel-radio-bridge/systemd/nuxel-radio-bridge.service \
+    "$STAGE/etc/systemd/system/nuxel-radio-bridge.service"
+install -Dm0644 /nuxel/services/nuxel-ofono-bridge/systemd/nuxel-ofono-bridge.service \
+    "$STAGE/etc/systemd/system/nuxel-ofono-bridge.service"
+install -Dm0644 /nuxel/services/nuxel-callaudio-bridge/systemd/nuxel-callaudio-bridge.service \
+    "$STAGE/etc/systemd/system/nuxel-callaudio-bridge.service"
+install -d "$STAGE/etc/systemd/system/multi-user.target.wants"
+for _tel_unit in nuxel-dbus-session-profile.service nuxel-radiod.service \
+                 nuxel-radio-bridge.service nuxel-ofono-bridge.service \
+                 nuxel-callaudio-bridge.service; do
+  ln -sf "../$_tel_unit" "$STAGE/etc/systemd/system/multi-user.target.wants/$_tel_unit"
+done
+for _tel_bin in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge nuxel-messages; do
+  test -x "$STAGE/usr/libexec/nuxel/$_tel_bin" || {
+    echo "ERROR: $_tel_bin missing from rootfs" >&2; exit 1; }
+done
+test -x "$STAGE/usr/libexec/nuxel/nuxel-callaudio-bridge.py" || {
+  echo "ERROR: callaudio bridge missing from rootfs" >&2; exit 1; }
 
 # --- PWNAGE-46000: one orientation owner + policy + presenter contract ------
 # Bridge, Settings and Quick Settings all exec /usr/libexec/nuxel/nuxel-orientationd.

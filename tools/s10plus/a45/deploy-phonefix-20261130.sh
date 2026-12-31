@@ -44,6 +44,7 @@ cp "$ROOT"/shell/nuxel-shell/nuxel-phone-data/nuxel-phone-data.c "$ROOT"/shell/n
 cp "$ROOT"/tools/s10plus/a45/nuxel-statusbar.c "$ROOT"/tools/s10plus/a45/nuxel-navdock.c "$ROOT"/tools/s10plus/a45/navdock-art.h "$ROOT"/tools/s10plus/a45/wlr-layer-shell-unstable-v1.xml "$TMP/tools/"
 cp "$ROOT"/services/nuxel-bridge/src/api.py "$ROOT"/services/nuxel-bridge/src/network_manager.py "$ROOT"/services/nuxel-bridge/src/remote_desktop.py "$TMP/tools/"
 cp "$ROOT"/services/nuxel-radio-bridge/nuxel-radio-bridge.c "$TMP/tools/"
+cp "$ROOT"/services/nuxel-radio-bridge/ear-gui.h "$TMP/tools/"
 cp "$ROOT"/services/nuxel-network/nuxel-hotspot.py "$TMP/tools/"
 cp "$ROOT"/pwa/nuxel-home/css/status-bar.css "$TMP/pwa/nuxel-home/css/"
 cp "$ROOT"/pwa/nuxel-home/js/qs.js "$ROOT"/pwa/nuxel-home/js/status-bar.js "$TMP/pwa/nuxel-home/js/"

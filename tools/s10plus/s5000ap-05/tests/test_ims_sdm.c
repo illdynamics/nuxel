@@ -8,13 +8,16 @@
 static int failures;
 #define CHECK(c) do { if (!(c)) { fprintf(stderr,"FAIL %s:%d: %s\n",__FILE__,__LINE__,#c); failures++; } } while(0)
 
+static struct fmt_tx_frame saved_frame;
 static const struct fmt_tx_frame *last_frame;
 static uint8_t last_seq;
 
 static bool capture_write(const struct fmt_tx_frame *f, uint8_t *seq, void *user)
 {
     (void)user;
-    last_frame = f;
+    /* ims_sdm_tick() passes a stack-local frame valid only for this callback. */
+    saved_frame = *f;
+    last_frame = &saved_frame;
     *seq = 42;
     last_seq = 42;
     return true;

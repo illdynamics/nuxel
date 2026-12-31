@@ -612,7 +612,8 @@ class SoundPlayer:
         as inactive so multimedia can recover; a fresh owner defers repair.
         """
         try:
-            txt = CALL_STATE.read_text()
+            marker = Path("/run/nuxel-radio/call-audio.state")
+            txt = (marker if marker.exists() else CALL_STATE).read_text()
         except OSError:
             return False
         if "active=1" not in txt:
@@ -623,6 +624,8 @@ class SoundPlayer:
             return True  # no owner recorded: be safe, treat as active
         try:
             os.kill(int(m.group(1)), 0)
+        except PermissionError:
+            return True
         except OSError:
             return False
         return True
@@ -880,7 +883,7 @@ class SoundManager:
         enables the HPOUT playback widget but never touches microphone
         selection, so the phone's internal microphone remains active.
         """
-        if self.analogue_codec is None:
+        if self.analogue_codec is None or self.player._call_active():
             return
         headphones = bool((jack or {}).get("available"))
         try:

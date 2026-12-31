@@ -8,7 +8,7 @@ repo="${2:?expected checkout directory}"
     exit 1
 }
 
-for name in nuxel-radiod nuxel-radio-bridge nuxel-messages; do
+for name in nuxel-radiod nuxel-radio-bridge nuxel-ofono-bridge nuxel-messages; do
     src="$repo/build/out/$name"
     # Developer builds may use existing binaries. CI must use this run's builds.
     if [[ ! -x "$src" && "${NUXEL_RELEASE:-0}" != 1 ]]; then

@@ -21,6 +21,7 @@
  */
 
 #include <gio/gio.h>
+#include "../nuxel-radio-bridge/ear-gui.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -158,10 +159,13 @@ upsert_call(Bridge *b, guint32 id, const gchar *number, const gchar *cm_state,
         if (!reg) { g_free(path); return; }
         g_hash_table_insert(b->exported_calls, g_strdup(path), GUINT_TO_POINTER(reg));
     }
-    g_hash_table_replace(b->calls, path, g_strdup(number ? number : ""));
-    g_hash_table_replace(b->call_state, path, g_strdup(ofono_state));
-    g_hash_table_replace(b->call_id, path, GUINT_TO_POINTER(id));
-    g_hash_table_replace(b->call_incoming, path, GINT_TO_POINTER(incoming ? 1 : 0));
+    /* Each table owns its key (all use g_free as key destroy).  Inserting the
+     * same `path` pointer into four tables and then freeing it below left
+     * dangling keys and caused double-frees during reconciliation teardown. */
+    g_hash_table_replace(b->calls, g_strdup(path), g_strdup(number ? number : ""));
+    g_hash_table_replace(b->call_state, g_strdup(path), g_strdup(ofono_state));
+    g_hash_table_replace(b->call_id, g_strdup(path), GUINT_TO_POINTER(id));
+    g_hash_table_replace(b->call_incoming, g_strdup(path), GINT_TO_POINTER(incoming ? 1 : 0));
 
     if (b->system) {
         if (is_new) {
@@ -388,6 +392,12 @@ vcm_dial(Bridge *b, GDBusMethodInvocation *inv, GVariant *params)
     const gchar *number, *hide;
     g_variant_get(params, "(&s&s)", &number, &hide);
     (void)hide;
+    if (g_getenv("NUXEL_EAR_TEST") &&
+        (strcmp(number, "1200") || !ear_gui_origin(inv, FALSE))) {
+        g_dbus_method_invocation_return_dbus_error(inv,
+            "org.ofono.Error.NotAllowed", "Acoustic test guard");
+        return;
+    }
     /* Atomic Dial-with-id: the native backend reports the exact created call
      * id, so this facade binds its object path to the real call without a
      * post-hoc GetCalls heuristic that could select a concurrent offer. */
@@ -472,6 +482,12 @@ vcm_send_tones(Bridge *b, GDBusMethodInvocation *inv, GVariant *params)
 {
     const gchar *tones;
     g_variant_get(params, "(&s)", &tones);
+    if (g_getenv("NUXEL_EAR_TEST") &&
+        (strlen(tones) != 1 || !ear_gui_origin(inv, FALSE))) {
+        g_dbus_method_invocation_return_dbus_error(inv,
+            "org.ofono.Error.NotAllowed", "Acoustic test guard");
+        return;
+    }
     GError *err = NULL;
     /* Forward each tone as a SendDtmf call (radiod sends one digit per call;
      * oFono SendTones sends a string). */
@@ -804,7 +820,10 @@ refresh_tick(gpointer user)
     gboolean prev_sim = b->sim_ready;
     gboolean prev_ims = b->ims_registered;
     refresh_modem_state(b);
-    if (g_hash_table_size(b->calls)) {
+    /* Always reconcile, not only when our cache is non-empty: a call created
+     * while a Radio1 signal was missed (or immediately after a radiod/session
+     * restart) must still appear to GNOME Calls within the bounded cadence. */
+    {
         GVariant *snapshot = reconcile_calls(b);
         if (snapshot) g_variant_unref(snapshot);
     }

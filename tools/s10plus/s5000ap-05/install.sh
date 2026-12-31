@@ -81,7 +81,7 @@ gcc "${CFLAGS[@]}" "${ALSA_CFLAGS[@]}" "${PULSE_CFLAGS[@]}" -I"$HERE/src" -o "$H
     "$HERE/src/rfs_proto.c" "$HERE/src/rfs_respond.c" "$HERE/src/fmt_tx.c" \
     "$HERE/src/fmt_rx.c" "$HERE/src/data_session.c" "$HERE/src/mbim_tx.c" "$HERE/src/rfs_nv.c" "$HERE/src/efs_nv.c" "$HERE/src/nv_items.c" \
     "$HERE/src/fmt_sms.c" "$HERE/src/sms_pdu.c" "$HERE/src/sms_store.c" "$HERE/src/sms_service.c" \
-    "$HERE/src/fmt_call.c" "$HERE/src/call_service.c" "$HERE/src/call_manager.c" "$HERE/src/ims_dialog.c" "$HERE/src/sdp.c" "$HERE/src/amr_codec.c" "$HERE/src/rtp_media.c" "$HERE/src/audio_call.c" "$HERE/src/cellular_link.c" "$HERE/src/mobile_data.c" \
+    "$HERE/src/fmt_call.c" "$HERE/src/call_service.c" "$HERE/src/call_manager.c" "$HERE/src/ims_dialog.c" "$HERE/src/sdp.c" "$HERE/src/amr_codec.c" "$HERE/src/rtp_media.c" "$HERE/src/pcm_codec.c" "$HERE/src/audio_call.c" "$HERE/src/cellular_link.c" "$HERE/src/mobile_data.c" \
     "$HERE/src/ims_pdn.c" "$HERE/src/ims_service.c" "$HERE/src/ims_init.c" \
     "$HERE/src/ims_iil.c" "$HERE/src/ims_iil_rx.c" "$HERE/src/iil_pdn.c" "$HERE/src/iil_auth.c" \
     "$HERE/src/ims_sdm.c" "$HERE/src/ims_msisdn.c" \

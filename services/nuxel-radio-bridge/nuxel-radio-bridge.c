@@ -38,9 +38,11 @@
  *            $(pkg-config --libs gio-2.0)
  */
 #include <gio/gio.h>
+#include "ear-gui.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
+#include <pwd.h>
 
 #define UPSTREAM_BUS "nl.nuxel.Radio1"      /* radiod on the root session bus */
 #define BUS_NAME     "nl.nuxel.Radio1Bridge" /* read/SMS vtable this owns */
@@ -91,6 +93,8 @@ static const char *const IFACE_XML =
     "      <arg name='ok' type='b' direction='out'/></method>"
     "    <method name='SetAudioRoute'><arg name='route' type='s' direction='in'/>"
     "      <arg name='ok' type='b' direction='out'/></method>"
+    "    <method name='SetCallVolume'><arg name='level' type='u' direction='in'/>"
+    "      <arg name='ok' type='b' direction='out'/></method>"
     "    <method name='HoldCall'><arg name='ok' type='b' direction='out'/></method>"
     "    <method name='ResumeCall'><arg name='ok' type='b' direction='out'/></method>"
     "    <method name='SendDtmf'><arg name='digits' type='s' direction='in'/>"
@@ -139,7 +143,7 @@ static const char *const ALLOWED_METHODS[] = {
  * speaker.  It is a forwarder like the rest of this process: no radio logic,
  * no cached state. */
 static const char *const CONTROL_METHODS[] = {
-    "Dial", "DialWithId", "AnswerCall", "AnswerCallById", "HangupCall", "HangupCallById", "RejectCall", "SetMute", "SetAudioRoute",
+    "Dial", "DialWithId", "AnswerCall", "AnswerCallById", "HangupCall", "HangupCallById", "RejectCall", "SetMute", "SetAudioRoute", "SetCallVolume",
     "HoldCall", "ResumeCall", "SendDtmf",
     "StartCallRecording", "StopCallRecording", "GetCallRecording",
     "AcceptanceBegin", "AcceptanceEnd",
@@ -168,15 +172,13 @@ read_method_allowed(const char *method)
 }
 
 typedef struct {
-    /* radiod lives on the root compositor session bus.  A few builds/sessions
-     * still publish nl.nuxel.Radio1 on the SYSTEM bus (e.g. a development
-     * radiod or the mobile-only vtable before the bridge owns it).  Forward to
-     * whichever bus actually owns the name, and re-resolve on demand: binding
-     * only to the root bus left SMS answering UpstreamDown for the lifetime of
-     * the process whenever radiod was not on it yet (owner: first SMS only
-     * arrived after ~10 minutes / a sync, the next was instant). */
-    GDBusConnection *upstream;   /* root session bus: radiod normally lives here */
-    GDBusConnection *system_upstream; /* system bus name owner, if any */
+    /* radiod publishes the complete Radio1 vtable on the root compositor
+     * session bus.  It also owns nl.nuxel.Radio1 on the system bus, but that
+     * bus carries only mobile_vtable (GetSimState/data-session), never calls
+     * or audio.  Prefer the full root-session instance and use the system-bus
+     * owner only as a last-resort fallback when the root bus is unavailable. */
+    GDBusConnection *upstream;   /* root session bus: full Radio1 vtable */
+    GDBusConnection *system_upstream; /* system bus: mobile-only fallback */
     GDBusConnection *local;      /* system bus: the bridge is published here */
     GMainLoop *loop;
     /* The root-bus connection is created synchronously at startup; if the
@@ -222,6 +224,12 @@ method_is_sensitive(const char *method)
            !strcmp(method, "Dial") || !strcmp(method, "DialWithId") ||
            !strcmp(method, "HangupCall") || !strcmp(method, "HangupCallById") ||
            !strcmp(method, "AnswerCall") || !strcmp(method, "AnswerCallById") ||
+           !strcmp(method, "RejectCall") || !strcmp(method, "HoldCall") ||
+           !strcmp(method, "ResumeCall") || !strcmp(method, "SendDtmf") ||
+           !strcmp(method, "SetMute") || !strcmp(method, "SetAudioRoute") ||
+           !strcmp(method, "SetCallVolume") ||
+           !strcmp(method, "StartCallRecording") ||
+           !strcmp(method, "StopCallRecording") ||
            !strcmp(method, "AcceptanceBegin") || !strcmp(method, "AcceptanceEnd");
 }
 
@@ -246,11 +254,20 @@ caller_privileged(GDBusConnection *system_bus, const char *sender,
     guint32 uid = 0;
     g_variant_get(reply, "(u)", &uid);
     g_variant_unref(reply);
-    if (uid == 0 || uid == 1000)
+    gboolean trusted = uid == 0 || uid == 1000;
+    if (!trusted) {
+        /* nuxel-bridge runs the capability-checked PWA/HTTP mediator and
+         * relays call controls through Radio1Control.  It is a system user,
+         * not the interactive session owner, so accept its kernel-verified
+         * uid without broadening the system-bus policy to anyone else. */
+        struct passwd *pw = getpwnam("nuxel-bridge");
+        trusted = pw && (guint32)pw->pw_uid == uid;
+    }
+    if (trusted)
         return TRUE;
     g_dbus_method_invocation_return_dbus_error(invocation,
         "nl.nuxel.Radio1.Error.AccessDenied",
-        "only the Nuxel session owner may submit SMS or control calls");
+        "only the Nuxel session owner or trusted bridge may submit SMS or control calls");
     return FALSE;
 }
 
@@ -269,11 +286,12 @@ handle_method_call(GDBusConnection *connection, const char *sender,
         fprintf(stderr, "{\"svc\":\"radio-bridge\",\"event\":\"call\",\"method\":\"%s\",\"sender\":\"%s\"}\n",
                 method_name, sender ? sender : "-");
     fflush(stderr);
-    /* Resolve the bus that actually owns nl.nuxel.Radio1 right now: the
-     * system-bus owner wins when present, otherwise the root session bus
-     * (reconnected lazily if the compositor session was replaced). */
-    GDBusConnection *forward_bus = system_bus_owns_radio(b)
-        ? b->system_upstream : upstream_connection(b);
+    /* The root-session instance is the authoritative full Radio1 vtable.
+     * radiod's system-bus name is mobile-only, so use it only if the root
+     * session connection cannot be reached/re-established. */
+    GDBusConnection *forward_bus = upstream_connection(b);
+    if (!forward_bus && system_bus_owns_radio(b))
+        forward_bus = b->system_upstream;
     if (!forward_bus) {
         g_dbus_method_invocation_return_dbus_error(invocation,
             "nl.nuxel.Radio1.Error.UpstreamDown",
@@ -291,6 +309,19 @@ handle_method_call(GDBusConnection *connection, const char *sender,
     if (method_is_sensitive(method_name) &&
         !caller_privileged(connection, sender, invocation))
         return;
+    if (g_getenv("NUXEL_EAR_TEST") &&
+        (!strcmp(method_name, "Dial") || !strcmp(method_name, "DialWithId") ||
+         !strcmp(method_name, "SendDtmf"))) {
+        const gchar *value;
+        g_variant_get(parameters, "(&s)", &value);
+        gboolean dtmf = !strcmp(method_name, "SendDtmf");
+        if ((!dtmf && (strcmp(method_name, "Dial") || strcmp(value, "1200"))) ||
+            !ear_gui_origin(invocation, TRUE)) {
+            g_dbus_method_invocation_return_dbus_error(invocation,
+                "nl.nuxel.Radio1.Error.AccessDenied", "Acoustic test guard");
+            return;
+        }
+    }
     /* Forward SYNCHRONOUSLY on the main loop: radiod's a{ss}/call replies are
      * small, and this keeps the method's life linked to this process's
      * lifetime (the previous async form could answer "connection closed"
@@ -319,8 +350,9 @@ handle_get_property(GDBusConnection *connection, const char *sender,
     Bridge *b = user_data;
     (void)connection; (void)sender; (void)object_path;
     GVariant *v;
-    GDBusConnection *forward_bus = system_bus_owns_radio(b)
-        ? b->system_upstream : upstream_connection(b);
+    GDBusConnection *forward_bus = upstream_connection(b);
+    if (!forward_bus && system_bus_owns_radio(b))
+        forward_bus = b->system_upstream;
     if (!forward_bus) {
         g_set_error(error, G_IO_ERROR, G_IO_ERROR_NOT_CONNECTED,
                     "no bus currently owns nl.nuxel.Radio1");
@@ -504,6 +536,15 @@ connect_upstream(Bridge *b)
     return 0;
 }
 
+static const char *
+system_bus_address(void)
+{
+    const char *addr = g_getenv("NUXEL_SYSTEM_BUS");
+    if (!addr || !*addr) addr = g_getenv("DBUS_SYSTEM_BUS_ADDRESS");
+    if (!addr || !*addr) addr = "unix:path=/run/dbus/system_bus_socket";
+    return addr;
+}
+
 int
 main(void)
 {
@@ -511,7 +552,7 @@ main(void)
     connect_upstream(&bridge);
 
     bridge.loop = g_main_loop_new(NULL, FALSE);
-    g_dbus_connection_new_for_address("unix:path=/run/dbus/system_bus_socket",
+    g_dbus_connection_new_for_address(system_bus_address(),
         G_DBUS_CONNECTION_FLAGS_AUTHENTICATION_CLIENT |
         G_DBUS_CONNECTION_FLAGS_MESSAGE_BUS_CONNECTION,
         NULL, NULL, on_bus_ready, &bridge);

@@ -23,17 +23,20 @@
 
 enum sdp_dir { SDP_SENDRECV = 0, SDP_SENDONLY, SDP_RECVONLY, SDP_INACTIVE };
 
-enum sdp_codec_id { SDP_CODEC_AMR_NB = 1, SDP_CODEC_AMR_WB = 2,
-    SDP_CODEC_TELEPHONE_EVENT = 3 };
+enum sdp_codec_id { SDP_CODEC_NONE = 0, SDP_CODEC_AMR_NB = 1, SDP_CODEC_AMR_WB = 2,
+    SDP_CODEC_TELEPHONE_EVENT = 3, SDP_CODEC_PCMA = 4 };
 
 struct sdp_codec {
     enum sdp_codec_id id;
     uint8_t  pt;            /* dynamic payload type as offered/answered */
+    bool     octet_align;   /* AMR: fmtp octet-align honoured by the media engine */
     uint16_t clock;         /* 8000 or 16000 */
     char     fmtp[SDP_MAX_FMTP];
 };
 
 struct sdp_session {
+    uint8_t  media_pts[32]; /* payload types listed in the first m= line */
+    unsigned n_media_pts;
     char     origin_user[48];
     uint32_t session_id;
     uint32_t session_version;
@@ -94,10 +97,14 @@ struct sdp_neg_result {
     bool     accepted;
     struct sdp_codec chosen[SDP_MAX_CODECS];
     unsigned nchosen;
+    enum sdp_codec_id chosen_codec;  /* the single codec actually selected */
     enum sdp_dir local_dir;
     enum sdp_dir remote_dir;
     unsigned ptime;
     unsigned amr_nb_frames;     /* negotiated redundancy (0 = none) */
+    bool     media_mismatch;    /* no jointly decodable codec in the offer */
+    bool     remote_bandwidth_efficient; /* offer AMR lacked octet-align=1 (RFC 4867 default)
+                                           * so it is bandwidth-efficient; we answer octet-align=1 */
     unsigned remote_amr_nb_red;
     uint16_t remote_port;
     /* Negotiated RFC 4733 telephone-event transport (0 = none). */
