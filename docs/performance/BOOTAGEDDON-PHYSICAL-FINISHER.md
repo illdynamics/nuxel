@@ -1,248 +1,132 @@
-# OPERATION BOOTAGEDDON — physical finisher (handset qualification)
+# BOOTAGEDDON R3 physical finisher
 
-Standalone prompt for the later **physical mission**. Execute only with the
-owner present and handset access authorised. This file is the plan; nothing
-here was run offline.
+See [physical acceptance](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md) for the last
+actual readbacks. The archived [R2 procedure](https://github.com/illdynamics/nuxel/blob/955a1f12a42a3f10299858cfd27496e41547d253/docs/performance/BOOTAGEDDON-PHYSICAL-FINISHER.md)
+is historical. Its monolithic image and fallback kernel do not meet the
+current camera requirements.
 
-Repository: `illdynamics/nuxel` — branch `cs/daily-driver-boot-optimize`
-Target: Samsung Galaxy S10+ SM-G975F, beyond2lte, Exynos 9820, board rev 26
-Host tools: `tools/bootageddon/nuxel-boot-profile.py` (JSON + Markdown)
+## Before the first power cycle
 
----
+1. Confirm the owner is present. Use the pinned SSH host key for nuxel-s10.
+   Recheck SM-G975F, BEYOND2LTE, Exynos9820 rev26, kernel build, boot ID,
+   battery (40–80%), thermals, root mount, free space and ext4 errors.
+   Check the actual route. ZeroTier connectivity provides no USB evidence.
+2. Require a live USB data connection to this handset and verify independent
+   recovery access under the established TWRP or Heimdall procedure. Check
+   the device identity, cable, recovery hash and partition mapping. Never
+   reboot to discover whether recovery works. For physical actions, state
+   the action and poll automatically for 120 seconds. Stop if unverified.
+3. Read the sysfs PARTNAME and block size for every relevant partition.
+   Stream the complete current BOOT to a private host file. Check its
+   length, independent source and destination SHA-256, header, ramdisk and
+   separate DTB/DTBO with the live merged FDT. Recheck the local recovery
+   manifest. The R3 snapshot is valid only while these inputs still match.
+   Keep the original BOOT and userspace rollback archives independent of
+   candidate staging. Never write other partitions.
+4. Preserve camera runtime, approval, firmware, overlay, modules and unit
+   links. Check for concurrent owner work. The observed installed runtime
+   differs from main. Do not overwrite it with a checkout. Revalidate any
+   drift and keep the original fingerprint and CP dependencies available
+   for rollback.
 
-## 0. Rules
+## One observation per actual boot
 
-* Never fabricate a timing. Every number comes from a device read.
-* Record raw JSON (`nuxel-boot-profile.py --out`) for every boot.
-* Do not overwrite the owner's data, EFS, modem or other partitions.
-* Minimise kernel flashes: one BOOT flash carries 0034 together with any
-  other pending daily-driver kernel changes.
-* ≥ 5 comparable boots per configuration (baseline and candidate), cold and
-  warm, same battery band (40–80 %), same thermal state, same Wi-Fi state.
-* Target: recover the historical ≈ 17 s baseline first. 12–15 s is a stretch
-  target, not a promise.
-* If a boot lands in TWRP, stop: capture `/proc/last_kmsg`, the BOOT hash and
-  the previous verified image, restore known-good BOOT, then investigate.
+Run five cold and three warm baseline boots before installing any change.
+Keep battery, thermal range, USB/power, Wi-Fi and persisted interface states
+comparable. Verify recovery and record pre-state before every run. Start an
+independent video or external clock before power-on. Cold boots require a
+verified shutdown and 60 seconds continuously off. Give the owner 120 seconds
+to power on and poll for a new ID. Warm boots start from running Home with
+a normal reboot. Record the reboot request separately. Give boot and service
+readiness independent timeouts. Neither SSH availability nor a service start
+proves readiness.
 
----
+Capture as early as SSH permits. Use a new private directory on the host.
 
-## 1. Rollback preparation (before any change)
-
-1. On TWRP (adb) or the running shell: `dd if=/dev/block/by-name/boot
-   of=/local/tmp/boot-pre-bootageddon.img bs=4096` and record its SHA-256.
-2. Record `/dev/block/by-name/recovery` SHA-256 (golden TWRP) and the DTB /
-   DTBO partition hashes (`sda12`, `sda13`) unchanged.
-3. Pull `nuxel-boot-profile.py` outputs and store with the boot image hashes.
-4. Keep the last known-good kernel boot image path/hash in the mission log.
-
----
-
-## 2. Baseline measurement (current main image, before flash)
-
-For each boot `i = 1..5` (and 3 warm reboots — see §5):
-
-```
-ssh nuxel@<ip> 'sudo -n python3 /tmp/nuxel-boot-profile.py \
-   --group baseline --out /var/lib/nuxel/bootprofiles/baseline-$i.json \
-   --report /var/lib/nuxel/bootprofiles/baseline-$i.md'
-```
-
-Then pull `baseline-*.json` and confirm:
-
-* `identity.kernel` is the pre-change kernel,
-* `timings.kernel_s`, `userspace_s`, `systemd_total_s`, `home_ready_s`,
-  `daily_ready_s` present,
-* `nfc.core_reset_rsp` / `core_init_rsp` (expected: 2/2 per dev-up on the
-  current build — the duplicate pair),
-* `nfc.proprietary_ntf_63f`, `nfc.nci_runtime_ready`, failed units.
-
-Deploy the profiler script (userspace-only copy to `/tmp` or
-`/usr/local/bin/nuxel-boot-profile`) is a plain file copy — no service
-change, no reboot needed.
-
----
-
-## 3. Safe deployment of the candidate
-
-1. Rebase/verify `cs/daily-driver-boot-optimize` on current `main`; make sure
-   `kernel/s10plus/patches/0037-nuxel-s3nrn82-nci-duplicate-init-storm.patch`
-   is present and required (sidecar `.required`).
-2. Build the candidate kernel ARM64 (Linux 4.14.253 pinned tree, same config
-   fragment as the running image) — record Image + Image.gz SHA-256.
-3. Pack the boot image (`boot/s10plus/pack-boot-v1.sh`, known-good
-   header/ramdisk/DTB) and record its SHA-256 and size.
-4. Userspace: install the updated `nuxel_nfc` daemon + `nuxel-nfcd.service`
-   + the three unit fixes (`nuxel-bootmode-oneshot`, `nuxel-bridge`,
-   `nuxel-notifications`) via the normal rootfs builder / `scripts/nuxel-live-install.py`.
-5. Flash BOOT once (TWRP adb dd, verify readback matches; recovery untouched).
-6. Reboot; confirm normal Nuxel boot (not TWRP).
-
----
-
-## 4. NFC functionality verification (candidate)
-
-1. `nuxel-nfcd` state: `nuxel-nfc status` → `READY` after enable.
-2. `dmesg | grep -c 'NUXEL nci rx: 40 00 03 00'` (CORE_RESET_RSP) and
-   `40 01 14` (CORE_INIT_RSP): expect **one pair per dev-up**, not two.
-3. `nfc.core_reset_rsp == 1 && nfc.core_init_rsp == 1` in the profile JSON.
-4. `nfc.proprietary_ntf_63f` counted, not interpreted.
-5. Disable → enable: still one pair; `nfc.enable_failures == 0`.
-6. Controller absence: stop `nuxel-nfcd`, `enable` → bounded error; no storm.
-7. Passive tag read / NDEF (if a benign tag is available) — record
-   `NO_TAG` vs real tag honestly.
-8. Suspend/resume: `systemctl suspend` (if supported) → resume → NFC still
-   `READY`; record the state transition.
-
----
-
-## 5. Repeated boots and comparability
-
-Per configuration (baseline, candidate):
-
-* **Cold boots** ×5: power off, wait 60 s, boot, wait for Home.
-* **Warm boots** ×3: `systemctl reboot` from the running/Home state.
-
-For each: run `nuxel-boot-profile.py --group <config> --quick` after the boot
-reaches `daily_ready`, pull JSON. Compare with:
-
-```
-python3 tools/bootageddon/nuxel-boot-profile.py \
-    --compare baseline-*.json candidate-*.json --compare-out compare.md
+```sh
+python3 tools/bootageddon/capture-boot.py "$private_run" \
+  --group baseline --kind cold --previous-id "$old_id"
 ```
 
-Report median + worst for `kernel_s`, `userspace_s`, `home_ready_s`,
-`daily_ready_s`, `core_reset_rsp`, failed units. A candidate is accepted only
-if `candidate worst <= baseline median` for the target endpoint, plus no failed
-units and NFC ready.
+The collector checks the model and samples the same boot ID at both ends.
+Each device monotonic reading falls within the host send/receive interval.
+Keep those bounds. Wall clocks, uptime across suspend and external video
+timestamps are distinct. Inspect journal retention and lost or rate-limited
+events. Early kernel logs can receive late journal ingestion timestamps.
+Use original kernel timestamps where available. A missing event stays null.
 
----
-
-## 6. Daily-driver readiness checks
-
-| Surface | Check |
+| Events | Required evidence |
 | --- | --- |
-| Home readiness | `readiness.home.ready` true; `home_ready_s` recorded |
-| Lockscreen | `readiness.lockscreen.ready` true; unlock works |
-| Incoming call | place a call; `nuxel-callaudio-bridge` + incoming-call-watch active; ringer/call audio |
-| Outgoing call | dial out; `mmcli` registered, call connects |
-| Wi-Fi | `NetworkManager` connected or `wlan*` up; `readiness.network.up` |
-| Mobile data | data connected; `nuxel-ofono-bridge`/`nuxel-radio-bridge` state |
-| Camera | open Camera; preview + capture; compare with baseline (no regression) |
-| Audio | speaker/headphones/earpiece; `nuxel-audio-route` applied |
-| Suspend/resume | screen-off idle, wake, NFC/Wi-Fi/camera still work |
-| Battery / thermal | `/sys/class/power_supply/battery/*`, thermal zones; no soak drain |
-| Failed services | `systemctl --failed` empty (except known transient) |
-| IRQ noise | `nfc.irq_read_errors == 0`, IRQ rows for nfc/hsi2c bounded |
+| T0–T2 | External power action, bootloader handoff if observable, kernel clock origin |
+| T3–T5 | First initramfs marker, actual root mount, start of systemd. The reported kernel phase may include initramfs |
+| T6–T9 | Panel init, first visible penguin, Phoc init, Wayland socket accepting clients |
+| T10–T13 | Lock controller startup, identified lock frame submit, confirmed presentation and first visible response to a harmless touch while locked |
+| T14–T15 | Interactive Home after authorized unlock, independently observed readiness of required services |
 
----
+Do not impose a sequence on overlapping events. Measure black and white
+intervals directly from the recording with frame-rate uncertainty. Preserve
+times and evidence references without recording credentials. Never include
+the owner's unlock delay in T0→T13. In this build the PWA host contains the
+lockscreen. It may show a window before WebKit commits. The native DECON
+backend retires early painters before opening fb0. The proposed backend
+records first non-black-command buffer submission and confirmed completion
+in /run/nuxel-zc-present.json. These values reset per backend instance.
+They cannot identify lock content, panel brightness, or touch response.
+Correlate them to the surface and external frames. Do not change painter
+exclusion, secure wake authorization or fence checks to remove a transition.
 
-## 7. Report contract
+For reviewed cold evidence use a JSON object with boot_id and events keyed
+by T0 through T15. Omit unknown events and already recorded fields. Each
+event needs numeric seconds and uncertainty_s plus source and clock strings.
+T0 and T13 require the same independent clock, e.g. video:run-01. Use the
+unmodified profile and a separate output.
 
-For each config, record: boot image SHA-256, kernel uname, boot id, all
-`nuxel-boot-profile` JSON paths, median/worst table, NFC counters, failed
-units, and PASS/FAIL/BLOCKED per row above. Keep the raw JSON in the repo
-under `evidence/bootageddon/physical/<run>/`.
-
-If anything fails: restore the pre-change BOOT image, verify boot, record the
-failure honestly, and stop.
-
----
-
-## 8. Exit criteria
-
-* `NFC_STORM` is gone on the device: one CORE_RESET/CORE_INIT pair per
-  dev-up, no retry loop, no boot-time NFC ordering.
-* Baseline → candidate timing table with ≥5 comparable boots, median + worst.
-* All daily-driver surfaces healthy; no failed units.
-* Rollback verified (pre-change image restorable).
-* PR description updated with the measured result (not the offline expectation).
-
----
-
-## 9. R2 candidate — exact deployment and rollback (BOOTAGEDDON R2)
-
-Offline-built, gate-verified candidate (not flashed; **HANDSET_FLASHED=NO**):
-
-| field | value |
-| --- | --- |
-| candidate | `nuxel-beyond2lte-boot-bootageddon-r2.img` (not committed; build output) |
-| candidate sha256 | `aea86bb758315caba6014fc66b1acb90af44327894da2834b21f86ebb4ecbe72` |
-| candidate size | 57 671 680 B (fits BOOT exactly, slack 0) |
-| base (last proven boot) | `~/x/nuxel/.recovery/perf18d/boot-kernel6-c14943d7.img` sha256 `c14943d7b450d9a502b1846fc0f53c13170c940ccf6489426d8fbf4e8ee392b3` |
-| kernel sha256 | `55b55b63fb0bbb557a3cf36684db551126053ce8055cee01f8cb63babfe546ef` (R2 prod Image, §13 of the ledger) |
-| DTB / ramdisk / cmdline | identical to base (only the kernel payload changed) |
-| `verify-boot-image.py` | PASS (rc 0, `--partition-bytes 57671680`) |
-
-### 9.1 Reproduce the candidate (offline)
-
-```bash
-# R2 kernel: pristine Linux4/android_kernel_samsung_exynos9820 @ f7194c1d15ed,
-# entire kernel/s10plus/patches stack applied (0037 = corrected s3nrn82 patch after main 0034–0036),
-# exynos9820-beyond2lte_defconfig + nuxel-drm-kbase.fragment, GCC 15 arm64
-# -> Image sha256 55b55b63…; see ledger §13 for the exact commands.
-
-bash boot/s10plus/build-candidate.sh \
-  --base ~/x/nuxel/.recovery/perf18d/boot-kernel6-c14943d7.img \
-  --kernel <prod-out>/arch/arm64/boot/Image \
-  --no-dev-nodes --force \
-  --out /tmp/bootageddon-r2/nuxel-beyond2lte-boot-bootageddon-r2.img
-python3 tools/s10plus/verify-boot-image.py \
-  --partition-bytes 57671680 /tmp/bootageddon-r2/nuxel-beyond2lte-boot-bootageddon-r2.img
-# expect sha256 aea86bb7… and PASS
+```sh
+python3 tools/bootageddon/nuxel-boot-profile.py --profile "$private_run/profile.json" \
+  --observations "$private_run/events.json" --out "$private_run/reviewed.json"
+python3 tools/bootageddon/nuxel-boot-profile.py --compare \
+  baseline-cold-*/reviewed.json candidate-cold-*/reviewed.json --compare-out cold.md
 ```
 
-### 9.2 Deploy (owner only, TWRP adb + dd; flush verify)
+Compare warm profiles separately. Keep every attempt, including slow boots,
+invalid observations and repairs with reasons. Only autonomous runs qualify.
+Retain raw logs privately. Publish reviewed evidence and checksums under
+evidence/bootageddon/physical/&lt;run&gt;.
 
-1. Rollback capture first: `dd if=/dev/block/by-name/boot of=/local/tmp/boot-pre-r2.img`
-   and record its sha256; confirm `/dev/block/by-name/recovery` and the
-   `dtbo` partition (`sda13`) sha256 are unchanged.
-2. Verify the pushed candidate sha256 on the device equals `aea86bb7…`.
-3. `adb push` the candidate to `/tmp/boot-r2.img`; in TWRP:
-   `dd if=/tmp/boot-r2.img of=/dev/block/by-name/boot bs=4096`
-   then `dd if=/dev/block/by-name/boot of=/tmp/readback.img bs=4096` and
-   compare sha256 == `aea86bb7…`.
-4. Never write `dtbo`, `dtb`, `recovery`, `efs`, `modem`, `persist`, `misc`.
-5. Reboot; if it lands in TWRP or fails to reach Home, roll back (§9.3).
+## Candidate gates
 
-### 9.3 Rollback (known-good requirements)
+* Recheck current main and the actual production stack, including both SSP
+  reset changes in required 0035, camera 0036 and NFC 0037. Use the live
+  modular config, verify all imported symbol CRCs and the exact release.
+  Reuse verified artifacts only for identical inputs.
+* Requalify the new build against the installed camera runtime's strict
+  version and manifest checks before deployment. Keep the approved live
+  modules and all five firmware hashes. Never forge the old kernel build
+  string or relax approval checks. Verify rollback of that pairing.
+* Install scoped userspace changes with scripts/nuxel-live-install.py and
+  preserve owner overrides and installed version fields. Follow the
+  [EFS migration](../../tools/fingerprint/runtime/README.md). Check the
+  real dependency graph after reload. Avoid restarting essential services.
+* Only with independent recovery available, flash verified BOOT alone,
+  compare complete readback, verify a new normal boot and capture the
+  preliminary profile. On failure preserve last_kmsg and identity, restore
+  the exact previous BOOT and affected userspace, verify readback and normal
+  startup, then diagnose. No repeated blind attempts.
+* Respect stored NFC intent. When enabled require one successful reset/init
+  pair per independent device-up. Inspect failure, timeout, IRQ and retry
+  counts, manual toggles, unavailable-controller boot, discovery, optional
+  tag and suspend/resume. Do not infer success from zero log lines or assign
+  meanings to proprietary 6f 3f notifications.
+* Verify locked boot, secure unlock, Home, registration, calls, Wi-Fi,
+  mobile data, ZeroTier, camera preview/capture, five sensors, portal,
+  orientation, privacy, WebRTC, DMA-BUF, speaker, earpiece, optional USB-C
+  audio, GNSS, fingerprint, idle, suspend, thermals and failed/restarting
+  services. Record unavailable checks separately.
 
-* Pre-change BOOT image: the `dd` backup from step 1 **or** the base image
-  `boot-kernel6-c14943d7.img` (sha256 `c14943d7…`) already on the host.
-* Restore: `dd if=boot-pre-r2.img of=/dev/block/by-name/boot bs=4096`;
-  verify readback sha256; reboot into Nuxel.  Do not touch dtbo/recovery.
-* Userspace rollback: `git revert` the systemd/NFC commits (new NFC state
-  keys are additive; the daemon keeps `/var/lib/nuxel/nfc` schema).
-
-### 9.4 What to measure (per §2–§8; ≥5 comparable cold boots)
-
-Same matrix as §5–§6, plus specifically for R2:
-* NFC: exactly **one** CORE_RESET/CORE_INIT pair per dev-up (the measured
-  R1 build showed two: 62.801/62.803 s and 62.958/62.960 s);
-  `nfc.core_reset_rsp == 1 && nfc.core_init_rsp == 1`;
-  `nfc.setup_suppressed` / `setup_failed` counters; no boot-time
-  `autostart=0` bring-up line; manual toggle off→on→off→on works;
-  passive tag discovery reaches `NO_TAG` or a real tag — record honestly.
-* Physical suspend/resume transitions of the controller (set_wake path
-  unchanged by 0034 — confirm it still resumes READY).
-* Modem/incoming-call readiness, NetworkManager, ZeroTier, audio, Home,
-  lockscreen, security, camera — unchanged from baseline.
-* Cold boot target: primary ~17 s (historical, not measured in R2),
-  stretch 12–15 s; report median + worst, never fabricate.
-
-### 9.5 Potential combined-kernel flash plan (separate decision)
-
-If the owner wants all pending daily-driver kernel work in one BOOT flash:
-
-1. Rebase `cs/daily-driver-boot-optimize` on current `main` (`6929974e` at
-   R2): take main's `0034-nuxel-bbd-nonsensor-rx-demux` and (fixed)
-   `0035-nuxel-ssp-reset-peer-ownership`, and **renumber our patch to
-   `0037-nuxel-s3nrn82-nci-duplicate-init-storm.patch`** (numbering collision,
-   ledger §16.1).  Take main's `daemon.py` (equivalent NFC hardening already
-   merged, `daac0198`).
-2. Rebuild the full ARM64 kernel from the combined stack (disposable-tree
-   combined compile was run in R2 — ledger §16.2), re-run
-   `verify-kernel-{config,nfc,usbnet,userns}.py`.
-3. Repack the candidate from the same proven base with the combined Image,
-   `verify-boot-image.py` PASS, record hashes.
-4. Flash BOOT **once** (never `dtbo`); keep the same rollback image.
-   This plan is not executed offline; no release/flash is authorised here.
+Iterate from measured delays. Only then repeat the 5+3 matrix on the stable
+candidate. Eligibility requires candidate worst ≤ baseline median for the
+same endpoint, cold worst ≤20 s, median goal ≤17 s, healthy services and
+secure, responsive handover with no unnecessary black or white frames.
+Report 15 s and 12 s median goals separately. Material changes invalidate
+affected runs. Keep PR #147 open until acceptance, branch protection and
+the prohibition on triggering a production release can all be satisfied.

@@ -682,3 +682,16 @@ this host, not exercised by this branch's changes (baseline).
   `2dc6e6bd` docs/evidence · `4c73d4bb` fail_closed de-flake.  The integration
   merge renames the NFC patch to `0037-nuxel-s3nrn82-nci-duplicate-init-storm.patch`
   (without changing its contents).
+
+## 20. R3 integration and live preflight, 2026-12-31
+
+[Physical acceptance](BOOTAGEDDON-PHYSICAL-ACCEPTANCE.md) supersedes all
+earlier deployment advice and tracks the pending physical gates. Sections
+1–19 describe historical engineering. The old standalone patch was 0034.
+The existing local merge ccba5d8c had already moved it and its required
+sidecar to 0037. Merge 022448bc integrated origin/main 988f4c1b, retained
+main's bounded NFC daemon and repaired the SSP 0035 hunk count (6 old lines,
+18 new). Both SSP changes are required. The camera-qualified handset uses
+a modular config, a separate DT layout and strict camera build approval.
+Do not deploy the R2 image. R3 recovered the exact live BOOT. No R3
+deployment, reboot, physical timing qualification, PR merge or release.

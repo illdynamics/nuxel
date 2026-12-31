@@ -1,0 +1,19 @@
+The time when unit became active or started is printed after the "@" character.
+The time the unit took to start is printed after the "+" character.
+
+nuxel-wayland.service +38ms
+`-nuxel-egl-guard.service @48.955s +244ms
+  `-basic.target @48.820s
+    `-sockets.target @48.817s
+      `-systemd-logind-varlink.socket @48.815s +850us
+        `-sysinit.target @48.773s
+          `-systemd-resolved.service @48.278s +494ms
+            `-systemd-tmpfiles-setup.service @47.554s +677ms
+              `-local-fs.target @47.513s
+                `-run-user-1000-doc.mount @58.582s
+                  `-local-fs-pre.target @2.607s
+                    `-systemd-tmpfiles-setup-dev.service @2.537s +69ms
+                      `-systemd-tmpfiles-setup-dev-early.service @2.411s +123ms
+                        `-systemd-journald.socket @2.371s +241us
+                          `-system.slice @2.355s
+                            `--.slice @2.355s
