@@ -295,3 +295,47 @@ Artifacts: `evidence/bootageddon/physical/r5-run/` (warm timeline, gates).
   frame is ready; fixing that needs the wlroots/Phoc native-DECON source
   rebuild (device tree `/work/perf18q/wlroots` differs from branch HEAD) and
   is left to the next session with a verified build.
+
+
+## R6 live checkpoint (2026-12-31, warm systemd + native DECON)
+
+* Reconciled `origin/main` `ddeb94cf` (`cs/pwn-ear-final`) into the branch;
+  no handset call, camera or EFS changes were overwritten. Existing kernel
+  remains the camera-qualified `4.14.253-g73727632c863-dirty #2 SMP PREEMPT
+  Tue Dec 29 11:34:37 CET 2026`; candidate BOOT was not flashed.
+* Source fix `a3672872`: native DECON now performs only the stop-request half
+  of the boot handover (`boot_panel_stop_painters`) before opening `fb0`; the
+  full native takeover remains open. The source-derived native wlroots build
+  was compiled on the handset and the matching Phoc v0.54.0 binary was built
+  with the repository patches. Native ABI symbols (`wlr_nuxel_decon_authorize`,
+  `wlr_linux_dmabuf_v1_create_with_formats`) and dependencies were verified.
+* Live payload hashes now match the source-derived native build:
+  `/usr/lib64/libwlroots-0.19.so` `9ce699dd2fbb93544c9e13a4ec114ef57135d409bcfea9cd170522d4d2742a3c`,
+  `/usr/sbin/phoc` `c640f3f97acacde82b951d32d1423f9d877a5935cd53323ec293148401c38935`.
+  Previous independently preserved images are in
+  `~/x/nuxel-recovery/beyond2lte/r6-handoff/` (`libwlroots-0.19.so.prev`,
+  `phoc.prev`, source snapshots and `SHA256SUMS`).
+* Warm reboots with the unchanged camera-qualified kernel and the new native
+  payloads produced the following `systemd-analyze` totals (kernel-relative,
+  **not** a physical power-on measurement):
+  `603af1da` 20.329 s (4.531 + 15.797), `6151f23d` 19.517 s
+  (4.530 + 14.987), `afc96657` 19.706 s (4.542 + 15.163), `d7b4a522`
+  20.574 s (4.523 + 16.051), `ec504bd3` 20.653 s (4.539 + 16.114), and
+  `ae88ccf3` 20.453 s (4.497 + 15.956). Latest boot had zero failed units,
+  `/mnt/vendor/efs` read-only, `nuxel-wayland`, NFC, camera, bridge, portal,
+  HTTP bridge, audio and radio services active, and native DECON
+  `display_on=true`, `secure_authorized=true`, zero fence timeouts or failed
+  commits. The three compliant samples are not a consecutive certified
+  sub-20 matrix (one 19.517 s and two ≥20.329 s in sequence), so
+  `SUB20_PASS` remains **NO**.
+* The frame telemetry shows the same hardware transition as R5: the init
+  animation stops at ~10.1 s, `PANEL_IOC_SLEEP_IN` is followed by
+  `PANEL_IOC_SLEEP_OUT` at ~10.3 s, and native DECON's first secure buffer
+  retires at ~11.2–12.1 s. No arbitrary delay, authentication bypass or
+  desktop exposure was added. Complete physical black/white, touch-ready,
+  cold power-on and NFC-tag measurements remain **owner-required / pending**;
+  a normal warm boot cannot establish the required cold off interval.
+* The source branch is pushed and required PR checks pass, but the mission
+  forbids merging as a fully qualified bootageddon before the remaining
+  physical gates and secure first-frame handover are complete. PR #147 and the
+  worktree are intentionally preserved rather than claiming false completion.
