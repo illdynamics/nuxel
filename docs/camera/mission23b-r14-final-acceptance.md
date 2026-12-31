@@ -24,3 +24,49 @@ collection. Locked was false, the prompter was gone, Chrome (331087) had
 the M23B title and the server received the page's enumeration at 12:39:37.
 Secure context was true with zero camera inputs before consent. No password
 was read or entered by the agent.
+
+## Physical interaction
+
+Chrome's first-run search-engine chooser covered the test page. The first
+window ran from 12:41:55 to 12:43:55. At production scale 2 the confirmation
+control was clipped. A temporary Wayland scale of 1 exposed **Set as default**.
+The second window ran from 12:44:05 to 12:46:05. Polling every two seconds
+checked foreground, choice completion and page events. The chooser was
+still pending when the handset locked automatically during that window.
+Scale 2 was restored, the window closed with browser status 0 and the
+loopback server and files were removed. The camera permission remained Ask.
+
+The security provider recorded a fresh owner unlock at 12:46:26.
+A new launch at scale 1 exposed the full chooser from the start. Chrome
+347171 reproduced secure enumeration with zero inputs at 12:46:54.
+During the 12:47:10 owner window the choice completed and the page became
+accessible. Start at 12:48:45 returned `NotFoundError Requested device not found`
+before a permission prompt. Chrome closed with status 0.
+
+## Chrome capture boundary
+
+The portal reported IsCameraPresent true. R13 established that UID 1000
+has no direct access to hardware video nodes. The
+[launch correction](evidence/m23b-r14/launch-chrome.sh) enables Chrome's
+WebRTC PipeWire backend. The first corrected run (351781) also enabled
+filtered camera diagnostics. It enumerated one hidden input at 12:49:02.
+The browser's own permission preview linked peer 41601 at 12:49:22.
+The page had no live event at that point. The owner granted camera access
+in the real prompt. At 12:49:30 the page reported Nuxel-Camera live and
+revealed exactly one labelled input.
+
+The R9 observer at 12:49:36.719 associated active Chrome peer 41664 with
+source 12055, owner 121436, front_main, S5K3J1 at 2-0010, model 0x30a1.
+The third receiver was active. The upright 1080×1920 preview showed a
+person below a wall mirror, with the ceiling above. Presented count and
+media time advanced from 34 at 1.03 s to 187 at 6.08 s. The asynchronous
+pixel samples for frames 1 and 157 were 62fb561c59d0cea2 and
+ae3caf31d1ac1913. No image is included in the evidence.
+
+The handset locked during the live revoke window. Chrome peer 41664
+remained linked at 12:50:36. Display lock did not revoke the origin's
+grant. Closing the window at 12:51:55 generated Stopped ended at 145.115 s
+and exit 0. Provider PID 121453 logged sensor STREAMOFF at 12:52:00.
+At 12:52:06 the R9 observer found no peers and four suspended receivers.
+This verifies window-close release. Live permission withdrawal requires
+its own track-ended event.
