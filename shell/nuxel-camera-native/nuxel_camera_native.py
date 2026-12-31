@@ -382,11 +382,8 @@ def hardware_summary() -> dict:
 class CameraPicture(Gtk.Widget):
     """Aspect-preserving texture view.
 
-    Mission 12: orientation and front mirroring are normalized once at the
-    provider boundary (nuxel-isp --rot/--mirror), so every consumer receives
-    an upright, correctly mirrored stream and applies no extra transform here.
-    The saved JPEG is the provider-normalized image (front roles mirrored per
-    the explicit capture policy).
+    The shared camera source is upright and unmirrored. Only the display
+    branch applies the preview preference. Capture has independent settings.
     """
     def __init__(self):
         super().__init__()
@@ -553,9 +550,6 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
         self._update_mode_label()
 
         self._picture = CameraPicture()
-        # Mission 12: front mirroring is applied once at the provider boundary
-        # (nuxel-isp --mirror), so the GTK preview must not mirror again.
-        self._picture.set_mirrored(False)
         content.append(self._picture)
         self._message = Gtk.Label(label="Open the camera to preview" if hw["capture_verified"]
                                   else hw["reason"])
@@ -626,7 +620,8 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
     # -- Mission 24A: shared capability model + preference integration -------
     def _prefs_for_role(self):
         fallback = {"profile": "balanced", "preview_mode": None, "photo_mode": None,
-                    "video_mode": None, "mirror_preview": False, "mirror_photo": False,
+                    "video_mode": None, "mirror_preview": self._role in ("front_main", "front_aux"),
+                    "mirror_photo": False,
                     "mirror_video": False, "controls": {}}
         if CAMERA_PREFS is None:
             return fallback
@@ -877,7 +872,6 @@ class CameraNativeWindow(Gtk.ApplicationWindow):
                 self._buttons()
                 return
             self._role = requested
-            self._picture.set_mirrored(False)  # provider-boundary mirroring (Mission 12)
             self._apply_role_preferences()     # per-camera prefs are independent (§14)
             self._expected_ns = int(reply.get("requested_at_ns") or 0)
             self._expected_generation = reply.get("runtime_generation")

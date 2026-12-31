@@ -95,14 +95,13 @@ class PwaWiring(unittest.TestCase):
         const transform = photo.slice(photo.indexOf("var ctx = canvas.getContext("), photo.indexOf('ctx.drawImage('));
         const read = new Function('state', 'canvas', prefs + flip + transform + 'return previewMirrorFlip();');
         for (const role of ['front_main', 'front_aux', 'rear_main', 'rear_wide', 'rear_tele']) {
-            const front = role.startsWith('front');
             for (const preview of [true, false]) for (const photo of [true, false]) {
                 state.role = role;
                 state.prefs = {[role]: {mirror_preview: preview, mirror_photo: photo}};
                 const calls = [];
                 const canvas = {width: 1080, getContext: () => ({setTransform: (...m) => calls.push(m)})};
-                assert.equal(read(state, canvas), preview !== front);
-                assert.deepEqual(calls, photo !== front ? [[-1, 0, 0, 1, 1080, 0]] : []);
+                assert.equal(read(state, canvas), preview);
+                assert.deepEqual(calls, photo ? [[-1, 0, 0, 1, 1080, 0]] : []);
             }
         }
         """

@@ -1630,8 +1630,7 @@ class BridgeAPIHandler(BaseHTTPRequestHandler):
         wanted = row.get("mirror_video") if isinstance(row, dict) else None
         if not isinstance(wanted, bool):
             raise ValueError("missing video mirror setting")
-        # Both front roles arrive mirrored in upright output coordinates.
-        return wanted != (role in ("front_main", "front_aux"))
+        return wanted
 
     def _camera_rec_source(self, app_id):
         # Per-app camera consent: a revoked/denied camera grant must refuse a

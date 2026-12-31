@@ -211,13 +211,11 @@
   }
 
   function mirrorFlip(preference) {
-    // Both transports deliver the provider's upright, pre-mirrored front
-    // image. Compute each output independently from that same source.
+    // The shared source has the same handedness as a saved photo.
     var entry = currentEntry();
-    var canonicalMirrored = !!state.role && state.role.indexOf('front') === 0;
-    var want = entry && typeof entry[preference] === 'boolean'
-      ? entry[preference] : canonicalMirrored && preference === 'mirror_preview';
-    return want !== canonicalMirrored;
+    var front = !!state.role && state.role.indexOf('front') === 0;
+    return entry && typeof entry[preference] === 'boolean'
+      ? entry[preference] : front && preference === 'mirror_preview';
   }
 
   function applyPreviewMirror() {
@@ -598,9 +596,6 @@
         if (video) {
           video.srcObject = stream;
           video.muted = true;
-          // Mission 12/24A §13: canonical mounting correction happens at the
-          // provider boundary (front arrives pre-mirrored); user preview
-          // mirroring applies on top via the shared preference contract.
           applyPreviewMirror();
           await video.play();
           if (state.stream !== stream) return false;

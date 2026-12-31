@@ -1,0 +1,18 @@
+--- nuxel_camera_native.py
++++ nuxel_camera_native.py
+@@ -304,5 +304,2 @@
+-    Mission 12: orientation and front mirroring are normalized once at the
+-    provider boundary (nuxel-isp --rot/--mirror), so every consumer receives
+-    an upright, correctly mirrored stream and applies no extra transform here.
+-    The saved JPEG is the provider-normalized image (front roles mirrored per
+-    the explicit capture policy).
++    The shared camera source is upright and unmirrored. Only the display
++    branch applies the preview preference. Capture has independent settings.
+@@ -412,3 +408,0 @@
+-        # Mission 12: front mirroring is applied once at the provider boundary
+-        # (nuxel-isp --mirror), so the GTK preview must not mirror again.
+-        self._picture.set_mirrored(False)
+@@ -501 +494,0 @@
+-            self._picture.set_mirrored(False)  # provider-boundary mirroring (Mission 12)
+@@ -574,0 +568 @@
++            self._picture.set_mirrored(self._role in ("front_main", "front_aux"))

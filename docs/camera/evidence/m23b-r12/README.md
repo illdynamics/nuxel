@@ -201,3 +201,83 @@ MP_20261231_100038_985.jpg 01cd2514… showed the blue frame on viewer
 left, opposite Camera Web saves. Disabling preview flip hides the capture
 flip option. Even with mirror_captures true the save remained mirrored
 (MP_20261231_100116_881.jpg 5d7d7b6d…). Restored both settings at 10:01.
+
+## Final front mirror contract · supersedes the pre-mirrored input above
+
+Snapshot 10:05:22 49a23cf7… reproduced COSMIC's reversed save. Both
+apps mirror their own viewfinders. Disabled only the two front source
+mirror flags, kept ccw rotation. Each client now controls its own view.
+Both front configs, HTML and JS installed straight from Git. SHA256s below.
+Applied the R12 API camera changes to R9's merged file. For GTK the deployed
+R9 code shares a single JPEG between display and save. Apply
+[gtk-runtime.patch](gtk-runtime.patch) to 70fd06ea… with patch -p0. The Git
+GTK implementation already has separate branches using preferences.
+At idle restore the previous set together with
+`cd /root/m23b-r12/mirror && action=rollback bash install.sh`.
+Reopen Camera Web via Recents Close to pick up changed assets.
+
+| Installed path | SHA256 |
+|---|---|
+| /etc/nuxel/camera/calibration/s5k3j1-front-main.json | 52b68f6addd966b21ed3dfa32478b346a8e3c0b43432accac9e4f36b4ba64379 |
+| /etc/nuxel/camera/calibration/s5k4ha-front-aux.json | 878ba7bf6c30f407040e6f3d1764611c725f1604409eb8386cbf7ae7e02652f9 |
+| /usr/lib/nuxel/nuxel-camera-native/nuxel_camera_native.py | 34046bd328d39d52723c937a4895bb8b358f0745ce3c0774e6fbe7cb8e6057aa |
+| /usr/lib/nuxel/nuxel-bridge/api.py | 13d149a9f6bd17b302d3f71560af4366d6e1ba72bb6545f3f8f34c7fde48fed9 |
+| camera-gallery/index.html | c228ca2213b3d44e810298c2843b124d8a887ee520c982605190e839664d64b9 |
+| camera-gallery/js/camera.js | c516c38586562aa394113c47dcc3e9b1449fcffbeaaf776d17b98469fbb61a37 |
+
+### G2 and G3 physical results
+
+Same boot, f120071e ISP and final files above. All preview and saved
+pairs upright. The open panel on the asymmetric blue wall frame was on
+the right of the frame in preview and left in saves. The chest print
+when visible agreed with the owner reference. No new private media in Git.
+Numbers are SHA256 of host-side files, checked by decoding over SSH.
+
+| UI shutter / role / generation | CET | Saved image SHA256 |
+|---|---|---|
+| COSMIC main 103431/10019 | 10:08:07 | 14e6434798c2ee21ac57b81bac8ccc35d2459a08aba5c53ee1e186b1603841bc |
+| Snapshot main 103431/10019 | 10:08:26 | 304cdccbb5faed487498e5601441b40547e1374e7f02f4b97271d053d72dff09 |
+| Snapshot auxiliary 107190/10457 | 10:08:47 | d3c3097929aae6e21dc38fdb2763abd0a92d7a08c91c3bcf91e5cf293bf4cc57 |
+| COSMIC auxiliary 107190/10457 | 10:09:19 | ab67b9176ac90063d5a713d9ef9e7691688bbf81bf3cf464082aaf276b5388ee |
+| Camera Web auxiliary 109411/10737 | 10:10:24 | 705cfcad5c119f353e526ddedd518c225815700423d3d4b33cd681cd007e1def |
+| Camera Web main 112024/11036 | 10:10:52 | f4a2ea0337f1bce56a6c6383850fe9b72891ad837fa2250cb2e981b8830e0bcf |
+| GTK main 112024/11036 | 10:11:30 | bada22c36d6d92c9f7643a162f8853623bbe5c91513bc67b457ff7f28ee88358 |
+| GTK auxiliary 113922/11279 | 10:11:45 | e892135913e2162e263b8e3de86c6b2a9813d40a375708e7da1bd68ab44063c3 |
+
+COSMIC motion photos 909×1361, others 1080×1920. Both Flatpaks wrote to
+/home/nuxel/Pictures/Camera. GUI Camera Web WebMs upright, same handedness
+as JPEGs. Auxiliary 10:10:34 a8d0b8b7585a878d691a95ccfea27029e60ec148d347930ad53ab76f9834aa35
+31 VP8 frames, main 10:11:03 06babc7c13c893cb1212ab67c7eadce72b153a3bdc0c5717f11534ef72a649ee
+46 frames. Both FFprobe 1080×1920 and stereo Opus 48000 Hz.
+S5K4HA 48ab peer 10877 0/850566d6 → 191/4d9ad91d then S5K3J1
+30a1 peer 11049 29/6bccb49d → 151/13aad1ef. Home STREAMOFF 10:11:14.
+GTK picker changed main to auxiliary, 11/3f89b634 → 486/b49cbef9,
+window close exit 0 at 10:12:10, STREAMOFF :15.
+
+### Native permission and lifecycle evidence
+
+UID 1000, system Flatpaks from entry, --nodevice=all --device=dri.
+COSMIC current symlink aarch64/m23b-r9 and binary 7e77585d… verified.
+No video, media or subdevice nodes inside. Home Pictures/Videos inodes
+149944/149945 matched inside and out without root overrides. R11 CI
+artifact checksums passed 5/5 locally. R9 build recipe with 1eca0e54
+dependencies retained. UID 1000 mounts only the public PipeWire socket.
+R11 root daemon restart result does not qualify a UID 1000 daemon restart.
+
+* COSMIC CLI deny while live 10:02:52 removed camera:input_1 at
+  4903/a0511ec2, STREAMOFF :57. Denied startup 10:07:47 no camera,
+  no marker. Grant and rescan recovered 0/22fbc259 → 356/85f18402.
+  Exit 0 at 10:08:18. Auxiliary reopen 89/3c057b0e → 570/3f3ecab1.
+  At 10:09:39 stopped provider, no node or owner. Restart automatically
+  recovered in same window 109411 25/fd604d5b → 208/2efb987a.
+  Exit 0 10:09:56, STREAMOFF 10:10:01.
+* Snapshot denied 10:04:45 portal refusal, no link. Grant recovered.
+  Main GUI exit 0 10:08:37. Auxiliary reopen 142/d08fa9e3 →
+  434/cc4824f6. Deny 10:09:01 removed org.gnome.Snapshot:input_1,
+  STREAMOFF :06. Closed window and process exited 0 at :31.
+* Earlier transient systemd test wrappers timed out after GUI exit.
+  r12-snapshot cgroup reported populated 0 with unit still running.
+  Final native checks waited for the UID 1000 launcher directly. XDG
+  decisions host/COSMIC yes and Snapshot no. Restored R8 grant/state
+  timestamps after verifying only timestamps differed. Host native 5/5,
+  GTK 9/9, wiring 7/7 and PWA 16/16.

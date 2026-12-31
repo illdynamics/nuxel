@@ -53,8 +53,16 @@ class Native(unittest.TestCase):
             for bits in range(8):
                 row.update(mirror_preview=bool(bits & 1), mirror_photo=bool(bits & 2),
                            mirror_video=bool(bits & 4))
-                self.assertEqual(role.startswith('front_') ^ flip(self, 'org.nuxel.CameraPWA', role),
+                self.assertEqual(flip(self, 'org.nuxel.CameraPWA', role),
                                  row['mirror_video'])
+
+    def test_shared_front_sources_do_not_bake_in_preview_mirroring(self):
+        import json
+        root = ROOT / 'shell/nuxel-camera-portal/calibration'
+        for name in ('s5k3j1-front-main', 's5k4ha-front-aux'):
+            config = json.loads((root / (name + '.json')).read_text())
+            self.assertIs(config['mirror'], False)
+            self.assertEqual(config['rot'], 'ccw')
 
     def test_denial(self):
         app = native()
