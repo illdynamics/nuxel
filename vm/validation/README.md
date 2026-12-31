@@ -10,6 +10,6 @@ python3 -m py_compile scripts/fedora/**/*.py
 jq empty vm/inventory/*.json vm/provisioning/fedora-host/*.json
 ```
 
-`validate-fedora-rescue.py` checks schema parsing, referenced paths, forbidden
+`validate-fedora-rescue.py` checks schema parsing for the R3, integrated R1 handset and R2 Mac JSON manifests, referenced paths, provenance hashes, forbidden
 binary/VM/secret file suffixes and symlink targets in the R3-added trees. It is
 not a general replacement for repository-wide tests or CI.

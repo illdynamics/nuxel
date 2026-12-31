@@ -9,9 +9,23 @@ Fedora-side tooling recovered by **SCOOPAGEDDON R3 / FEDORAGEDDON**.
   R3. Exact origin paths, original SHA-256 values, delivered SHA-256 values,
   transformations and safety classes are in
   [`tooling-manifest.tsv`](tooling-manifest.tsv).
+- `source_host=handset-s10`: R1 handset tools, integrated from concurrent
+  commit `a3b66cfd`. The canonical handset records remain
+  [`manifests/tooling-provenance.json`](manifests/tooling-provenance.json) and
+  [`manifests/tooling-inventory.json`](manifests/tooling-inventory.json).
 - `source_host=unattributed-existing`: files already present in this checkout
-  when R3 began. Their R1/R2 source manifests and the Mac private vault were not
-  present in the available environment, so no source host is invented for them.
+  before rescue work. No R2 Mac manifest or Mac vault was present in the
+  available environment, so no Mac source host is invented for them.
+- `source_host=mac`: R2 Mac recovery is recorded in
+  `vm/inventory/mac-vms.json`, `vm/inventory/toolchains.json` and
+  `docs/engineering/SCOOPAGEDDON-MAC-RESCUE.md` (commit `00caae94`). R2 found
+  7 thin wrappers that duplicate existing repository helpers and 8 destructive
+  branch-cleanup scripts archived privately only; no Mac wrapper was promoted
+  into `scripts/`.
+- `tooling-manifest.tsv` is the unified TSV view across Fedora R3, handset R1
+  and pre-existing rows; the R1 JSON manifests remain authoritative for their
+  detailed device paths and collection timestamps. R2 supplied VM/toolchain
+  inventories rather than script entries.
 - Raw Fedora copies remain outside Git under
   `~/x/nuxel-scavenge-vault/fedora/` on the rescue host.
 

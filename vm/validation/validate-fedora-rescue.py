@@ -18,6 +18,13 @@ JSON_FILES = [
     ROOT / "vm/provisioning/fedora-host/host-fingerprint.json",
     ROOT / "vm/provisioning/fedora-host/gpu-worker-profile.json",
     ROOT / "scripts/fedora/nuxel-variants/x-nuxel-r10-work/tools/s10plus/r10/asset-manifest.json",
+    ROOT / "scripts/manifests/tooling-inventory.json",
+    ROOT / "scripts/manifests/tooling-provenance.json",
+    ROOT / "scripts/manifests/boot-chain-inventory.json",
+    ROOT / "scripts/manifests/device-cleanup-candidates.json",
+    ROOT / "scripts/manifests/qualification-results.json",
+    ROOT / "vm/inventory/mac-vms.json",
+    ROOT / "vm/inventory/toolchains.json",
 ]
 FORBIDDEN_SUFFIXES = {
     ".qcow2", ".qcow", ".vdi", ".vmdk", ".vhd", ".vhdx", ".ova", ".ovf",
@@ -63,8 +70,6 @@ def main() -> int:
         check(results, bool(rows) and required.issubset(rows[0].keys()), "manifest columns")
         bad_rows = []
         for row in rows:
-            if row.get("source_host") != "fedora":
-                continue
             path = ROOT / row["repo_path"]
             if not path.is_file():
                 bad_rows.append(f"missing {row['repo_path']}")
@@ -72,7 +77,7 @@ def main() -> int:
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
             if digest != row["delivered_sha256"]:
                 bad_rows.append(f"hash {row['repo_path']}")
-        check(results, not bad_rows, "Fedora manifest delivered hashes" + (f": {bad_rows[:4]}" if bad_rows else ""))
+        check(results, not bad_rows, "Unified manifest delivered hashes" + (f": {bad_rows[:4]}" if bad_rows else ""))
 
     checked_files = 0
     violations: list[str] = []
