@@ -1,4 +1,8 @@
-# Turn e-waste into freedom
+# Turn e-waste into freedom — Donate a Smartphone
+
+<a href="https://raw.githubusercontent.com/illdynamics/nuxel/main/assets/campaign/nuclear-campaign-social.mp4"><img src="https://raw.githubusercontent.com/illdynamics/nuxel/main/assets/campaign/nuclear-campaign-social.jpg" width="360" alt="Turn e-waste into freedom — Donate a Smartphone"></a>
+
+**[Watch the campaign video (MP4, 10 seconds)](https://raw.githubusercontent.com/illdynamics/nuxel/main/assets/campaign/nuclear-campaign-social.mp4)**
 
 An unused Android phone or iPhone can help us test native Linux on real hardware. Nuxel is the phone OS. NUCLEAR helps us compare hardware across devices.
 

@@ -4,6 +4,14 @@
 
 [Device compatibility](COMPATIBILITY.md) · [Request a device](https://github.com/illdynamics/nuclear/issues/new?template=device.yml) · **[📱 Donate a smartphone](HARDWARE-DONATIONS.md)** · [Discussions](https://github.com/illdynamics/nuxel/discussions)
 
+## Donate a smartphone
+
+<a href="HARDWARE-DONATIONS.md"><img src="https://raw.githubusercontent.com/illdynamics/nuxel/main/assets/campaign/nuclear-campaign-social.jpg" width="144" alt="Turn e-waste into freedom — Donate a Smartphone"></a>
+
+**[Watch the campaign video (MP4, 10 seconds)](https://raw.githubusercontent.com/illdynamics/nuxel/main/assets/campaign/nuclear-campaign-social.mp4)** · [How to donate safely](HARDWARE-DONATIONS.md)
+
+---
+
 **v1.0.0 — Galaxy S10 and S10+ release.** Both phones share a native
 ARM64 build of the PenGuru workers. One publisher verifies both archives and
 produces a combined checksum list. See the [release and recovery guide](docs/release/1.0.0.md).
