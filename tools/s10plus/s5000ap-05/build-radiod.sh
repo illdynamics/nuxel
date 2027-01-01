@@ -105,8 +105,9 @@ fi
 # Verify the produced ELF class/endianness/machine here.  The target ABI is
 # Linux aarch64; a native x86_64 build is diagnostics only and cannot be
 # deployed to the SM-G975F.
+# Drain the entire macro dump. grep -q can SIGPIPE GCC under pipefail.
 if ! "$CC" "${SYSROOT_FLAGS[@]}" -dM -E -x c /dev/null 2>/dev/null | \
-     grep -q '^#define __aarch64__ 1$'; then
+     grep '^#define __aarch64__ 1$' >/dev/null; then
   echo "build-radiod: selected compiler is not an aarch64 target: $CC" >&2
   rm -f "$OUT_FILE" 2>/dev/null || true
   exit 1
