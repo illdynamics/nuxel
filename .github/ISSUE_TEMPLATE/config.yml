@@ -9,3 +9,6 @@ contact_links:
   - name: Donate a smartphone
     url: https://github.com/illdynamics/nuclear/issues/new?template=donation.yml
     about: Offer hardware to both projects
+  - name: Community discussions
+    url: https://github.com/illdynamics/nuxel/discussions
+    about: Ask questions, share ideas and follow project announcements
