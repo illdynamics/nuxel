@@ -249,7 +249,7 @@ Keep unrelated README information intact.
 
 A neutral link is permitted:
 
-`Benchmark results and methodology: [scores.md](scores.md).`
+`Benchmark results and methodology: [scores.md](../scores.md).`
 
 ### Other documentation
 

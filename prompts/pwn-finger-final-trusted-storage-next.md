@@ -1,4 +1,4 @@
-> Latest continuation: [2026-12-14 storage investigation](evidence/pwn-finger-final-20261214-storage/findings.md).
+> Latest continuation: [2026-12-14 storage investigation](../evidence/pwn-finger-final-20261214-storage/findings.md).
 > Real enrollment/unlock remains BLOCKED; exact OEM integration request prepared.
 > Current-boot startup verified passively; no preparation retry or storage write.
 > A80 is now fixed and passing. Candidate changes are staged, NOT activated live.
@@ -36,7 +36,7 @@ retry. Vendor startup/ELF metadata inspected without storage writes. Requested
 packs absent from this workstation; their current location is still needed.
 
 BLOCKED: no reviewed legitimate source supplied a compatible storage ABI and
-authorized native implementation. [OEM request](evidence/pwn-finger-final-20261214-storage/integration-request.md)
+authorized native implementation. [OEM request](../evidence/pwn-finger-final-20261214-storage/integration-request.md)
 is ready but unsent; includes exact secure OS/kernel, compatibility, identity,
 license, backing format, atomicity/recovery and later fingerprint issuer needs.
 
@@ -49,4 +49,4 @@ The extra PERF06 test has the same missing historical fixture failure on main.
 PENDING: activate staged userspace after reconciling live UI differences and
 safe shared-bridge state preservation. No runtime parity or biometric operation
 claimed. All physical enrollment/verification/unlock gates remain blocked.
-Full [sanitized evidence](evidence/pwn-finger-final-20261214-storage/findings.md).
+Full [sanitized evidence](../evidence/pwn-finger-final-20261214-storage/findings.md).

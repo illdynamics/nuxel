@@ -98,6 +98,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     outputs:
+      recover_tag: ${{ steps.v.outputs.recover_tag }}
       tag: ${{ steps.v.outputs.tag }}
       devices: ${{ steps.v.outputs.devices }}
       source_sha: ${{ steps.v.outputs.source_sha }}
@@ -189,7 +190,10 @@ jobs:
                     ((["nuxel-\($tag)-beyond2lte.tar.gz", "nuxel-\($tag)-beyond1ltexx.tar.gz",
                        "SHA256SUMS.txt", "INSTALLED-IMAGES.json", "nuxel-installed-s10plus-boot.img.gz",
                        "nuxel-installed-s10plus-userspace-files.txt.gz"] -
-                      [.assets[] | select(.state == "uploaded" and .size > 0) | .name]) == [])
+                      ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] as $files |
+                      ($files + (if ($files | index("SHA256PARTS.txt")) then
+                        [$files[] | select(endswith(".tar.gz.part000")) | rtrimstr(".part000")]
+                      else [] end)))) == [])
                   ' "$response" >/dev/null; then
                     echo "::notice::complete dual-device release $tag already exists; skipping build"
                     skip="true"
@@ -197,6 +201,12 @@ jobs:
                     echo "::error::incomplete or unpublished tag $tag points to $tagged_commit; bump VERSION or recover the original tag"; exit 1
                   fi ;;
                 404)
+                  # One-time recovery of the failed v1.0.0 candidate only.
+                  if [ "$tag" = v1.0.0 ] && [ "$(git rev-parse "refs/tags/$tag")" = ef0d7787394d6ff8491342d1f41fe521697edd08 ]; then
+                    git merge-base --is-ancestor "$tagged_commit" "$source_sha"
+                    echo "recover_tag=true" >> "$GITHUB_OUTPUT"
+                    tagged_commit="$source_sha"
+                  fi
                   if [ "$tagged_commit" != "$source_sha" ]; then
                     echo "::error::incomplete or unpublished tag $tag points to $tagged_commit; bump VERSION or recover the original tag"; exit 1
                   fi ;;
@@ -286,7 +296,17 @@ jobs:
           SOURCE_SHA: ${{ needs.prepare.outputs.source_sha }}
         run: |
           set -euo pipefail
-          if git show-ref --verify --quiet "refs/tags/$TAG"; then
+          if [ "${{ needs.prepare.outputs.recover_tag }}" = true ]; then
+            old=ef0d7787394d6ff8491342d1f41fe521697edd08
+            test "$TAG" = v1.0.0
+            test "$(git rev-parse "refs/tags/$TAG")" = "$old"
+            test "$(git ls-remote origin refs/heads/main | cut -f1)" = "$SOURCE_SHA"
+            test "$(curl -sS -o /dev/null -w '%{http_code}' -H "Authorization: Bearer ${{ github.token }}" "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$TAG")" = 404
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -fa "$TAG" -m "Nuxel $TAG dual-device candidate" "$SOURCE_SHA"
+            git push --force-with-lease="refs/tags/$TAG:$old" origin "refs/tags/$TAG"
+          elif git show-ref --verify --quiet "refs/tags/$TAG"; then
             test "$(git rev-parse "refs/tags/$TAG^{commit}")" = "$SOURCE_SHA"
           else
             git config user.name "github-actions[bot]"
@@ -758,11 +778,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mapfile -t assets < <(awk '{print "dist/" $2}' dist/SHA256SUMS.txt)
-          assets+=(dist/SHA256SUMS.txt)
+          (cd dist && bash ../tools/release/prepare-downloads.sh)
+          echo >> dist/RELEASE-NOTES.md
+          echo "[S10+ and S10 installation, checksums and rollback guides](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/FLASHING.md)" >> dist/RELEASE-NOTES.md
+          mapfile -t assets < <(sed 's|^|dist/|' dist/upload.list)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${assets[@]}" --clobber
-            gh release edit "$TAG" --notes-file dist/RELEASE-NOTES.md --draft=false
+            gh release edit "$TAG" --notes-file dist/RELEASE-NOTES.md --draft=false --prerelease=false --latest
           else
             gh release create "$TAG" "${assets[@]}" --verify-tag --latest \
               --title "Nuxel $TAG" --notes-file dist/RELEASE-NOTES.md

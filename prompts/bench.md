@@ -11,9 +11,9 @@
 **Mandatory final deliverable:** `./scores.md`
 
 > **Status at v0.9.70-beta:** the campaign is finalized. Official measured
-> results and methodology live in [`scores.md`](scores.md); completed vs.
+> results and methodology live in [`scores.md`](../scores.md); completed vs.
 > intentionally deferred tests are tracked in
-> [`benchmarks/REMAINING-QUALIFICATION.md`](benchmarks/REMAINING-QUALIFICATION.md).
+> [`benchmarks/REMAINING-QUALIFICATION.md`](../benchmarks/REMAINING-QUALIFICATION.md).
 > The reference tables and instructions below are retained as the campaign
 > specification, not as a claim that every listed test was executed.
 

@@ -30,37 +30,37 @@ Run **one** agent mission at a time with explicit owner review of the diff and p
 
 | ID | Area | Priority | Depends on |
 |---:|---|---|---|
-| 01 | [Bottom navigation dock artwork and layering](prompts/01-navigation-dock-artwork.md) | P0 | 04,31 |
-| 02 | [Four-app dock BG1/BG2 invisible or unswitchable](prompts/02-four-app-dock-bg.md) | P0 | 04,31 |
-| 03 | [Quick Settings shade and notification panel graphics](prompts/03-quick-settings-artwork.md) | P1 | 01,02,04,27 |
-| 04 | [Custom icon loading and WebKit asset/cache consistency](prompts/04-icon-and-cache-delivery.md) | P0 | none |
-| 05 | [Actual CPU utilization and frequency meter](prompts/05-cpu-meter.md) | P1 | 28 |
-| 06 | [Real RAM usage, percentage and quantities](prompts/06-ram-meter.md) | P1 | 28 |
-| 07 | [Mali GPU utilization and frequency](prompts/07-gpu-meter.md) | P1 | 28 |
-| 08 | [Mali shared GPU allocation accounting](prompts/08-gpu-shared-memory.md) | P2 | 28,07 |
-| 09 | [S10+ Broadcom radio firmware and driver bring-up](prompts/09-wifi-hardware.md) | P0 | 28 |
-| 10 | [Full NetworkManager-backed Wi-Fi Settings](prompts/10-wifi-manager.md) | P0 | 09,28 |
-| 11 | [End-to-end IP, DNS, TLS, browser connectivity](prompts/11-internet-verification.md) | P0 | 09,10,12 |
-| 12 | [Full native WebKit multi-tab Nuxel Browser](prompts/12-native-webkit-browser.md) | P0 | 10,11,28 |
-| 13 | [Real filesystem File Explorer operations and security](prompts/13-real-file-explorer.md) | P0 | 28 |
-| 14 | [Secure ZIP create, inspect and extract in Files](prompts/14-safe-zip-operations.md) | P1 | 13 |
-| 15 | [S10+ Exynos/Madera physical speaker playback path](prompts/15-speaker-route.md) | P0 | 28 |
-| 16 | [Boot cue and rapid volume feedback through verified output](prompts/16-boot-volume-cues.md) | P0 | 15,25 |
-| 17 | [System-wide Normal/Vibrate/Silent sound behavior](prompts/17-sound-modes.md) | P1 | 15,16,27 |
-| 18 | [BlueZ HCI, pairing, profiles and connected devices](prompts/18-bluetooth-bringup.md) | P1 | 28,27 |
-| 19 | [Native S10+ NFC NCI and NDEF reader](prompts/19-nfc-bringup.md) | P2 | 28,27 |
-| 20 | [Real GNSS, GeoClue, permissions and location lifecycle](prompts/20-gnss-location.md) | P2 | 09,28 |
-| 21 | [Nuxel Maps online tiles, OSM behavior and GNSS](prompts/21-maps.md) | P2 | 11,20,12 |
-| 22 | [S10+ V4L2/ISP camera and real capture](prompts/22-camera.md) | P1 | 28,24 |
-| 23 | [Real LED torch backend and fail-honest toggle](prompts/23-flashlight.md) | P1 | 25,27 |
-| 24 | [Power+VolumeDown authentic live-frame screenshots](prompts/24-real-screenshots.md) | P1 | 25,28 |
-| 25 | [Deterministic Power/Bixby/volume input FSM](prompts/25-button-shortcuts.md) | P1 | 22,23,24,16 |
-| 26 | [Truthful single-instance status icons + battery/sound](prompts/26-honest-status-bar.md) | P1 | 09,10,17,18,19,20,27 |
-| 27 | [Actual Quick Settings toggles with synchronized backend](prompts/27-quick-settings-backends.md) | P0 | 09,10,17,18,19,20,23,26 |
-| 28 | [Fresh Fedora S10+ rootfs parity with live userspace](prompts/28-fresh-image-parity.md) | P0 | none |
-| 29 | [Main-merge CI, tag, prerelease and verified S10+ artifacts](prompts/29-github-release-automation.md) | P0 | 28 |
-| 30 | [Evidence-based documentation, progress and feature claims](prompts/30-evidence-docs.md) | P1 | 01-29 |
-| 31 | [Home gesture arbitration, app drawer, zoom and smoothness](prompts/31-gestures-zoom-performance.md) | P1 | 02,04,27 |
+| 01 | [Bottom navigation dock artwork and layering](../../../prompts/scripts/fedora/nuxel-tools/01-navigation-dock-artwork.md) | P0 | 04,31 |
+| 02 | [Four-app dock BG1/BG2 invisible or unswitchable](../../../prompts/scripts/fedora/nuxel-tools/02-four-app-dock-bg.md) | P0 | 04,31 |
+| 03 | [Quick Settings shade and notification panel graphics](../../../prompts/scripts/fedora/nuxel-tools/03-quick-settings-artwork.md) | P1 | 01,02,04,27 |
+| 04 | [Custom icon loading and WebKit asset/cache consistency](../../../prompts/scripts/fedora/nuxel-tools/04-icon-and-cache-delivery.md) | P0 | none |
+| 05 | [Actual CPU utilization and frequency meter](../../../prompts/scripts/fedora/nuxel-tools/05-cpu-meter.md) | P1 | 28 |
+| 06 | [Real RAM usage, percentage and quantities](../../../prompts/scripts/fedora/nuxel-tools/06-ram-meter.md) | P1 | 28 |
+| 07 | [Mali GPU utilization and frequency](../../../prompts/scripts/fedora/nuxel-tools/07-gpu-meter.md) | P1 | 28 |
+| 08 | [Mali shared GPU allocation accounting](../../../prompts/scripts/fedora/nuxel-tools/08-gpu-shared-memory.md) | P2 | 28,07 |
+| 09 | [S10+ Broadcom radio firmware and driver bring-up](../../../prompts/scripts/fedora/nuxel-tools/09-wifi-hardware.md) | P0 | 28 |
+| 10 | [Full NetworkManager-backed Wi-Fi Settings](../../../prompts/scripts/fedora/nuxel-tools/10-wifi-manager.md) | P0 | 09,28 |
+| 11 | [End-to-end IP, DNS, TLS, browser connectivity](../../../prompts/scripts/fedora/nuxel-tools/11-internet-verification.md) | P0 | 09,10,12 |
+| 12 | [Full native WebKit multi-tab Nuxel Browser](../../../prompts/scripts/fedora/nuxel-tools/12-native-webkit-browser.md) | P0 | 10,11,28 |
+| 13 | [Real filesystem File Explorer operations and security](../../../prompts/scripts/fedora/nuxel-tools/13-real-file-explorer.md) | P0 | 28 |
+| 14 | [Secure ZIP create, inspect and extract in Files](../../../prompts/scripts/fedora/nuxel-tools/14-safe-zip-operations.md) | P1 | 13 |
+| 15 | [S10+ Exynos/Madera physical speaker playback path](../../../prompts/scripts/fedora/nuxel-tools/15-speaker-route.md) | P0 | 28 |
+| 16 | [Boot cue and rapid volume feedback through verified output](../../../prompts/scripts/fedora/nuxel-tools/16-boot-volume-cues.md) | P0 | 15,25 |
+| 17 | [System-wide Normal/Vibrate/Silent sound behavior](../../../prompts/scripts/fedora/nuxel-tools/17-sound-modes.md) | P1 | 15,16,27 |
+| 18 | [BlueZ HCI, pairing, profiles and connected devices](../../../prompts/scripts/fedora/nuxel-tools/18-bluetooth-bringup.md) | P1 | 28,27 |
+| 19 | [Native S10+ NFC NCI and NDEF reader](../../../prompts/scripts/fedora/nuxel-tools/19-nfc-bringup.md) | P2 | 28,27 |
+| 20 | [Real GNSS, GeoClue, permissions and location lifecycle](../../../prompts/scripts/fedora/nuxel-tools/20-gnss-location.md) | P2 | 09,28 |
+| 21 | [Nuxel Maps online tiles, OSM behavior and GNSS](../../../prompts/scripts/fedora/nuxel-tools/21-maps.md) | P2 | 11,20,12 |
+| 22 | [S10+ V4L2/ISP camera and real capture](../../../prompts/scripts/fedora/nuxel-tools/22-camera.md) | P1 | 28,24 |
+| 23 | [Real LED torch backend and fail-honest toggle](../../../prompts/scripts/fedora/nuxel-tools/23-flashlight.md) | P1 | 25,27 |
+| 24 | [Power+VolumeDown authentic live-frame screenshots](../../../prompts/scripts/fedora/nuxel-tools/24-real-screenshots.md) | P1 | 25,28 |
+| 25 | [Deterministic Power/Bixby/volume input FSM](../../../prompts/scripts/fedora/nuxel-tools/25-button-shortcuts.md) | P1 | 22,23,24,16 |
+| 26 | [Truthful single-instance status icons + battery/sound](../../../prompts/scripts/fedora/nuxel-tools/26-honest-status-bar.md) | P1 | 09,10,17,18,19,20,27 |
+| 27 | [Actual Quick Settings toggles with synchronized backend](../../../prompts/scripts/fedora/nuxel-tools/27-quick-settings-backends.md) | P0 | 09,10,17,18,19,20,23,26 |
+| 28 | [Fresh Fedora S10+ rootfs parity with live userspace](../../../prompts/scripts/fedora/nuxel-tools/28-fresh-image-parity.md) | P0 | none |
+| 29 | [Main-merge CI, tag, prerelease and verified S10+ artifacts](../../../prompts/scripts/fedora/nuxel-tools/29-github-release-automation.md) | P0 | 28 |
+| 30 | [Evidence-based documentation, progress and feature claims](../../../prompts/scripts/fedora/nuxel-tools/30-evidence-docs.md) | P1 | 01-29 |
+| 31 | [Home gesture arbitration, app drawer, zoom and smoothness](../../../prompts/scripts/fedora/nuxel-tools/31-gestures-zoom-performance.md) | P1 | 02,04,27 |
 
 ### Important hardware order
 

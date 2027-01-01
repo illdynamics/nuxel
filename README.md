@@ -4,6 +4,10 @@
 
 [Device compatibility](COMPATIBILITY.md) · [Request a device](https://github.com/illdynamics/nuclear/issues/new?template=device.yml) · **[📱 Donate a smartphone](HARDWARE-DONATIONS.md)** · [Discussions](https://github.com/illdynamics/nuxel/discussions)
 
+## Install Nuxel
+
+[Dual-device downloads](https://github.com/illdynamics/nuxel/releases/tag/v1.0.0) · [Galaxy S10+ and S10 recovery, flashing and rollback PDFs](docs/FLASHING.md) · [Development prompts](prompts/)
+
 ## Donate a smartphone
 
 <a href="HARDWARE-DONATIONS.md"><img src="https://raw.githubusercontent.com/illdynamics/nuxel/main/assets/campaign/nuclear-campaign-social.jpg" width="144" alt="Turn e-waste into freedom — Donate a Smartphone"></a>
@@ -88,7 +92,7 @@ pins are bumped from Node 20 (deprecated) to Node 24. See
 native GPU/systems benchmark campaign on the physical Samsung Galaxy S10+
 (Exynos 9820, Mali-G76 MP12, Mesa Panfrost). The reusable runner lives under
 [`tools/benchmarks/`](tools/benchmarks/) with methodology in
-[`bench.md`](bench.md) / [`benchboss.md`](benchboss.md); the remaining
+[`bench.md`](prompts/bench.md) / [`benchboss.md`](prompts/benchboss.md); the remaining
 qualification status is tracked in
 [`benchmarks/REMAINING-QUALIFICATION.md`](benchmarks/REMAINING-QUALIFICATION.md).
 No production graphics component was modified to obtain any score.
