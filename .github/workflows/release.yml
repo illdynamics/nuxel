@@ -190,7 +190,10 @@ jobs:
                     ((["nuxel-\($tag)-beyond2lte.tar.gz", "nuxel-\($tag)-beyond1ltexx.tar.gz",
                        "SHA256SUMS.txt", "INSTALLED-IMAGES.json", "nuxel-installed-s10plus-boot.img.gz",
                        "nuxel-installed-s10plus-userspace-files.txt.gz"] -
-                      [.assets[] | select(.state == "uploaded" and .size > 0) | .name]) == [])
+                      ([.assets[] | select(.state == "uploaded" and .size > 0) | .name] as $files |
+                      ($files + (if ($files | index("SHA256PARTS.txt")) then
+                        [$files[] | select(endswith(".tar.gz.part000")) | rtrimstr(".part000")]
+                      else [] end)))) == [])
                   ' "$response" >/dev/null; then
                     echo "::notice::complete dual-device release $tag already exists; skipping build"
                     skip="true"
@@ -775,8 +778,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          mapfile -t assets < <(awk '{print "dist/" $2}' dist/SHA256SUMS.txt)
-          assets+=(dist/SHA256SUMS.txt)
+          (cd dist && bash ../tools/release/prepare-downloads.sh)
+          echo >> dist/RELEASE-NOTES.md
+          echo "[S10+ and S10 installation, checksums and rollback guides](https://github.com/$GITHUB_REPOSITORY/blob/$TAG/docs/FLASHING.md)" >> dist/RELEASE-NOTES.md
+          mapfile -t assets < <(sed 's|^|dist/|' dist/upload.list)
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "${assets[@]}" --clobber
             gh release edit "$TAG" --notes-file dist/RELEASE-NOTES.md --draft=false --prerelease=false --latest
