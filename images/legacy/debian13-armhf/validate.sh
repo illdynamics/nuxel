@@ -30,26 +30,41 @@ python3 tests/audit.py "$root"
 pass G17
 if grep -irE 'samsung|exynos|shannon|teegris' "$root/etc/systemd/system" --exclude-dir='*.wants' 2>/dev/null; then exit 1; fi
 pass G18
+expected='G16 locked accounts, empty machine ID, disabled SSH and no keys'
 awk -F: '$2 !~ /^[!*]/ {exit 1}' "$root/etc/shadow"
-[[ ! -s $root/etc/machine-id && ! -s $root/var/lib/dbus/machine-id ]]
+# Absolute D-Bus links resolve against the builder outside the chroot.
+target test -f /etc/machine-id
+target test ! -L /etc/machine-id
+target test ! -s /etc/machine-id
+[[ $(target readlink /var/lib/dbus/machine-id) == /etc/machine-id ]]
+target test ! -s /var/lib/dbus/machine-id
 for unit in ssh.service ssh.socket; do [[ $(systemctl --root="$root" is-enabled "$unit") == disabled ]]; done
 [[ -z $(find "$root" \( -name 'ssh_host_*' -o -name authorized_keys \)) ]]
 if grep -rlE '^-----BEGIN .*PRIVATE KEY-----' "$root/etc" "$root/home" "$root/root"; then exit 1; fi
 pass G16
+expected='G11 loadable Phoc and version output'
 checklibs /usr/bin/phoc
 target /usr/bin/phoc --version
 pass G11
+expected='G12 loadable Phosh and installed session launcher'
 checklibs /usr/libexec/phosh
 target test -x /usr/libexec/phosh
 target test -x /usr/bin/gnome-session
 target test -s /usr/share/phosh/phoc.ini
+target test -s /usr/share/gnome-session/sessions/phosh.session
 target /usr/bin/phosh-session --version
 pass G12
+expected='G13 resolved terminal and graphical libraries'
 checklibs /usr/bin/kgx
 checklibs /usr/lib/arm-linux-gnueabihf/libgtk-4.so.1
+checklibs /usr/lib/arm-linux-gnueabihf/libadwaita-1.so.0
+checklibs /usr/lib/arm-linux-gnueabihf/libwayland-client.so.0
+checklibs /usr/lib/arm-linux-gnueabihf/libEGL_mesa.so.0
 pass G13
+expected='G20 root-owned setuid sudo and merged /usr'
 [[ $(stat -c %u:%g:%a "$root/usr/bin/sudo") == 0:0:4755 && -L $root/bin ]]
 pass G20
+expected='G15 provisioned sudo user and valid SSH configuration'
 ssh-keygen -q -t ed25519 -N '' -f "$work/key"
 openssl rand -hex 24 | bash provision.sh "$root" r1probe --sudo --key "$work/key.pub" --ssh
 target id r1probe | grep sudo
@@ -60,3 +75,4 @@ target ssh-keygen -A
 mkdir -p "$root/run/sshd"
 target /usr/sbin/sshd -t
 pass G15
+unset expected

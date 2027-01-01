@@ -1,6 +1,6 @@
 #!/bin/bash
 set -Eeuo pipefail
-trap 'echo "FAIL ${BASH_SOURCE[0]##*/} line $LINENO" >&2' ERR
+trap 'echo "FAIL ${BASH_SOURCE[0]##*/} line $LINENO command=$BASH_COMMAND expected=${expected:-success}" >&2' ERR
 cd "$(dirname "$0")"
 [[ $EUID == 0 && $(uname -s) == Linux && $# == 1 ]]
 out=$(realpath -m "$1")

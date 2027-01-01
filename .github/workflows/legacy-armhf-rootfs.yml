@@ -71,7 +71,7 @@ jobs:
             echo "$GITHUB_SHA • Download nuxel-debian13-armhf-rootfs under Actions → run → Artifacts. Userspace only, no hardware boot."
             echo '~~~'
             cat gates.log || true
-            grep -E '^PASS G[0-9]{2}$|^FAIL [a-z.-]+ line [0-9]+$' build.log || true
+            grep -E '^PASS G[0-9]{2}$|^FAIL [a-z.-]+ line [0-9]+( .*)?$' build.log || true
             if test -f output/SHA256SUMS; then
               cat output/build-information.json output/SHA256SUMS
             fi
