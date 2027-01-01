@@ -1,0 +1,32 @@
+name: "Bug report"
+description: "Report a Nuxel OS problem"
+title: "[Bug report] "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: "Search for duplicates first. This issue is public. Omit personal details, addresses, IMEIs, serial numbers, credentials and unredacted logs."
+  - type: input
+    id: field0
+    attributes:
+      label: "Build or commit and device"
+    validations:
+      required: true
+  - type: textarea
+    id: field1
+    attributes:
+      label: "Steps to reproduce"
+    validations:
+      required: true
+  - type: textarea
+    id: field2
+    attributes:
+      label: "Expected result"
+    validations:
+      required: true
+  - type: textarea
+    id: field3
+    attributes:
+      label: "Actual result and any redacted diagnostics"
+    validations:
+      required: true

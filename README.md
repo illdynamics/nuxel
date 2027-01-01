@@ -2,6 +2,8 @@
 ![Repo Views](https://komarev.com/ghpvc/?username=illdynamics-nuxel&label=Repo+Views&color=blue)
 ![Nuxel](./assets/nuxel-og-image.png)
 
+[Device compatibility](COMPATIBILITY.md) · [Request a device](https://github.com/illdynamics/nuclear/issues/new?template=device.yml) · **[📱 Donate a smartphone](HARDWARE-DONATIONS.md)**
+
 **v1.0.0 — Galaxy S10 and S10+ release.** Both phones share a native
 ARM64 build of the PenGuru workers. One publisher verifies both archives and
 produces a combined checksum list. See the [release and recovery guide](docs/release/1.0.0.md).
