@@ -1,0 +1,20 @@
+name: "Feature request"
+description: "Propose a change to Nuxel"
+title: "[Feature request] "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: "Search for duplicates first. This issue is public. Omit personal details, addresses, IMEIs, serial numbers, credentials and unredacted logs."
+  - type: input
+    id: field0
+    attributes:
+      label: "What problem should we solve?"
+    validations:
+      required: true
+  - type: textarea
+    id: field1
+    attributes:
+      label: "Describe the desired behavior and alternatives"
+    validations:
+      required: true

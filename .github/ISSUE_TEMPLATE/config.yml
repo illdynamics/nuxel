@@ -1,0 +1,11 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Request device support
+    url: https://github.com/illdynamics/nuclear/issues/new?template=device.yml
+    about: Add a phone to the NUCLEAR request queue
+  - name: Hardware testing report
+    url: https://github.com/illdynamics/nuclear/issues/new?template=testing.yml
+    about: Share test results in NUCLEAR
+  - name: Donate a smartphone
+    url: https://github.com/illdynamics/nuclear/issues/new?template=donation.yml
+    about: Offer hardware to both projects
