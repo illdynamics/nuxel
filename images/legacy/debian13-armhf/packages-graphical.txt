@@ -1,0 +1,4 @@
+wayland-utils phoc phosh libwlroots-0.18 libgtk-3-0t64 libgtk-4-1 libadwaita-1-0
+libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri libinput-tools libdrm2 drm-info mesa-utils
+pipewire pipewire-pulse wireplumber alsa-utils squeekboard gnome-console fonts-dejavu-core
+dbus-user-session xwayland

@@ -1,0 +1,5 @@
+# Legacy ARMHF builder
+
+Run on a disposable Linux VM. On macOS use an Ubuntu 24.04 Linux VM with Docker and binfmt support. Follow the workflow Build and verify step from repository root with GITHUB_SHA set to git rev-parse HEAD and replace the matrix expression with minimal or graphical. Use a fresh output directory per build. Privileged containers require trusted source. No mounts persist outside the container.
+
+See [handover](../../../docs/legacy/lumia-handover.md).

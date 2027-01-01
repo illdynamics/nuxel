@@ -1,0 +1,111 @@
+name: Nuxel Legacy — Debian 13 ARMHF Rootfs
+on:
+  workflow_dispatch:
+  push:
+    branches: [cs/legacygeddon-r1, cs/lumia-armv7]
+    paths: ['images/legacy/debian13-armhf/**', 'docs/legacy/**', '.github/workflows/legacy-armhf-rootfs.yml', 'assets/nuxel-background.png']
+  pull_request:
+    paths: ['images/legacy/debian13-armhf/**', 'docs/legacy/**', '.github/workflows/legacy-armhf-rootfs.yml', 'assets/nuxel-background.png']
+permissions:
+  contents: read
+concurrency:
+  group: legacy-armhf-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  BUILDER: images/legacy/debian13-armhf
+jobs:
+  source:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: |
+          cd "$BUILDER"
+          shellcheck -x build.sh provision.sh lumia-preflight.sh
+          for script in *.sh; do bash -n "$script"; done
+          sh -n lumia-preflight.sh
+          test -s ../../../docs/legacy/lumia-handover.md
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nuxel-debian13-armhf-documentation
+          retention-days: 30
+          path: |
+            docs/legacy/
+            images/legacy/debian13-armhf/*.sh
+            images/legacy/debian13-armhf/README.md
+  build:
+    if: github.event_name != 'pull_request'
+    needs: source
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    strategy:
+      fail-fast: false
+      matrix:
+        edition: [minimal, graphical]
+    outputs:
+      minimal: ${{ steps.report.outputs.minimal }}
+      graphical: ${{ steps.report.outputs.graphical }}
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - name: Check production paths
+        run: |
+          git diff --exit-code HEAD^ HEAD -- images/s10plus .github/workflows/release.yml .github/workflows/release-preflight.yml
+          echo 'PASS G20' > gates.log
+          echo 'PASS G24' >> gates.log
+      - name: Build and verify
+        run: |
+          set -eo pipefail
+          sudo apt-get update
+          sudo apt-get install -y qemu-user-static binfmt-support
+          sudo update-binfmts --enable qemu-arm
+          grep -q '^flags: .*F' /proc/sys/fs/binfmt_misc/qemu-arm
+          mkdir output
+          docker run --rm --privileged -v "$PWD:/src:ro" -v "$PWD/output:/out" -w "/src/$BUILDER" \
+            -e REVISION="$GITHUB_SHA" -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" debian:trixie-slim \
+            bash -ec 'apt-get update && apt-get install -y --no-install-recommends mmdebstrap ca-certificates binutils jq openssh-client openssl python3 xz-utils arch-test && bash -e build.sh ${{ matrix.edition }} /out' \
+            2>&1 | tee build.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nuxel-debian13-armhf-${{ matrix.edition }}
+          path: output/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - id: report
+        if: always()
+        run: |
+          {
+            echo "## Debian 13 armhf ${{ matrix.edition }} — build and validation ${{ job.status }}"
+            echo "$GITHUB_SHA • Download nuxel-debian13-armhf-${{ matrix.edition }} under Actions → run → Artifacts. Userspace only, no hardware boot."
+            echo '~~~'
+            cat gates.log || true
+            grep -E '^PASS G[0-9]{2}$' build.log || true
+            if test -f output/SHA256SUMS; then
+              cat output/build-information.json output/SHA256SUMS
+            fi
+            echo '~~~'
+          } > report
+          cat report >> "$GITHUB_STEP_SUMMARY"
+          echo "${{ matrix.edition }}=$(base64 -w0 report)" >> "$GITHUB_OUTPUT"
+  evidence:
+    if: always() && github.event_name != 'pull_request'
+    needs: build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          MINIMAL: ${{ needs.build.outputs.minimal }}
+          GRAPHICAL: ${{ needs.build.outputs.graphical }}
+        run: |
+          echo "$MINIMAL" | base64 -d > minimal.log
+          echo "$GRAPHICAL" | base64 -d > graphical.log
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: nuxel-debian13-armhf-validation
+          path: '*.log'
+          retention-days: 30

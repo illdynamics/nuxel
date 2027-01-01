@@ -1,0 +1,4 @@
+systemd systemd-sysv udev dbus libpam-systemd libc6 apt bash coreutils util-linux
+procps kmod iproute2 iputils-ping network-manager wpasupplicant wireless-regdb iw rfkill ethtool
+usbutils pciutils e2fsprogs dosfstools ca-certificates openssh-client openssh-server sudo nano
+curl wget file less xz-utils gzip bzip2 unzip zstd strace lsof evtest locales
