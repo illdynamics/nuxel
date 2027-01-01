@@ -44,4 +44,4 @@ if [[ -n $key ]]; then
   run chown "$user:$user" "$dir/authorized_keys"
   cat "$key" >"$root$dir/authorized_keys"
 fi
-if [[ $ssh == yes ]]; then run systemctl enable ssh.service; fi
+if [[ $ssh == yes ]]; then systemctl --root="$root" enable ssh.service; fi
