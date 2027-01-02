@@ -93,6 +93,17 @@ jobs:
             2>&1 | tee build.log
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
+          name: nuxel-graphical-overlay-armhf
+          path: |
+            output/nuxel-graphical-overlay-armhf.tar.xz*
+            output/graphical.md
+            output/home-r6.md
+            output/apps-r7.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 30
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
           name: nuxel-apps-r7-armhf
           path: |
             output/nuxel-apps-r7-armhf.tar.xz*
@@ -139,7 +150,8 @@ jobs:
         run: |
           {
             echo "## Debian 13 armhf rootfs — build and validation ${{ job.status }}"
-            echo "$GITHUB_SHA • Download nuxel-debian13-armhf-rootfs under Actions → run → Artifacts. Userspace only, no hardware boot."
+            echo "$GITHUB_SHA • Working Phosh installation? Download **nuxel-graphical-overlay-armhf**."
+            echo "Fresh installation? **nuxel-debian13-armhf-rootfs** includes the overlay. Supply your own boot chain and provision a user."
             echo '~~~'
             cat gates.log || true
             grep -E '^PASS G[0-9]{2}$|^FAIL [a-z.-]+ line [0-9]+( .*)?$' build.log || true
