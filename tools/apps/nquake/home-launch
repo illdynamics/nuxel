@@ -1,0 +1,34 @@
+#!/usr/bin/python3 -I
+"""Start the installed nQuake RPM in the Nuxel graphical session."""
+import os
+from pathlib import Path
+import pwd
+import sys
+
+if len(sys.argv) != 1:
+    raise SystemExit(2)
+user = pwd.getpwnam("nuxel")
+if not user.pw_uid or os.getuid() not in (0, user.pw_uid):
+    raise SystemExit("Nuxel session user required")
+if os.geteuid() == 0:
+    os.initgroups(user.pw_name, user.pw_gid)
+    os.setgid(user.pw_gid)
+    os.setuid(user.pw_uid)
+os.umask(0o077)
+os.chdir(user.pw_dir)
+runtime = Path("/run/user") / str(user.pw_uid)
+if runtime.stat().st_uid != user.pw_uid or not (runtime / "wayland-0").is_socket():
+    raise SystemExit("No Nuxel session")
+env = dict(HOME=user.pw_dir, USER=user.pw_name, LOGNAME=user.pw_name,
+           LANG="C.UTF-8", PATH="/usr/bin:/bin", XDG_RUNTIME_DIR=str(runtime),
+           WAYLAND_DISPLAY="wayland-0", XDG_SESSION_TYPE="wayland",
+           XDG_CURRENT_DESKTOP="Nuxel", DBUS_SESSION_BUS_ADDRESS=f"unix:path={runtime}/bus",
+           SDL_VIDEO_WAYLAND_WMCLASS="dev.nuxel.NQuake", SDL_APP_ID="dev.nuxel.NQuake",
+           NUXEL_KBASE_WSI="1", MESA_LOADER_DRIVER_OVERRIDE="panfrost", MESA_KBASE_NODE="/dev/mali0",
+           __EGL_VENDOR_LIBRARY_FILENAMES="/etc/nuxel/egl-kbase.json")
+data = Path(user.pw_dir) / ".local/share/nquake/baseq3"
+data.mkdir(parents=True, exist_ok=True)
+if not all((data / f"pak{i}.pk3").is_file() for i in range(9)):
+    os.execve("/usr/bin/zenity", ["zenity", "--info", "--title=nQuake",
+              f"--text=Copy pak0.pk3 through pak8.pk3 from your updated Quake III Arena installation to {data} and reopen nQuake."], env)
+os.execve("/usr/bin/nquake", ["nquake"], env)
