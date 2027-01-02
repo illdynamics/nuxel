@@ -3,4 +3,4 @@ libegl1 libegl-mesa0 libgles2 libgl1-mesa-dri libinput-tools libdrm2 drm-info me
 pipewire pipewire-pulse wireplumber alsa-utils squeekboard gnome-console fonts-dejavu-core
 libglib2.0-bin gsettings-desktop-schemas gnome-session-bin gnome-settings-daemon
 dbus-user-session xwayland
-kbd libcap2-bin python3 python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0
+kbd libcap2-bin python3 python3-gi gir1.2-gtk-4.0 gir1.2-webkit-6.0 gir1.2-adw-1

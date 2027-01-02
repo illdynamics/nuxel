@@ -13,6 +13,12 @@ tar -C "$root" -df "$work/root.tar"
 pass G19
 # Only the extracted copy receives test credentials.
 source validate.sh
+# Exercise the separate R4 overlay only on the disposable extracted copy.
+bash package-home-r4.sh "$out"
+tar -C "$root" --keep-old-files -xJf "$out/nuxel-home-r4-armhf.tar.xz"
+target /usr/lib/nuxel-home-r4/home.py --check
+cp ../../../docs/legacy/home-r4.md "$out/"
+echo 'PASS R4 ARMHF Home overlay'
 xz -T2 -4 -c "$work/root.tar" >"$out/$archive"
 xz -t "$out/$archive"
 cp provision.sh lumia-preflight.sh lumia-ui.sh "$out/"
@@ -21,7 +27,7 @@ cd "$out"
 jq -n --arg revision "$REVISION" --argjson size "$size" --arg kernel "$(uname -sr)" \
   --arg tools "$(dpkg-query -W mmdebstrap tar xz-utils)" --argjson bytes "$(stat -c %s "$archive")" --argjson tar "$raw" \
   '{revision:$revision,filesystem_apparent_bytes:$size,distribution:"Debian 13 trixie",architecture:"armhf",host:$kernel,tools:$tools,compressed_bytes:$bytes,tar_bytes:$tar,limitations:"Userspace only. No kernel, VM boot or hardware qualification."}' >build-information.json
-sha256sum "$archive" >SHA256SUMS
+sha256sum "$archive" nuxel-home-r4-armhf.tar.xz >SHA256SUMS
 sha256sum -c SHA256SUMS
 pass G22
 cmp lumia-quickstart.md "$root/usr/share/doc/nuxel/lumia-quickstart.md"
