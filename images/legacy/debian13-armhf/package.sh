@@ -2,6 +2,10 @@
 archive=nuxel-debian13-armhf-rootfs.tar.xz
 awk -v root="$root" '$5 == root || index($5, root "/") == 1 {exit 1}' /proc/self/mountinfo
 pass G21
+# Verify init and the hard-float loader from inside the untouched image.
+target test -x /sbin/init
+target test -x /lib/ld-linux-armhf.so.3
+[[ ! -e $root/usr/bin/qemu-arm-static ]]
 pass G02
 size=$(du -sb "$root" | cut -f1)
 tar --numeric-owner --sort=name --xattrs --acls --clamp-mtime --mtime="@$SOURCE_DATE_EPOCH" -C "$root" -cf "$work/root.tar" .
@@ -22,6 +26,21 @@ for profile in r4 r5 r6; do
   cp "../../../docs/legacy/home-$profile.md" "$out/"
   echo "PASS ${profile^^} ARMHF Home overlay"
 done
+bash package-apps-r7.sh "$out"
+tar -C "$root" --keep-old-files -xJf "$out/nuxel-apps-r7-armhf.tar.xz"
+target /usr/lib/nuxel-apps-r7/apps.py --check
+target env XDG_DATA_DIRS=/usr/share python3 -c '
+import sys
+sys.path.insert(0, "/usr/lib/nuxel-home-r6")
+from gi.repository import Gio
+import home
+expected = {"org.nuxel.LegacyR7." + name + ".desktop" for name in
+            ("Calculator", "Notes", "Contacts", "Files", "Settings", "Browser")}
+found = {app.id for app in home.installed(Gio)}
+assert expected <= found, expected - found
+'
+cp ../../../docs/legacy/apps-r7.md "$out/"
+echo 'PASS R7 ARMHF imports and R6 discovery'
 xz -T2 -4 -c "$work/root.tar" >"$out/$archive"
 xz -t "$out/$archive"
 cp provision.sh lumia-preflight.sh lumia-ui.sh "$out/"
@@ -30,7 +49,7 @@ cd "$out"
 jq -n --arg revision "$REVISION" --argjson size "$size" --arg kernel "$(uname -sr)" \
   --arg tools "$(dpkg-query -W mmdebstrap tar xz-utils)" --argjson bytes "$(stat -c %s "$archive")" --argjson tar "$raw" \
   '{revision:$revision,filesystem_apparent_bytes:$size,distribution:"Debian 13 trixie",architecture:"armhf",host:$kernel,tools:$tools,compressed_bytes:$bytes,tar_bytes:$tar,limitations:"Userspace only. No kernel, VM boot or hardware qualification."}' >build-information.json
-sha256sum "$archive" nuxel-home-{r4,r5,r6}-armhf.tar.xz >SHA256SUMS
+sha256sum "$archive" nuxel-home-{r4,r5,r6}-armhf.tar.xz nuxel-apps-r7-armhf.tar.xz >SHA256SUMS
 sha256sum -c SHA256SUMS
 pass G22
 cmp lumia-quickstart.md "$root/usr/share/doc/nuxel/lumia-quickstart.md"

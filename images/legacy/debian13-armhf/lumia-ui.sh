@@ -32,7 +32,6 @@ cat >"$drop" <<EOF
 [Service]
 User=$user
 Restart=no
-Environment=GSK_RENDERER=cairo
 EOF
 if [[ -x $root/usr/bin/chvt ]]; then
   echo "ExecStopPost=-+/usr/bin/chvt 1" >>"$drop"
@@ -42,7 +41,7 @@ else
   printf '%s\n' '[Unit]' 'Conflicts=getty@tty1.service' 'After=getty@tty1.service' '[Service]' >>"$drop"
 fi
 if [[ $mode == software ]]; then
-  echo 'Environment=LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LP_NUM_THREADS=2' >>"$drop"
+  echo 'Environment=GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LP_NUM_THREADS=2' >>"$drop"
 fi
 cat >"$report" <<'EOF'
 [Unit]

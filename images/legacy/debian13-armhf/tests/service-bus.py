@@ -58,3 +58,33 @@ with ThreadPoolExecutor(max_workers=1) as pool:
     loop.run()
     result.result()
 print("PASS Phosh Lock, NetworkManager and notification RPC on isolated D-Bus")
+
+# Saturate status workers without touching real devices.
+from threading import Event
+from unittest.mock import Mock, patch
+import binding
+
+release = Event()
+started = Event()
+def dispatch(method, key):
+    if method == "status.read":
+        assert release.wait(5)
+    else:
+        started.set()
+    return True, {"text": "test"}
+
+window = Mock()
+with patch.object(services, "dispatch", dispatch):
+    submit = binding.scheduler(window)
+    try:
+        for i in range(8):
+            submit("status.read", "volume", Mock())
+        submit("system.action", "volume-up", Mock())
+        assert started.wait(2)
+        rejected = Mock()
+        submit("system.action", "volume-down", rejected)
+        rejected.assert_called_once_with(False, {"error": "busy"})
+    finally:
+        window.connect.call_args.args[1]()
+        release.set()
+print("PASS R5 control scheduling under read load")

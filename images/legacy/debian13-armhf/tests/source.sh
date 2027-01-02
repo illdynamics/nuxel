@@ -27,3 +27,7 @@ assert subprocess.run([sys.executable, 'tests/audit.py', sys.argv[1]], capture_o
 PY
 python3 -m py_compile stage-home.py home-preview.py
 bash tests/graphics.sh
+python3 -m py_compile r7/*.py
+bash package-apps-r7.sh "$tmp/first"
+bash package-apps-r7.sh "$tmp/second"
+cmp "$tmp/first/nuxel-apps-r7-armhf.tar.xz" "$tmp/second/nuxel-apps-r7-armhf.tar.xz"

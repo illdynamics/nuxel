@@ -6,34 +6,42 @@ from concurrent.futures import ThreadPoolExecutor
 import services
 
 
-def attach(window, view, pages, origin, allowed, smoke):
-    from gi.repository import GLib, Gtk, WebKit
+def scheduler(window):
+    from gi.repository import GLib
+    # Keep controls out of the read backlog and reject overlapping writes.
+    controls = ThreadPoolExecutor(max_workers=1)
+    writing = False
     pool = ThreadPoolExecutor(max_workers=2)
     pending = set()
-    epoch = 0
     last_action = 0.0
     active = True
 
     def close(*_):
         nonlocal active
         active = False
+        controls.shutdown(wait=False, cancel_futures=True)
         pool.shutdown(wait=False, cancel_futures=True)
         return False
 
     window.connect("close-request", close)
 
     def submit(method, key, callback):
-        nonlocal last_action
+        nonlocal last_action, writing
         now = time.monotonic()
-        if not active or len(pending) >= 8 or (method != "status.read" and now - last_action < .3):
+        write = method != "status.read"
+        if not active or (not write and len(pending) >= 8) or (write and (writing or now - last_action < .3)):
             callback(False, {"error": "busy"})
             return
-        if method != "status.read":
+        if write:
+            writing = True
             last_action = now
-        task = pool.submit(services.dispatch, method, key)
+        task = (controls if write else pool).submit(services.dispatch, method, key)
         pending.add(task)
 
         def finish():
+            nonlocal writing
+            if write:
+                writing = False
             pending.discard(task)
             if active and not task.cancelled():
                 callback(*task.result())
@@ -41,6 +49,21 @@ def attach(window, view, pages, origin, allowed, smoke):
 
         task.add_done_callback(lambda _: GLib.idle_add(finish))
 
+    return submit
+
+
+def attach(window, view, pages, origin, allowed, smoke):
+    from gi.repository import GLib, Gtk, WebKit
+    submit = scheduler(window)
+    active = True
+    epoch = 0
+
+    def deactivate(*_):
+        nonlocal active
+        active = False
+        return False
+
+    window.connect("close-request", deactivate)
     def trusted():
         return active and allowed(view.get_uri() or "", origin)
 
@@ -86,6 +109,11 @@ def attach(window, view, pages, origin, allowed, smoke):
             })()""".replace("EXPECTED_RUNTIME", services.RUNTIME))
 
     view.connect("load-changed", changed)
+    system_panel(pages, submit)
+
+
+def system_panel(pages, submit):
+    from gi.repository import Gtk
     panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
     panel.set_margin_top(12)
     scroll = Gtk.ScrolledWindow()
@@ -125,3 +153,5 @@ def attach(window, view, pages, origin, allowed, smoke):
             row.append(button)
         panel.append(row)
     pages.connect("notify::visible-child", lambda *_: refresh() if pages.get_visible_child() == scroll else None)
+    if pages.get_visible_child() == scroll:
+        refresh()

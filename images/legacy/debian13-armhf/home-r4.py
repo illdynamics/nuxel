@@ -102,14 +102,23 @@ def main():
 
         def launch(_, entry):
             try:
-                entry.native_binary.launch([], window.get_display().get_app_launch_context())
+                if not entry.native_binary.launch([], window.get_display().get_app_launch_context()):
+                    overlay.add_toast(Adw.Toast.new("Could not launch application"))
             except GLib.Error as err:
                 overlay.add_toast(Adw.Toast.new(err.message))
 
-        for entry in installed(Gio):
-            row = Adw.ActionRow(activatable=True, use_markup=False, title=entry.name)
-            row.connect("activated", launch, entry)
-            rows.append(row)
+        def refresh_apps(*_):
+            while rows.get_first_child():
+                rows.remove(rows.get_first_child())
+            for entry in installed(Gio):
+                row = Adw.ActionRow(activatable=True, use_markup=False, title=entry.name)
+                row.connect("activated", launch, entry)
+                rows.append(row)
+
+        monitor = Gio.AppInfoMonitor.get()
+        handler = monitor.connect("changed", refresh_apps)
+        window.connect("close-request", lambda *_: monitor.disconnect(handler))
+        refresh_apps()
         if BRIDGE:
             binding.attach(window, view, pages, origin, allowed, smoke)
         if smoke:

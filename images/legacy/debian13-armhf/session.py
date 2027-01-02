@@ -93,7 +93,10 @@ def attach(window, layout, pages, view, uri, smoke):
         pages.set_visible_child_name(switch(pages.get_visible_child_name(), vx, vy))
 
     swipe.connect("swipe", move)
-    controls.add_controller(swipe)
+    # A swipe starting on a button must never accidentally lock or exit.
+    strip = Gtk.Label(label="‹   Swipe to change tabs   ›", height_request=36)
+    strip.add_controller(swipe)
+    layout.insert_child_after(strip, pages)
     loaded = False
 
     def selected(*_):

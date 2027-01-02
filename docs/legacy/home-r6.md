@@ -40,7 +40,7 @@ the unpacked artifact directory. The checks reject an existing installation.
 ## Acceptance and recovery
 
 1. Open Nuxel Home R6 manually. Launch Console and switch back using Phosh.
-   Reopening R6 should present the same window. Swipe the bottom controls
+   Reopening R6 should present the same window. Swipe the labeled strip above the bottom controls
    horizontally to change tabs or tap the header tabs. Test System and Preview.
    Compare available memory with `free -m` before launch, after opening Preview
    and after Exit Home. Exit releases the host without restarting it.

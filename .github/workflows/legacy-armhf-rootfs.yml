@@ -3,9 +3,9 @@ on:
   workflow_dispatch:
   push:
     branches: [cs/legacygeddon-r1, cs/lumia-armv7]
-    paths: ['images/legacy/debian13-armhf/**', 'docs/legacy/**', '.github/workflows/legacy-armhf-rootfs.yml', 'assets/**', 'pwa/nuxel-home/**', 'pwa/nuxel-common/**', 'shell/nuxel-home-native/nuxel_home/app_model.py']
+    paths: ['images/legacy/debian13-armhf/**', 'docs/legacy/**', '.github/workflows/legacy-armhf-rootfs.yml', 'assets/**', 'pwa/nuxel-home/**', 'pwa/nuxel-apps/calculator/**', 'pwa/nuxel-common/**', 'shell/nuxel-home-native/nuxel_home/app_model.py']
   pull_request:
-    paths: ['images/legacy/debian13-armhf/**', 'docs/legacy/**', '.github/workflows/legacy-armhf-rootfs.yml', 'assets/**', 'pwa/nuxel-home/**', 'pwa/nuxel-common/**', 'shell/nuxel-home-native/nuxel_home/app_model.py']
+    paths: ['images/legacy/debian13-armhf/**', 'docs/legacy/**', '.github/workflows/legacy-armhf-rootfs.yml', 'assets/**', 'pwa/nuxel-home/**', 'pwa/nuxel-apps/calculator/**', 'pwa/nuxel-common/**', 'shell/nuxel-home-native/nuxel_home/app_model.py']
 permissions:
   contents: read
 concurrency:
@@ -59,9 +59,15 @@ jobs:
             GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 \
               timeout 60s xvfb-run -a dbus-run-session -- "smoke/usr/lib/nuxel-home-$profile/home.py" --smoke
           done
+          bash "$BUILDER/package-apps-r7.sh" smoke
+          tar -C smoke --keep-old-files -xJf smoke/nuxel-apps-r7-armhf.tar.xz
+          for app in Notes Contacts Files Settings Browser Calculator; do
+            GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 \
+              timeout 50s xvfb-run -a dbus-run-session -- smoke/usr/lib/nuxel-apps-r7/apps.py "$app" --smoke
+          done
   build:
     if: github.event_name != 'pull_request'
-    needs: source
+    needs: [source, graphical]
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
@@ -85,6 +91,15 @@ jobs:
             -e REVISION="$GITHUB_SHA" -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" debian:trixie-slim \
             bash -ec 'apt-get update && apt-get install -y --no-install-recommends mmdebstrap ca-certificates binutils jq openssh-client openssl python3 xz-utils arch-test systemd && bash -e build.sh /out' \
             2>&1 | tee build.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nuxel-apps-r7-armhf
+          path: |
+            output/nuxel-apps-r7-armhf.tar.xz*
+            output/apps-r7.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: nuxel-home-r6-armhf

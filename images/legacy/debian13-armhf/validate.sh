@@ -11,7 +11,8 @@ target getconf GNU_LIBC_VERSION | grep glibc
 pass G06
 target bash -ec 'echo ARM | cat | grep ARM'
 target apt-get check
-[[ -z $(target dpkg --audit) ]]
+target dpkg --audit >"$work/dpkg-audit"
+[[ ! -s $work/dpkg-audit ]]
 target dpkg-query -W -f='${Package} ${Version} ${Architecture}\n' >"$out/packages.txt"
 for pkg in $packages; do grep -q "^$pkg " "$out/packages.txt"; done
 pass G07
@@ -121,5 +122,10 @@ mv "$work/chvt" "$root/usr/bin/chvt"
 check_disabled phosh.service
 [[ ! -e $root/etc/systemd/system/nuxel-lumia-report.service ]]
 [[ ! -e $root/usr/local/sbin/nuxel-lumia-report ]]
+bash lumia-ui.sh "$root" enable r1probe auto
+if grep -Eq 'GSK_RENDERER|LIBGL_ALWAYS_SOFTWARE|WLR_RENDERER_ALLOW_SOFTWARE' "$drop"; then exit 1; fi
+bash lumia-ui.sh "$root" disable
+check_disabled phosh.service
+[[ ! -e $drop && $(systemctl --root="$root" get-default) == multi-user.target ]]
 pass G24
 unset expected
