@@ -29,7 +29,7 @@ the unpacked artifact directory. The checks reject an existing installation.
   do
     test ! -e "$root/$path" && test ! -L "$root/$path" || exit 1
   done
-  sudo tar --keep-old-files --no-overwrite-dir --numeric-owner -xJf nuxel-home-r4-armhf.tar.xz -C "$root"
+  sudo tar --keep-old-files --numeric-owner -xJf nuxel-home-r4-armhf.tar.xz -C "$root"
   sync
   sudo umount "$root"
 )

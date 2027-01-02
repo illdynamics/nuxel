@@ -47,8 +47,11 @@ def network():
 
 def light(step=0):
     for node in sorted((SYS / "backlight").glob("*")):
-        maximum = int(read(node / "max_brightness") or 0)
-        current = int(read(node / "brightness") or 0)
+        try:
+            maximum = int(read(node / "max_brightness"))
+            current = int(read(node / "brightness"))
+        except (TypeError, ValueError):
+            continue
         if maximum <= 0 or not 0 <= current <= maximum:
             continue
         if step:
@@ -98,6 +101,12 @@ def parse(raw):
     return rid, "", ""
 
 
+def capabilities():
+    # Report readable sources only. A successful read does not confer write access.
+    return ",".join(key for key in (*READS, "brightness", "network-state", "volume")
+                    if dispatch("status.read", key)[0])
+
+
 def dispatch(method, key):
     try:
         if method == "status.read":
@@ -109,6 +118,8 @@ def dispatch(method, key):
                 value = light()
             elif key == "volume":
                 value = audio(key)
+            elif key == "capabilities":
+                value = capabilities()
             elif key == "runtime":
                 value = "legacy-r5"
             else:

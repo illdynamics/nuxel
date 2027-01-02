@@ -41,9 +41,21 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y xvfb xauth dbus-daemon python3-gi gir1.2-adw-1 gir1.2-webkit-6.0
+          # Ubuntu 24.04 restricts unprivileged user namespaces. Allow only
+          # the distribution sandbox helper on this ephemeral test runner.
+          if [ "$(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns 2>/dev/null || echo 0)" = 1 ]; then
+            sudo apparmor_parser -r <<'PROFILE'
+          abi <abi/4.0>,
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+          fi
+          export GTK_A11Y=none XDG_RUNTIME_DIR="$(mktemp -d)"
+          dbus-run-session -- /usr/bin/python3 "$BUILDER/tests/service-bus.py"
           for profile in r4 r5; do
             bash "$BUILDER/package-home-r4.sh" smoke "$profile"
-            tar -C smoke -xJf "smoke/nuxel-home-$profile-armhf.tar.xz"
+            tar -C smoke --keep-old-files --numeric-owner -xJf "smoke/nuxel-home-$profile-armhf.tar.xz"
             GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 \
               timeout 60s dbus-run-session -- xvfb-run -a "smoke/usr/lib/nuxel-home-$profile/home.py" --smoke
           done

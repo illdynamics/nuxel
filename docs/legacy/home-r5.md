@@ -29,7 +29,7 @@ the unpacked artifact directory. The checks reject an existing installation.
   do
     test ! -e "$root/$path" && test ! -L "$root/$path" || exit 1
   done
-  sudo tar --keep-old-files --no-overwrite-dir --numeric-owner -xJf nuxel-home-r5-armhf.tar.xz -C "$root"
+  sudo tar --keep-old-files --numeric-owner -xJf nuxel-home-r5-armhf.tar.xz -C "$root"
   sync
   sudo umount "$root"
 )
@@ -55,7 +55,9 @@ then run the same command without --check from the graphical session.
    Never enter credentials in the web UI. The real lock integration is R6.
 
 The existing NuxelHost.statusRead accepts battery-capacity, battery-status,
-network-state, brightness, volume and runtime. NuxelHost.action accepts
+network-state, brightness, volume, capabilities and runtime. The capabilities
+read returns a comma-separated list of readable sources. Write permissions
+are checked separately by the system on each request. NuxelHost.action accepts
 volume-up, volume-down, volume-mute, brightness-up and brightness-down.
 The System tab uses these same service adapters. Notification testing and
 app activation are native UI only. No notification history, arbitrary D-Bus

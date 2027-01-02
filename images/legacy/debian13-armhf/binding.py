@@ -61,6 +61,11 @@ def attach(window, view, pages, origin, allowed, smoke):
                 args = json.dumps([rid, ok, data], ensure_ascii=True)
                 js("window.__nuxelHostReply?.(..." + args + ")")
 
+        # Home also probes unsupported Samsung APIs during startup. Reject
+        # those locally so probes never consume workers or the action quota.
+        if not method:
+            reply(False, {"error": "unsupported"})
+            return
         submit(method, key, reply)
 
     manager = view.get_user_content_manager()

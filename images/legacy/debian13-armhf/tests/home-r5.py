@@ -42,3 +42,21 @@ with patch.object(s.subprocess, "run") as run:
     run.side_effect = FileNotFoundError
     assert not s.dispatch("status.read", "volume")[0]
 print("PASS R5 RPC, unavailable devices, battery limits, logind, NM, notifications and audio")
+
+with tempfile.TemporaryDirectory() as tmp, patch.object(s, "bus") as call, \
+        patch.object(s, "audio", side_effect=FileNotFoundError):
+    s.SYS = Path(tmp)
+    panel = s.SYS / "backlight/a"
+    panel.mkdir(parents=True)
+    (panel / "max_brightness").write_text("255")
+    assert not s.dispatch("system.action", "brightness-up")[0]
+    call.assert_not_called()
+    (panel / "brightness").write_text("invalid")
+    second = s.SYS / "backlight/b"
+    second.mkdir()
+    (second / "max_brightness").write_text("200")
+    (second / "brightness").write_text("100")
+    call.return_value = (70,)
+    assert s.dispatch("status.read", "capabilities") == (True, {"text": "brightness,network-state"})
+    assert s.light() == "50%"
+    assert call.call_count == 1
