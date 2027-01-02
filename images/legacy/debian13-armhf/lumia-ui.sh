@@ -39,6 +39,7 @@ if [[ -x $root/usr/bin/chvt ]]; then
 else
   # Older minbase images lack kbd. Stay on the active VT instead of switching.
   printf "%s\n" "TTYPath=/dev/tty1" "UtmpIdentifier=tty1" "ExecStartPost=" >>"$drop"
+  printf '%s\n' '[Unit]' 'Conflicts=getty@tty1.service' 'After=getty@tty1.service' '[Service]' >>"$drop"
 fi
 if [[ $mode == software ]]; then
   echo 'Environment=LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1 LP_NUM_THREADS=2' >>"$drop"

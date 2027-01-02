@@ -74,6 +74,10 @@ cmp "$work/key.pub" "$root/home/r1probe/.ssh/authorized_keys"
 target ssh-keygen -A
 mkdir -p "$root/run/sshd"
 target /usr/sbin/sshd -t
+target /usr/sbin/sshd -T >"$work/sshd-effective"
+for setting in 'permitrootlogin no' 'passwordauthentication no' 'kbdinteractiveauthentication no' 'pubkeyauthentication yes'; do
+  grep -Fxq "$setting" "$work/sshd-effective"
+done
 pass G15
 unset expected
 expected='ARMHF Home frontend and WebKit runtime'
@@ -91,5 +95,15 @@ target sh -n /usr/local/sbin/nuxel-lumia-report
 bash lumia-ui.sh "$root" disable
 [[ $(systemctl --root="$root" get-default) == multi-user.target ]]
 [[ $(systemctl --root="$root" is-enabled phosh.service) == disabled ]]
+# Exercise the old rootfs path without kbd on this disposable copy.
+mv "$root/usr/bin/chvt" "$work/chvt"
+bash lumia-ui.sh "$root" enable r1probe software
+drop="$root/etc/systemd/system/phosh.service.d/80-nuxel-lumia.conf"
+grep -Fxq 'Conflicts=getty@tty1.service' "$drop"
+grep -Fxq 'TTYPath=/dev/tty1' "$drop"
+target systemd-analyze verify --man=no --recursive-errors=no phosh.service
+bash lumia-ui.sh "$root" disable
+mv "$work/chvt" "$root/usr/bin/chvt"
+[[ ! -e $drop && $(systemctl --root="$root" get-default) == multi-user.target ]]
 pass G24
 unset expected

@@ -19,6 +19,12 @@ tar -C "$root" --keep-old-files -xJf "$out/nuxel-home-r4-armhf.tar.xz"
 target /usr/lib/nuxel-home-r4/home.py --check
 cp ../../../docs/legacy/home-r4.md "$out/"
 echo 'PASS R4 ARMHF Home overlay'
+bash package-home-r4.sh "$out" r5
+tar -C "$root" --keep-old-files -xJf "$out/nuxel-home-r5-armhf.tar.xz"
+target /usr/lib/nuxel-home-r5/home.py --check
+target test -x /usr/bin/wpctl
+cp ../../../docs/legacy/home-r5.md "$out/"
+echo 'PASS R5 ARMHF Home overlay'
 xz -T2 -4 -c "$work/root.tar" >"$out/$archive"
 xz -t "$out/$archive"
 cp provision.sh lumia-preflight.sh lumia-ui.sh "$out/"
@@ -27,7 +33,7 @@ cd "$out"
 jq -n --arg revision "$REVISION" --argjson size "$size" --arg kernel "$(uname -sr)" \
   --arg tools "$(dpkg-query -W mmdebstrap tar xz-utils)" --argjson bytes "$(stat -c %s "$archive")" --argjson tar "$raw" \
   '{revision:$revision,filesystem_apparent_bytes:$size,distribution:"Debian 13 trixie",architecture:"armhf",host:$kernel,tools:$tools,compressed_bytes:$bytes,tar_bytes:$tar,limitations:"Userspace only. No kernel, VM boot or hardware qualification."}' >build-information.json
-sha256sum "$archive" nuxel-home-r4-armhf.tar.xz >SHA256SUMS
+sha256sum "$archive" nuxel-home-r4-armhf.tar.xz nuxel-home-r5-armhf.tar.xz >SHA256SUMS
 sha256sum -c SHA256SUMS
 pass G22
 cmp lumia-quickstart.md "$root/usr/share/doc/nuxel/lumia-quickstart.md"
@@ -40,5 +46,8 @@ jq -Rn '[inputs] as $done | [range(1;27) |
   ("G"+(if .<10 then "0" else "" end)+tostring) as $gate |
   {key:$gate,value:(if $done | index($gate) then "PASS" else "NOT RUN" end)}] |
   from_entries' <"$work/gates" >validation-results.json
+if [[ -f /src/gates.log ]]; then
+  jq -e 'length == 26 and all(.[]; . == "PASS")' validation-results.json
+fi
 sha256sum *.txt *.json *.md *.sh >>SHA256SUMS
 sha256sum -c SHA256SUMS

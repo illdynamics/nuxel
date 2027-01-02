@@ -30,6 +30,23 @@ jobs:
             docs/legacy/
             images/legacy/debian13-armhf/*.sh
             images/legacy/debian13-armhf/README.md
+  graphical:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Exercise both GTK and WebKit hosts under Xvfb on amd64
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb xauth dbus-daemon python3-gi gir1.2-adw-1 gir1.2-webkit-6.0
+          for profile in r4 r5; do
+            bash "$BUILDER/package-home-r4.sh" smoke "$profile"
+            tar -C smoke -xJf "smoke/nuxel-home-$profile-armhf.tar.xz"
+            GDK_BACKEND=x11 GSK_RENDERER=cairo LIBGL_ALWAYS_SOFTWARE=1 \
+              timeout 60s dbus-run-session -- xvfb-run -a "smoke/usr/lib/nuxel-home-$profile/home.py" --smoke
+          done
   build:
     if: github.event_name != 'pull_request'
     needs: source
@@ -56,6 +73,15 @@ jobs:
             -e REVISION="$GITHUB_SHA" -e SOURCE_DATE_EPOCH="$(git log -1 --format=%ct)" debian:trixie-slim \
             bash -ec 'apt-get update && apt-get install -y --no-install-recommends mmdebstrap ca-certificates binutils jq openssh-client openssl python3 xz-utils arch-test systemd && bash -e build.sh /out' \
             2>&1 | tee build.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nuxel-home-r5-armhf
+          path: |
+            output/nuxel-home-r5-armhf.tar.xz*
+            output/home-r5.md
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: nuxel-home-r4-armhf
