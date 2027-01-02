@@ -38,7 +38,16 @@ target test ! -L /etc/machine-id
 target test ! -s /etc/machine-id
 [[ $(target readlink /var/lib/dbus/machine-id) == /etc/machine-id ]]
 target test ! -s /var/lib/dbus/machine-id
-for unit in ssh.service ssh.socket; do [[ $(systemctl --root="$root" is-enabled "$unit") == disabled ]]; done
+# Disabled is an expected nonzero status. Keep it out of the inherited ERR
+# trap, but reject missing units, masks, and command errors.
+check_disabled() {
+  local state
+  if state=$(systemctl --root="$root" is-enabled "$1"); then
+    return 1
+  fi
+  [[ $state == disabled ]]
+}
+for unit in ssh.service ssh.socket phosh.service; do check_disabled "$unit"; done
 [[ -z $(find "$root" \( -name 'ssh_host_*' -o -name authorized_keys \)) ]]
 if grep -rlE '^-----BEGIN .*PRIVATE KEY-----' "$root/etc" "$root/home" "$root/root"; then exit 1; fi
 pass G16
@@ -89,12 +98,16 @@ pass G23
 expected='opt-in Phosh startup and console rollback on extracted copy'
 bash lumia-ui.sh "$root" enable r1probe
 [[ $(systemctl --root="$root" get-default) == graphical.target ]]
-systemctl --root="$root" is-enabled phosh.service nuxel-lumia-report.service
+for unit in phosh.service nuxel-lumia-report.service; do
+  systemctl --root="$root" is-enabled "$unit"
+done
 target systemd-analyze verify --man=no --recursive-errors=no phosh.service nuxel-lumia-report.service
 target sh -n /usr/local/sbin/nuxel-lumia-report
 bash lumia-ui.sh "$root" disable
 [[ $(systemctl --root="$root" get-default) == multi-user.target ]]
-[[ $(systemctl --root="$root" is-enabled phosh.service) == disabled ]]
+check_disabled phosh.service
+[[ ! -e $root/etc/systemd/system/nuxel-lumia-report.service ]]
+[[ ! -e $root/usr/local/sbin/nuxel-lumia-report ]]
 # Exercise the old rootfs path without kbd on this disposable copy.
 mv "$root/usr/bin/chvt" "$work/chvt"
 bash lumia-ui.sh "$root" enable r1probe software
