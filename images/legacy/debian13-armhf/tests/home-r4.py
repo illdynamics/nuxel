@@ -8,6 +8,12 @@ sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(sys.argv[1]).resolve()))
 import home
 
+profile = Path(sys.argv[1]).name.rsplit("-", 1)[-1]
+suffix = {"r4": "", "r5": "R5", "r6": "R6"}[profile]
+assert home.SELF == "org.nuxel.HomeLegacy" + suffix
+assert home.BRIDGE == (profile != "r4")
+assert home.R6 == (profile == "r6")
+
 class Entry:
     def __init__(self, key, visible=True):
         self.key = key

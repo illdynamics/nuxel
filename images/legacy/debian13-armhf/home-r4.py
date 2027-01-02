@@ -11,8 +11,9 @@ from app_model import AppDef
 
 assets.ROOT = Path(__file__).resolve().parent / "web"
 INDEX = "/pwa/nuxel-home/index.html"
-R5 = (assets.ROOT.parent / "binding.py").is_file()
-SELF = "org.nuxel.HomeLegacy" + ("R5" if R5 else "")
+R6 = (assets.ROOT.parent / "session.py").is_file()
+BRIDGE = (assets.ROOT.parent / "binding.py").is_file()
+SELF = "org.nuxel.HomeLegacy" + ("R6" if R6 else "R5" if BRIDGE else "")
 
 
 def allowed(uri, origin):
@@ -36,13 +37,18 @@ def installed(Gio):
 
 
 def main():
+    if R6:
+        import session
+        if sys.argv[1:] in (["--enable-autostart"], ["--disable-autostart"]):
+            session.configure(sys.argv[1] == "--enable-autostart")
+            return 0
     import gi
     gi.require_version("Gtk", "4.0")
     gi.require_version("Adw", "1")
     gi.require_version("WebKit", "6.0")
     from gi.repository import Adw, Gio, GLib, Gtk, WebKit
 
-    if R5:
+    if BRIDGE:
         import binding
     smoke = sys.argv[1:] == ["--smoke"]
     passed = False
@@ -86,7 +92,7 @@ def main():
             return False
 
         view.connect("decide-policy", policy)
-        pages.add_titled(view, "home", "Home")
+        pages.add_titled(view, "home", "Preview" if R6 else "Home")
         overlay = Adw.ToastOverlay()
         scroll = Gtk.ScrolledWindow()
         rows = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
@@ -104,7 +110,7 @@ def main():
             row = Adw.ActionRow(activatable=True, use_markup=False, title=entry.name)
             row.connect("activated", launch, entry)
             rows.append(row)
-        if R5:
+        if BRIDGE:
             binding.attach(window, view, pages, origin, allowed, smoke)
         if smoke:
             def complete(*_):
@@ -115,20 +121,24 @@ def main():
 
             def loaded(_, event):
                 if event == WebKit.LoadEvent.FINISHED and allowed(view.get_uri() or "", origin):
-                    if not R5:
+                    if not BRIDGE:
                         view.evaluate_javascript(
                             "if(window.NuxelHost && !window.NuxelHost.available) document.title='R4-PASS'",
                             -1, None, None, None, None, None)
 
             def title(*_):
-                if view.get_title() == ("R5-PASS" if R5 else "R4-PASS"):
+                if view.get_title() == ("R6-PASS" if R6 else "R5-PASS" if BRIDGE else "R4-PASS"):
                     complete()
 
             view.connect("load-changed", loaded)
             view.connect("notify::title", title)
             GLib.timeout_add_seconds(35, application.quit)
+        uri = "http://" + origin + INDEX
+        if R6:
+            session.attach(window, layout, pages, view, uri, smoke)
+        else:
+            view.load_uri(uri)
         window.present()
-        view.load_uri("http://" + origin + INDEX)
 
     app.connect("activate", activate)
     with ThreadingHTTPServer(("127.0.0.1", 0), assets.Assets) as server:

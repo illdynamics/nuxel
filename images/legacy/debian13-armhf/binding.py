@@ -81,9 +81,9 @@ def attach(window, view, pages, origin, allowed, smoke):
             js("""(async () => {
                 const r = await window.NuxelHost.statusRead('runtime');
                 const denied = await window.NuxelHost.call('term.open', {});
-                if (r.ok && r.text === 'legacy-r5' && !denied.ok && denied.error === 'unsupported')
-                    document.title = 'R5-PASS';
-            })()""")
+                if (r.ok && r.text === 'EXPECTED_RUNTIME' && !denied.ok && denied.error === 'unsupported')
+                    document.title = r.text.slice(-2).toUpperCase() + '-PASS';
+            })()""".replace("EXPECTED_RUNTIME", services.RUNTIME))
 
     view.connect("load-changed", changed)
     panel = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)

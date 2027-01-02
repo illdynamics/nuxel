@@ -4,6 +4,7 @@ import re
 import subprocess
 from pathlib import Path
 
+RUNTIME = "legacy-r6" if Path(__file__).with_name("session.py").is_file() else "legacy-r5"
 SYS = Path("/sys/class")
 SINK = "@DEFAULT_AUDIO_SINK@"
 VOLUME = {"volume-up": "5%+", "volume-down": "5%-"}
@@ -97,7 +98,12 @@ def parse(raw):
     method = obj.get("method")
     key = {"status.read": "name", "system.action": "action"}.get(method) if isinstance(method, str) else None
     if key and set(obj) == {"id", "method", key} and isinstance(obj[key], str):
-        return rid, method, obj[key]
+        allowed = {
+            "status.read": (*READS, "network-state", "brightness", "volume", "runtime", "capabilities"),
+            "system.action": (*VOLUME, "volume-mute", "brightness-up", "brightness-down"),
+        }
+        if obj[key] in allowed[method]:
+            return rid, method, obj[key]
     return rid, "", ""
 
 
@@ -121,7 +127,7 @@ def dispatch(method, key):
             elif key == "capabilities":
                 value = capabilities()
             elif key == "runtime":
-                value = "legacy-r5"
+                value = RUNTIME
             else:
                 return False, {"error": "unsupported"}
         elif method == "system.action" and key in (*VOLUME, "volume-mute"):

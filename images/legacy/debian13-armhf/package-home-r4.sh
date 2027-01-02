@@ -9,7 +9,7 @@ trap 'rm -rf "$tmp"' EXIT
 profile=${2:-r4}
 case "$profile" in
   r4) suffix= ;;
-  r5) suffix=R5 ;;
+  r5|r6) suffix=${profile^^} ;;
   *) exit 2 ;;
 esac
 base=usr/lib/nuxel-home-$profile
@@ -30,9 +30,13 @@ Icon=user-home
 Categories=Utility;
 Terminal=false
 ENTRY
-if [[ $profile == r5 ]]; then
+if [[ $profile == r6 ]]; then
+    install -m644 session.py "$tmp/$base/"
+fi
+if [[ $profile != r4 ]]; then
     install -m644 services.py binding.py "$tmp/$base/"
     python3 tests/home-r5.py "$tmp/$base"
+    if [[ $profile == r6 ]]; then python3 tests/home-r6.py "$tmp/$base"; fi
 fi
 python3 tests/home-r4.py "$tmp/$base"
 archive=nuxel-home-$profile-armhf.tar.xz

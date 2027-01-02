@@ -22,6 +22,8 @@ for machine, flags, expected in [(40, 1024, 0), (40, 512, 1), (183, 0, 1), (62, 
     result = subprocess.run([sys.executable, 'tests/audit.py', sys.argv[1]], capture_output=True)
     if result.returncode != expected:
         sys.exit('ELF audit regression')
+Path(sys.argv[1], 'probe').write_bytes(header[:18] + bytes([40, 0]))
+assert subprocess.run([sys.executable, 'tests/audit.py', sys.argv[1]], capture_output=True).returncode == 1
 PY
 python3 -m py_compile stage-home.py home-preview.py
 bash tests/graphics.sh

@@ -13,6 +13,9 @@ assert s.parse('{"id":"7","method":"status.read","name":"battery-status"}') == (
     "7", "status.read", "battery-status")
 assert s.parse('{"id":"1","method":"native","action":"notify"}') == ("1", "", "")
 assert s.parse('{"id":"1","method":"system.action","action":"volume-up","cmd":"x"}') == ("1", "", "")
+assert s.parse('{"id":"1","method":"system.action","action":"unlock"}') == ("1", "", "")
+assert s.parse('{"id":"2","method":"status.read","name":"unknown"}') == ("2", "", "")
+assert s.parse('{"id":"3","method":"system.action","action":"volume-up"}') == ("3", "system.action", "volume-up")
 for method, key in [("term.open", ""), ("config.set", "a"), ("status.read", "/etc/passwd"),
                     ("system.action", "notify"), ("system.action", "volume-up; reboot")]:
     assert not s.dispatch(method, key)[0]

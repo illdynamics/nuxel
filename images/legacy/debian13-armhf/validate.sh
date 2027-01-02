@@ -118,5 +118,8 @@ target systemd-analyze verify --man=no --recursive-errors=no phosh.service
 bash lumia-ui.sh "$root" disable
 mv "$work/chvt" "$root/usr/bin/chvt"
 [[ ! -e $drop && $(systemctl --root="$root" get-default) == multi-user.target ]]
+check_disabled phosh.service
+[[ ! -e $root/etc/systemd/system/nuxel-lumia-report.service ]]
+[[ ! -e $root/usr/local/sbin/nuxel-lumia-report ]]
 pass G24
 unset expected

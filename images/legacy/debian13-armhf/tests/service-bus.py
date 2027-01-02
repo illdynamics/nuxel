@@ -8,12 +8,14 @@ os.environ["DBUS_SYSTEM_BUS_ADDRESS"] = os.environ["DBUS_SESSION_BUS_ADDRESS"]
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from gi.repository import Gio, GLib
 import services
+import session
 
 loop = GLib.MainLoop()
 conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
 nm = "org.freedesktop.NetworkManager"
 notifications = "org.freedesktop.Notifications"
-for name in (nm, notifications):
+locker = "org.gnome.ScreenSaver"
+for name in (nm, notifications, locker):
     assert services.bus(True, "org.freedesktop.DBus", "/org/freedesktop/DBus",
                         "org.freedesktop.DBus", "RequestName", ("(su)", (name, 4)), "(u)") == (1,)
 
@@ -34,9 +36,19 @@ register(notifications, '<method name="Notify">' +
                  ("s", "u", "s", "s", "s", "as", "a{sv}", "i")) +
          '<arg type="u" direction="out"/></method>', method=notify)
 
+locks = []
+
+def lock(conn, sender, path, interface, method, args, invocation):
+    locks.append((method, args.unpack()))
+    invocation.return_value(GLib.Variant("()", ()))
+
+register(locker, '<method name="Lock"/>', method=lock)
+
 def check():
     try:
         assert services.network() == "online"
+        session.request_lock()
+        assert locks == [("Lock", ())]
         assert services.notify() == "sent"
     finally:
         GLib.idle_add(loop.quit)
@@ -45,4 +57,4 @@ with ThreadPoolExecutor(max_workers=1) as pool:
     result = pool.submit(check)
     loop.run()
     result.result()
-print("PASS NetworkManager and notification RPC on isolated D-Bus")
+print("PASS Phosh Lock, NetworkManager and notification RPC on isolated D-Bus")
