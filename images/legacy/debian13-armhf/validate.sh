@@ -76,3 +76,20 @@ mkdir -p "$root/run/sshd"
 target /usr/sbin/sshd -t
 pass G15
 unset expected
+expected='ARMHF Home frontend and WebKit runtime'
+target python3 -c 'import gi; gi.require_version("Gtk","4.0"); gi.require_version("WebKit","6.0"); from gi.repository import Gtk, WebKit; assert WebKit.NetworkSession.new_ephemeral and WebKit.HardwareAccelerationPolicy.NEVER is not None'
+target test -x /usr/bin/nuxel-home-preview
+target test -s /usr/share/nuxel/preview/pwa/nuxel-home/index.html
+target test -s /usr/share/applications/org.nuxel.HomePreview.desktop
+pass G23
+expected='opt-in Phosh startup and console rollback on extracted copy'
+bash lumia-ui.sh "$root" enable r1probe
+[[ $(systemctl --root="$root" get-default) == graphical.target ]]
+systemctl --root="$root" is-enabled phosh.service nuxel-lumia-report.service
+target systemd-analyze verify --man=no --recursive-errors=no phosh.service nuxel-lumia-report.service
+target sh -n /usr/local/sbin/nuxel-lumia-report
+bash lumia-ui.sh "$root" disable
+[[ $(systemctl --root="$root" get-default) == multi-user.target ]]
+[[ $(systemctl --root="$root" is-enabled phosh.service) == disabled ]]
+pass G24
+unset expected

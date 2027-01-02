@@ -23,3 +23,5 @@ for machine, flags, expected in [(40, 1024, 0), (40, 512, 1), (183, 0, 1), (62, 
     if result.returncode != expected:
         sys.exit('ELF audit regression')
 PY
+python3 -m py_compile stage-home.py home-preview.py
+bash tests/graphics.sh

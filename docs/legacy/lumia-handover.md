@@ -1,4 +1,4 @@
-# LEGACYGEDDON R1.2
+# LEGACYGEDDON R2
 ## Welcoming the Axy0n Lumia Chapter
 
 Welcome to the Nuxel Development Department of Doom, @axy0n-qli. 🐧
@@ -33,11 +33,42 @@ From Alpine run `sh lumia-preflight.sh` and review output before sharing. Keep A
 
 Check console login, `systemctl --failed`, `journalctl -b -p warning`, `nmcli general status` and `rfkill`. For PID 1 failures capture early console output with systemd.log_target=console systemd.log_level=debug and check loader, mounts and cgroup v2 first. For Wi-Fi check driver and firmware messages before association, DHCP, DNS and reconnect. Redact network details.
 
-### Graphical mode
+### Lumia 550 lab startup without a USB keyboard
 
-From a normal local VT login check XDG_RUNTIME_DIR, loginctl session-status and drm_info. Run `/usr/bin/phosh-session`. Try `LIBGL_ALWAYS_SOFTWARE=1 phosh-session` for Mesa software rendering. Test wayland-info and kgx in session. Software rendering still needs a working display backend. Check input with `sudo libinput list-devices` and `sudo libinput debug-events`. Confirm touch coordinates and keyboard entry. Stop recording before entering secrets.
+The login banner is expected. Run 53191462367 shipped Phoc and Phosh disabled at boot. Its version tests never opened a display. The [Saimaa port](https://github.com/axy0n-qli/linux-microsoft-lumia-550) documents BootShim → LK → microSD, Linux 6.1.0-saimaa, simpledrm and RMI4. Verify the running release. Preserve the working boot partition, DTB, modules (including any release suffix), firmware, modules-load files, USB service/helper and NetworkManager profile. Do not copy generic flash commands or replace the boot chain.
 
-For optional graphical startup after successful testing, keep normal authenticated VT login and add a single guarded launch to ~/.profile on tty1 only. Use `if [ "$(tty)" = /dev/tty1 ] && [ ! -e "$HOME/.console-only" ]; then phosh-session; fi`. A failed session returns to shell. Touch ~/.console-only to skip it or use another VT. Keep multi-user.target as recovery default and use systemd.unit=multi-user.target if needed.
+On a test copy of a trusted SD card, mount the ext4 Debian root at /mnt/saimaa on Linux. Use the script next to the new tarball or from images/legacy/debian13-armhf. It also works on the previous unified root with an existing user. No ARM emulator required for this switch. Check the user first. Avoid shared passwords, root SSH and privileged lab accounts. **This enables physical autologin** into the named user's session. Use only on a controlled test phone.
+
+```sh
+grep '^quentin:' /mnt/saimaa/etc/passwd
+sudo bash lumia-ui.sh /mnt/saimaa enable quentin software
+sync
+sudo umount /mnt/saimaa
+```
+
+Boot normally. The Debian Phosh service creates a PAM session, starts Phoc with Mesa software rendering and hands off to Phosh. Without chvt the helper keeps tty1. With kbd it uses the vendor tty7. One attempt per boot, no restart loop. For the normal renderer repeat with auto. If access works locally, a manual test from a non-root active VT in console mode is `LIBGL_ALWAYS_SOFTWARE=1 WLR_RENDERER_ALLOW_SOFTWARE=1 phosh-session`. An SSH shell alone is not the local seat.
+
+After about two minutes shut down cleanly and remount the test root. Inspect the private log locally, redact identifying details before sharing. To undo the lab startup on that same card run the following.
+
+```sh
+sudo cat /mnt/saimaa/var/log/nuxel-lumia/last-boot.log
+sudo bash lumia-ui.sh /mnt/saimaa disable
+sync
+sudo umount /mnt/saimaa
+```
+
+- No DRM card or connector mode? Check simpledrm, DT framebuffer handoff and clocks. fbcon text alone does not prove KMS. Inspect drm_info before changing renderers.
+- Card present but permission errors? Check loginctl seat-status seat0, the active VT, logind and udev. For EGL failures inspect phoc logs and Mesa swrast. Test wayland-info and kgx once visible.
+- No touch? Check rmi_i2c, evdev, libinput list-devices, rotation, taps and Squeekboard typing.
+- No USB? Check UDC state, matching g_ether module, saimaa-usb.service, usb0, the host network and key-only SSH in that order. The generic archive supplies no gadget setup. A working USB cable alone provides no login.
+
+### Nuxel Home on ARMHF
+
+The new archive adds **Nuxel Home Preview** to Phosh. Launch it manually after testing Phosh. It serves the repository Home and common web resources on ephemeral IPv4 loopback, uses an ephemeral GTK4 WebKit session and provides no privileged bridge. Test rendering, scrolling, gestures and return to Phosh. Do not enter real credentials. This is a frontend test, not a system lock or app runtime. Check free space and RAM before deploying. Recalculate the SD image size from the expanded tree rather than assuming the old 1 GiB layout fits.
+
+For an existing Debian root install python3, python3-gi, gir1.2-gtk-4.0 and gir1.2-webkit-6.0 through Debian apt on the target or in a properly configured ARMHF chroot. Then from this branch's images/legacy/debian13-armhf directory on the Linux host run `sudo bash install-home.sh /mnt/saimaa` on the offline root. The installer needs the full source checkout. The new archive already includes these dependencies and files.
+
+Before replacing Phosh Home, port the native WebKit host and capability bridge, authenticate through the real session, integrate app activation and lifecycle, rebuild selected apps for ARMHF and qualify memory under load. Keep unavailable hardware features disabled. Do not install Fedora ARM64 binaries or Samsung services.
 
 ### Collaboration
 

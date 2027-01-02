@@ -15,7 +15,7 @@ pass G19
 source validate.sh
 xz -T2 -4 -c "$work/root.tar" >"$out/$archive"
 xz -t "$out/$archive"
-cp provision.sh lumia-preflight.sh "$out/"
+cp provision.sh lumia-preflight.sh lumia-ui.sh "$out/"
 cp ../../../docs/legacy/lumia-handover.md "$out/lumia-quickstart.md"
 cd "$out"
 jq -n --arg revision "$REVISION" --argjson size "$size" --arg kernel "$(uname -sr)" \

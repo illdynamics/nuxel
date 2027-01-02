@@ -42,3 +42,4 @@ END
 printf 'PermitRootLogin no\nPasswordAuthentication no\nKbdInteractiveAuthentication no\n' >"$root/etc/ssh/sshd_config.d/00-nuxel.conf"
 find "$root/var/log" -type f -delete
 rm -f "$root/usr/bin/qemu-arm-static"
+bash install-home.sh "$root"
